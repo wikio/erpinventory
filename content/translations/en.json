@@ -1251,5 +1251,5 @@
   "storageBackups": "Backups",
   "storageLogs": "Logs",
   "externalSyncPaused": "External synchronization paused: configure the database password.",
-  "permissionModule_fictitiousInvoices": "Non-official route invoices (FAR)"
+  "permissionModule_fictitiousInvoices": "Route invoices (FAR)"
 }

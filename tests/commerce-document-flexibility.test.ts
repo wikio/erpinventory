@@ -21,6 +21,9 @@ describe('commercial document dates, QR format and FAR controls', () => {
     const sales=source('js/modules/sales.js'),db=source('js/db.js');
     expect(sales).toContain("auth.currentRole==='admin'&&auth.can('fictitiousInvoices','view')");
     expect(sales).toContain("route_invoice:'FAR'");
+    expect(sales).toContain("requestedType==='route_invoice'?docTitles.facture");
+    expect(sales).not.toContain('DOCUMENT NON OFFICIEL');
+    expect(sales).not.toContain('FACTURE FICTIVE DE ROUTE');
     expect(sales).toContain('farOrder');
     expect(db).toContain("record.documentType==='route_invoice'");
   });

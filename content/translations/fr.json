@@ -1251,5 +1251,5 @@
   "storageBackups": "Sauvegardes",
   "storageLogs": "Journaux",
   "externalSyncPaused": "Synchronisation externe suspendue : configurez le mot de passe de la base de données.",
-  "permissionModule_fictitiousInvoices": "Factures fictives de route (FAR)"
+  "permissionModule_fictitiousInvoices": "Factures de route (FAR)"
 }

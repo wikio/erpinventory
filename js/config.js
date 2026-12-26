@@ -666,6 +666,6 @@ Object.assign(TRANSLATIONS.en,{"publicHolidays":"Public holidays","yearFilter":"
 export { SARI_CONFIG, TRANSLATIONS };
 
 // Restricted administrator-only non-official route invoice permission.
-Object.assign(TRANSLATIONS.fr,{permissionModule_fictitiousInvoices:'Factures fictives de route (FAR)'});
-Object.assign(TRANSLATIONS.ar,{permissionModule_fictitiousInvoices:'فواتير الطريق غير الرسمية (FAR)'});
-Object.assign(TRANSLATIONS.en,{permissionModule_fictitiousInvoices:'Non-official route invoices (FAR)'});
+Object.assign(TRANSLATIONS.fr,{permissionModule_fictitiousInvoices:'Factures de route (FAR)'});
+Object.assign(TRANSLATIONS.ar,{permissionModule_fictitiousInvoices:'فواتير الطريق (FAR)'});
+Object.assign(TRANSLATIONS.en,{permissionModule_fictitiousInvoices:'Route invoices (FAR)'});

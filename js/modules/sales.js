@@ -65,7 +65,7 @@ const SalesModule = {
   recordDate(record={}){return String(record.documentDate||record.createdAt||this.today()).slice(0,10);},
   canUseRouteInvoice(){return auth.currentRole==='admin'&&auth.can('fictitiousInvoices','view');},
   nextTypeOrder(type){const values=this.state.orders.filter(order=>this.normalizeDocumentType(order)===type).map(order=>Number(type==='route_invoice'?order.farOrder:order.order)||0);return Math.max(0,...values)+1;},
-  documentTypeOptions(){const definitions=[['invoice','FAV'],['quote','DVV'],['purchase_order','BCV'],['delivery_note','LIV'],...(this.canUseRouteInvoice()?[['route_invoice','FAR']]:[])];return definitions.map(([value,code])=>{const definition=this.state.documentCodes.find(item=>item.code===code);return{value,code,label:definition?.designationI18n?.[i18n.currentLang]||definition?.designation||({invoice:'Facture vente',quote:'Devis vente',purchase_order:'Commande vente',delivery_note:'Bon de livraison',route_invoice:'Facture fictive de route (non officielle)'}[value])};});},
+  documentTypeOptions(){const definitions=[['invoice','FAV'],['quote','DVV'],['purchase_order','BCV'],['delivery_note','LIV'],...(this.canUseRouteInvoice()?[['route_invoice','FAR']]:[])];return definitions.map(([value,code])=>{const definition=this.state.documentCodes.find(item=>item.code===code);return{value,code,label:definition?.designationI18n?.[i18n.currentLang]||definition?.designation||({invoice:'Facture vente',quote:'Devis vente',purchase_order:'Commande vente',delivery_note:'Bon de livraison',route_invoice:'Facture de route (FAR)'}[value])};});},
   currencyCodes(){const rows=OptionCatalog.options('currency');return rows.length?rows.map(row=>row.value):Object.keys(SARI_CONFIG.CURRENCIES);},
   normalizeDocumentType(order){return window.SariCore.commerce.normalizeSalesDocumentType(order);},
   documentTypeLabel(type){return this.documentTypeOptions().find(option=>option.value===type)?.label||type;},
@@ -736,8 +736,8 @@ const SalesModule = {
     if (!modalEl) { modalEl=document.createElement('div');modalEl.id='sales-print-modal';modalEl.dataset.globalPrintRoot='true';document.body.appendChild(modalEl); }
 
     const customer = this.state.customers.find(c => c.id === o.customerId) || { name: o.customerName, wilaya: '16', taxId: 'NIF: 00001600000' };
-    const docTitles = { facture: 'FACTURE COMMERCIALE', quote: 'DEVIS / OFFRE DE PRIX', purchase_order: 'BON DE COMMANDE', bl: 'BON DE LIVRAISON (BL)',far:'FACTURE FICTIVE DE ROUTE — NON OFFICIELLE' };
-    const docTitle = requestedType==='route_invoice'?docTitles.far:(docTitles[docType] || docTitles.facture);
+    const docTitles = { facture: 'FACTURE COMMERCIALE', quote: 'DEVIS / OFFRE DE PRIX', purchase_order: 'BON DE COMMANDE', bl: 'BON DE LIVRAISON (BL)' };
+    const docTitle = requestedType==='route_invoice'?docTitles.facture:(docTitles[docType] || docTitles.facture);
     const docCode = printReference;
     const currency = o.currency || 'DZD';
     const hideAmounts = docType === 'bl' && (o.hideBLAmounts !== false);
@@ -765,7 +765,6 @@ const SalesModule = {
             </div>
           </div>
 
-          ${requestedType==='route_invoice'?'<div class="mb-4 p-3 border-2 border-red-600 text-red-700 text-center font-black tracking-wide">DOCUMENT NON OFFICIEL — FACTURE FICTIVE DE ROUTE (FAR)</div>':''}
           <!-- Printable SARI Système Template -->
           ${htmlTemplate ? `<div class="html-document-template bg-white text-slate-900">${htmlTemplate}</div>` : template.elements?.length ? this.renderDesignerOutput(template, { ...o, verificationUrl: printVerificationUrl }, customer, docCode, formatMoney, amountWords, vatBreakdown, companySettings) : ''}
           <div class="${htmlTemplate || template.elements?.length ? 'hidden' : ''} bg-white text-slate-900 p-4 border border-slate-300" style="border-top:8px solid ${template.accent}">
