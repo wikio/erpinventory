@@ -1373,7 +1373,7 @@
   "noFiscalYearHint": "Enregistrez une pièce datée d'une nouvelle année ou créez un exercice ci-dessus.",
   "deleteAnnualReport": "Supprimer le rapport",
   "deleteAnnualReportConfirm": "Supprimer définitivement ce rapport annuel généré ?",
-  "completeBalanceSheet": "Bilan financier complet (modèle algérien)",
+  "completeBalanceSheet": "Bilan financier complet",
   "balanceSheetPdf": "Bilan complet (PDF)",
   "balanceSheetWord": "Bilan complet (Word)",
   "algerianRepublic": "République Algérienne Démocratique et Populaire",

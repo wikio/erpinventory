@@ -213,7 +213,7 @@ const FiscalYearsModule = {
         <div class="flex flex-wrap justify-between gap-3">
           <h3 class="font-extrabold flex items-center gap-2"><i data-lucide="book-open-check" class="w-4 h-4 text-sari-blue"></i>${i18n.t('linkedBalanceSheet', 'Bilan annuel associé')}</h3>
           <div class="flex flex-wrap items-center gap-2">
-            <button onclick="FiscalYearsModule.openBalanceSheet()" class="sari-btn px-3 py-1.5 bg-slate-800 text-white text-xs font-bold"><i data-lucide="file-text"></i>${i18n.t('completeBalanceSheet', 'Bilan financier complet (modèle algérien)')}</button>
+            <button onclick="FiscalYearsModule.openBalanceSheet()" class="sari-btn px-3 py-1.5 bg-slate-800 text-white text-xs font-bold"><i data-lucide="file-text"></i>${i18n.t('completeBalanceSheet', 'Bilan financier complet')}</button>
             ${bilan ? `<button onclick="FiscalYearsModule.openBilan()" class="sari-btn px-3 py-1.5 bg-sari-blue text-white text-xs font-bold">${SariUtils.escapeHtml(bilan.referenceCode || i18n.t('viewBalanceSheet', 'Voir le bilan'))}</button>` : `<span class="text-xs text-slate-400">${i18n.t('noLinkedBalanceSheet', 'Aucun bilan (taxRecords type BILAN) rattaché à cet exercice. Créez-le dans Fiscalité avec la période de l’exercice.')}</span>`}
           </div>
         </div>
@@ -494,7 +494,7 @@ const FiscalYearsModule = {
       </section>
       <section class="sari-tile overflow-x-auto"><table class="w-full sari-table text-sm min-w-[850px]"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-3">${i18n.t('fiscalYear', 'Exercice')}</th><th>Version</th><th>${i18n.t('generatedAt', 'Généré le')}</th><th>${i18n.t('generatedBy', 'Par')}</th><th>${i18n.t('statusAtGeneration', 'Statut à la génération')}</th><th>${i18n.t('integrityHash', 'Empreinte')}</th><th></th></tr></thead>
       <tbody>${rows || `<tr><td colspan="7" class="p-8 text-center text-slate-400">${i18n.t('noAnnualReport', 'Aucun rapport annuel généré pour le moment.')}</td></tr>`}</tbody></table></section>
-      ${year ? `<section class="sari-tile p-5"><div class="flex flex-wrap justify-between gap-3"><h3 class="font-extrabold">${i18n.t('linkedBalanceSheet', 'Bilan annuel associé')}</h3><div class="flex flex-wrap gap-2"><button class="sari-btn px-3 py-1.5 bg-slate-800 text-white text-xs font-bold" onclick="FiscalYearsModule.openBalanceSheet()"><i data-lucide="file-text"></i>${i18n.t('completeBalanceSheet', 'Bilan financier complet (modèle algérien)')}</button>${this.linkedBilan(year) ? `<button class="doc-action" onclick="FiscalYearsModule.openBilan()">${i18n.t('consult', 'Voir dans Fiscalité')}</button>` : ''}</div></div><div id="fiscal-linked-bilan" class="mt-4">${this.linkedBilan(year) ? `<p class="text-sm text-slate-500">${i18n.t('balanceSheetLoading', 'Chargement du bilan depuis le module Fiscalité…')}</p>` : `<p class="text-sm text-slate-400">${i18n.t('noLinkedBalanceSheet', 'Aucun bilan (taxRecords type BILAN) rattaché à cet exercice. Créez-le dans Fiscalité avec la période de l’exercice.')}</p>`}</div></section>` : ''}
+      ${year ? `<section class="sari-tile p-5"><div class="flex flex-wrap justify-between gap-3"><h3 class="font-extrabold">${i18n.t('linkedBalanceSheet', 'Bilan annuel associé')}</h3><div class="flex flex-wrap gap-2"><button class="sari-btn px-3 py-1.5 bg-slate-800 text-white text-xs font-bold" onclick="FiscalYearsModule.openBalanceSheet()"><i data-lucide="file-text"></i>${i18n.t('completeBalanceSheet', 'Bilan financier complet')}</button>${this.linkedBilan(year) ? `<button class="doc-action" onclick="FiscalYearsModule.openBilan()">${i18n.t('consult', 'Voir dans Fiscalité')}</button>` : ''}</div></div><div id="fiscal-linked-bilan" class="mt-4">${this.linkedBilan(year) ? `<p class="text-sm text-slate-500">${i18n.t('balanceSheetLoading', 'Chargement du bilan depuis le module Fiscalité…')}</p>` : `<p class="text-sm text-slate-400">${i18n.t('noLinkedBalanceSheet', 'Aucun bilan (taxRecords type BILAN) rattaché à cet exercice. Créez-le dans Fiscalité avec la période de l’exercice.')}</p>`}</div></section>` : ''}
     </div>`;
   },
 
@@ -603,7 +603,7 @@ const FiscalYearsModule = {
     }
   },
 
-  /* ---------------- Bilan financier complet (modèle algérien) ---------------- */
+  /* ---------------- Bilan financier complet ---------------- */
   balanceSheetCss() {
     return `.fybs{font-family:Arial,'Plus Jakarta Sans',sans-serif;color:#0f172a;background:#fff;padding:8px}
     .fybs h1{font-size:19px;text-align:center;margin:6px 0 2px}
@@ -740,7 +740,7 @@ const FiscalYearsModule = {
     return `<style>${this.balanceSheetCss()}</style><div class="fybs"><div id="fy-part-actif">
       <p class="center" style="font-weight:800;margin:0">${esc(i18n.t('algerianRepublic', 'République Algérienne Démocratique et Populaire'))}</p>
       <p class="center muted" style="margin:2px 0 10px">${esc(i18n.t('ministryOfFinance', 'Ministère des Finances — Direction Générale des Impôts'))}</p>
-      <h1>${esc(i18n.t('completeBalanceSheet', 'Bilan financier complet (modèle algérien)'))}</h1>
+      <h1>${esc(i18n.t('completeBalanceSheet', 'Bilan financier complet'))}</h1>
       <p class="center muted">${esc(i18n.t('closingDateLabel', 'Exercice clos le'))} ${esc(endDateLabel)} • ${esc(i18n.t('monetaryUnit', 'Unité monétaire'))} : ${esc(year.currency || 'DZD')} • ${esc(i18n.t('fiscalYear', 'Exercice'))} ${esc(year.code)} (${esc(i18n.formatDate(year.startDate) || year.startDate || '')} → ${esc(endDateLabel)})</p>
       <table class="info"><tbody>
         <tr><td>${esc(i18n.t('companyName', 'Dénomination'))}</td><td>${esc(settings.companyName || 'SARI SYSTÈME')}</td></tr>

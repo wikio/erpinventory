@@ -1373,7 +1373,7 @@
   "noFiscalYearHint": "Save a document dated in a new year or create a fiscal year above.",
   "deleteAnnualReport": "Delete report",
   "deleteAnnualReportConfirm": "Permanently delete this generated annual report?",
-  "completeBalanceSheet": "Complete financial balance sheet (Algerian model)",
+  "completeBalanceSheet": "Complete financial balance sheet",
   "balanceSheetPdf": "Complete balance sheet (PDF)",
   "balanceSheetWord": "Complete balance sheet (Word)",
   "algerianRepublic": "People's Democratic Republic of Algeria",

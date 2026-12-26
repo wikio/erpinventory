@@ -286,6 +286,8 @@ describe('application wiring', () => {
       const pack = JSON.parse(source(`content/translations/${lang}.json`)) as Record<string, string>;
       expect(pack.fiscalYears).toBeTruthy();
       expect(pack.completeBalanceSheet).toBeTruthy();
+      // The document title carries no "(modèle algérien)" parenthetical.
+      expect(pack.completeBalanceSheet).not.toContain('(');
       expect(pack.deleteAnnualReport).toBeTruthy();
       expect(pack.deleteFiscalYear).toBeTruthy();
     }
