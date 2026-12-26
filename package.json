@@ -50,8 +50,7 @@
     "nodemailer": "^11.2.1",
     "pg": "^8.16.3",
     "qrcode": "^1.5.4",
-    "read-excel-file": "^9.3.10",
-    "xlsx": "^0.18.5"
+    "read-excel-file": "^9.3.10"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",

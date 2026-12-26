@@ -550,17 +550,11 @@ const TaxesModule = {
   async downloadG50Excel(){
     const data=this.state.g50OfficialData;
     if(!data)return;
-    let XLSX=window.XLSX;
-    try{XLSX=XLSX||await window.SariVendors?.loadSpreadsheetWrite();}catch(error){console.warn('[Taxes] spreadsheet engine load failed',error);}
-    if(!XLSX){app.showToast('Moteur Excel indisponible.','error');return;}
+    const writer=window.SariXlsxWriter;
+    if(!writer){app.showToast('Moteur Excel indisponible.','error');return;}
     const b=data.boxes;
-    const wb=XLSX.utils.book_new();
-    const addSheet=(name,aoa,widths)=>{
-      const ws=XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols']=(widths||[]).map(w=>({wch:w}));
-      XLSX.utils.book_append_sheet(wb,ws,name);
-      return ws;
-    };
+    const sheets=[];
+    const addSheet=(name,rows,widths)=>{sheets.push({name,rows,widths});};
     const h=data.header;
     const p1=[
       ['DIRECTION GENERALE DES IMPOTS','Direction des Impôts','','','Serie G. N°50 (2004)'],
@@ -651,7 +645,7 @@ const TaxesModule = {
       ['Période','Référence','CA HT','TVA collectée','TVA déductible','TVA nette','TAP','VF','IRG','AP/IBS','Total dû','Payé','Reste'],
       ...tracking.map(row=>[row.record.period,row.record.referenceCode||'',row.caHt,row.vatCollected,row.vatDeductible,row.tvaNet,row.tap,row.vf,row.irg,row.apIbs,row.total,row.paid,row.remaining])
     ],[12,20,15,15,15,15,13,13,13,13,16,16,16]);
-    XLSX.writeFile(wb,`g50-officielle-${data.period}-${data.kind}.xlsx`);
+    writer.writeWorkbook(sheets,`g50-officielle-${data.period}-${data.kind}.xlsx`);
     app.showToast('G50 Excel généré.','success');
   },
   async generateG50Official(id,format='pdf'){

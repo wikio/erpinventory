@@ -55,9 +55,14 @@ describe('official G50 generation (principal / annexe registers)', () => {
     const moduleSource = taxes();
     expect(moduleSource).toContain('downloadG50Pdf');
     expect(moduleSource).toContain('downloadG50Excel');
-    expect(moduleSource).toContain('loadSpreadsheetWrite');
-    expect(source('src/vendors.ts')).toContain("import('xlsx')");
-    expect(source('package.json')).toContain('"xlsx"');
+    expect(moduleSource).toContain('SariXlsxWriter');
+    expect(moduleSource).toContain('writeWorkbook');
+    // No npm spreadsheet dependency: the writer is embedded so a deployment
+    // without `npm install` can still generate Excel files.
+    expect(source('src/vendors.ts')).not.toContain('xlsx');
+    expect(source('package.json')).not.toContain('"xlsx"');
+    expect(source('js/xlsx-writer.js')).toContain('SariXlsxWriter');
+    expect(source('src/main.ts')).toContain("import '../js/xlsx-writer.js';");
     expect(moduleSource).toContain("addSheet('Annexe Clients'");
     expect(moduleSource).toContain("addSheet('Annexe Fournisseurs'");
     expect(moduleSource).toContain("addSheet('Suivi annuel'");

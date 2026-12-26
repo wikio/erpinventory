@@ -26,6 +26,7 @@ import '../js/auth.js';
 import '../js/sync.js';
 import '../js/qr-code.js';
 import '../js/utils.js';
+import '../js/xlsx-writer.js';
 import '../js/table-sort.js';
 import '../js/dialogs.js';
 import '../js/validation.js';
