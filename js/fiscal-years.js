@@ -25,9 +25,19 @@ const FiscalYearManager = {
         console.warn('[FiscalYears] fiscalYears store indisponible:', error);
         this.years = [];
       }
+      if (!this.years?.length && window.sariDB?.ensureFiscalYears) {
+        // Self-heal: seed the fiscal-year chain (at least the current year) if empty.
+        try {
+          await window.sariDB.ensureFiscalYears();
+          this.years = await window.sariDB.getAll('fiscalYears');
+        } catch (error) {
+          console.warn('[FiscalYears] auto-création des exercices impossible:', error);
+        }
+      }
       this.years = [...(this.years || [])].sort((a, b) => String(b.code || '').localeCompare(String(a.code || '')));
       this.selection = this.resolveInitialSelection();
       this._loadedAt = Date.now();
+      try { this.refreshSelectorUi(); } catch (error) { /* DOM not ready yet */ }
       return this.years;
     })();
     try { return await this._promise; } finally { this._promise = null; }
@@ -142,8 +152,16 @@ const FiscalYearManager = {
 
   optionsHtml(selected = this.selection) {
     const allSelected = !selected || selected === 'all';
-    return `<option value="all" ${allSelected ? 'selected' : ''}>${SariUtils.escapeHtml(i18n.t('allFiscalYears', 'Tous les exercices (vue consolidée)'))}</option>` +
+    const emptyOption = this.years.length ? '' : `<option value="" disabled>${SariUtils.escapeHtml(i18n.t('noFiscalYearConfigured', 'Aucun exercice configuré'))}</option>`;
+    return `<option value="all" ${allSelected ? 'selected' : ''}>${SariUtils.escapeHtml(i18n.t('allFiscalYears', 'Tous les exercices (vue consolidée)'))}</option>` + emptyOption +
       this.years.map(year => `<option value="${SariUtils.escapeHtml(year.id)}" ${selected === year.id ? 'selected' : ''}>${SariUtils.escapeHtml(year.code)} — ${SariUtils.escapeHtml(this.statusLabel(year.status))}</option>`).join('');
+  },
+
+  /** Quick-add entry point used by the sidebar selector: open the module editor directly. */
+  async openNewYear() {
+    if (window.app?.navigate) await window.app.navigate('fiscalYears');
+    const mod = window.FiscalYearsModule;
+    if (mod?.openEditor) await mod.openEditor();
   },
 
   /** Reusable selector markup for module headers. `onChangeExpr` is inline JS (e.g. "SalesModule.render()"). */
@@ -174,9 +192,12 @@ const FiscalYearManager = {
     const root = document.getElementById('sari-fiscal-year-selector');
     if (!root) return;
     await this.init().catch(() => []);
+    const canCreate = (() => { try { return Boolean(window.auth?.can('fiscalYears', 'create')); } catch (error) { return false; } })();
     root.innerHTML = `<label class="doc-label !mb-0">${i18n.t('activeFiscalYear', 'Exercice actif')}</label>
       <select class="doc-input fiscal-year-select mt-1" onchange="FiscalYearManager.setSelection(this.value)" aria-label="${SariUtils.escapeHtml(i18n.t('activeFiscalYear', 'Exercice actif'))}">${this.optionsHtml()}</select>
-      <p id="sari-fiscal-year-current-label" class="text-[11px] text-slate-500 mt-1">${SariUtils.escapeHtml(this.selectionLabel())}</p>`;
+      <p id="sari-fiscal-year-current-label" class="text-[11px] text-slate-500 mt-1">${SariUtils.escapeHtml(this.selectionLabel())}</p>
+      ${canCreate ? `<button type="button" onclick="FiscalYearManager.openNewYear()" class="text-[11px] font-bold text-sari-blue hover:underline mt-0.5">+ ${SariUtils.escapeHtml(i18n.t('newFiscalYear', 'Nouvel exercice'))}</button>` : ''}
+      ${this.years.length ? '' : `<p class="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">${SariUtils.escapeHtml(i18n.t('noFiscalYearHint', 'Enregistrez une pièce datée d\'une nouvelle année ou créez un exercice ci-dessus.'))}</p>`}`;
   },
 
   /** Create the calendar fiscal year covering a date when missing (year rollover). */

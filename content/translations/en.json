@@ -1368,5 +1368,7 @@
   "linkedBalanceSheet": "Linked annual balance sheet",
   "viewSupportingPieces": "Supporting documents",
   "supportingDocuments": "Supporting documents",
-  "openNextFiscalYear": "Open next fiscal year"
+  "openNextFiscalYear": "Open next fiscal year",
+  "noFiscalYearConfigured": "No fiscal year configured",
+  "noFiscalYearHint": "Save a document dated in a new year or create a fiscal year above."
 }

@@ -1369,5 +1369,7 @@
   "linkedBalanceSheet": "الميزانية السنوية المرتبطة",
   "viewSupportingPieces": "المستندات المبررة",
   "supportingDocuments": "المستندات المبررة",
-  "openNextFiscalYear": "فتح السنة المالية التالية"
+  "openNextFiscalYear": "فتح السنة المالية التالية",
+  "noFiscalYearConfigured": "لا توجد سنة مالية مهيأة",
+  "noFiscalYearHint": "احفظ مستنداً مؤرخاً في سنة جديدة أو أنشئ سنة مالية أعلاه."
 }

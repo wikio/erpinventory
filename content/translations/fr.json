@@ -1368,5 +1368,7 @@
   "linkedBalanceSheet": "Bilan annuel associé",
   "viewSupportingPieces": "Justificatifs",
   "supportingDocuments": "Justificatifs",
-  "openNextFiscalYear": "Ouvrir l’exercice suivant"
+  "openNextFiscalYear": "Ouvrir l’exercice suivant",
+  "noFiscalYearConfigured": "Aucun exercice configuré",
+  "noFiscalYearHint": "Enregistrez une pièce datée d'une nouvelle année ou créez un exercice ci-dessus."
 }

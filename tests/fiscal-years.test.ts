@@ -247,6 +247,9 @@ describe('application wiring', () => {
     expect(html).toContain('data-nav-item="fiscalYears"');
     expect(source('js/fiscal-years.js')).toContain('allFiscalYears');
     expect(source('js/fiscal-years.js')).toContain('setSelection');
+    expect(source('js/fiscal-years.js')).toContain('ensureFiscalYears');
+    expect(source('js/fiscal-years.js')).toContain('openNewYear');
+    expect(source('js/fiscal-years.js')).toContain('noFiscalYearConfigured');
   });
 
   it('filters commercial modules by the active fiscal year with a tous-les-exercices option', () => {
