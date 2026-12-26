@@ -12,12 +12,15 @@ describe('optional electronic signatures on issued commercial documents', () => 
     expect(sales).toContain("SariSignaturePad.field('commercial-sign-pad'");
     expect(sales).toContain("SariSignaturePad.mount('commercial-sign-pad'");
     expect(sales).toContain("SariSignaturePad.value('commercial-sign-pad')");
+    expect(sales).toContain("root=document.getElementById('sales-print-modal')");
+    expect(sales).toContain("type=\"button\" onclick=\"SalesModule.openCommercialSigning");
   });
 
   it('stores signatures separately by printed document type with signer metadata', () => {
     expect(sales).toContain('order.commercialSignatures');
     expect(sales).toContain('[type]:signature');
-    for (const field of ['fullName','role','place','signedAt','drawing','userId']) expect(sales).toContain(field);
+    for (const field of ['fullName','role','place','wording','signedAt','drawing','userId']) expect(sales).toContain(field);
+    expect(sales).toContain('commercial-sign-wording');
     expect(sales).toContain("'DOCUMENT_SIGNED'");
     expect(sales).toContain("'DOCUMENT_SIGNATURE_REMOVED'");
   });
