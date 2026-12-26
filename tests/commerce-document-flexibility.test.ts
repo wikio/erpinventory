@@ -36,6 +36,15 @@ describe('commercial document dates, QR format and FAR controls', () => {
     expect(sales).toContain('Contenu QR centralisé');
   });
 
+  it('prints the configured company identity, contacts and fiscal details', () => {
+    const sales=source('js/modules/sales.js');
+    for (const field of ['companyName','companySubtitle','address','phone','mobile','fax','email','website','nif','rc','ai','nis','bankRib']) {
+      expect(sales).toContain(`companySettings.${field}`);
+    }
+    expect(sales).not.toContain('Distribution & Import Équipements Médicaux');
+    expect(sales).not.toContain('BNA Agence 001 - RIB 00100161609876543209');
+  });
+
   it('adds search, filters, sortable columns and permission checks to document numbering', () => {
     const settings=source('js/modules/settings.js');
     expect(settings).toContain("TableSort.ensure('documentCodes','code')");

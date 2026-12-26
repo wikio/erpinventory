@@ -4,6 +4,8 @@
  * 19% TVA calculation, and printable Facture / Bon de Livraison (BL) generator.
  */
 
+import '../signature-pad.js';
+
 const SalesModule = {
   state: {
     orders: [],
@@ -742,6 +744,10 @@ const SalesModule = {
     const printHash = await DocumentSecurity.hash(printReference);
     const printVerificationUrl = await DocumentSecurity.url(printReference, printHash);
     const companySettings = await window.sariDB.getById('settings', 'app-settings') || {};
+    const companyName=SariUtils.escapeHtml(companySettings.companyName||'Entreprise'),companySubtitle=SariUtils.escapeHtml(companySettings.companySubtitle||''),companyAddress=SariUtils.escapeHtml(companySettings.address||'');
+    const companyContacts=[companySettings.phone&&`Tél: ${companySettings.phone}`,companySettings.mobile&&`Mobile: ${companySettings.mobile}`,companySettings.fax&&`Fax: ${companySettings.fax}`,companySettings.email&&`Email: ${companySettings.email}`,companySettings.website&&`Web: ${companySettings.website}`].filter(Boolean).map(value=>SariUtils.escapeHtml(value)).join(' • ');
+    const companyFiscal=[companySettings.nif&&`NIF: ${companySettings.nif}`,companySettings.rc&&`RC: ${companySettings.rc}`,companySettings.ai&&`AI: ${companySettings.ai}`,companySettings.nis&&`NIS: ${companySettings.nis}`].filter(Boolean).map(value=>SariUtils.escapeHtml(value)).join(' | ');
+    const companyBank=SariUtils.escapeHtml(companySettings.bankRib||'');
     const commercialSignature=this.commercialSignature(originalOrder,requestedType),commercialSignatureHtml=this.commercialSignatureHtml(commercialSignature);
 
     let modalEl = document.getElementById('sales-print-modal');
@@ -763,7 +769,7 @@ const SalesModule = {
 
     modalEl.innerHTML = `
       <div class="fixed inset-0 z-50 flex items-center justify-center p-4 sari-modal-backdrop">
-        <div id="print-doc-area" data-reference="${docCode}" data-total="${o.total}" data-currency="${currency}" data-company="${SARI_CONFIG.COMPANY_NAME}" class="sari-tile w-full max-w-3xl bg-white dark:bg-slate-900 p-8 shadow-2xl relative max-h-[95vh] overflow-y-auto text-slate-900">
+        <div id="print-doc-area" data-reference="${docCode}" data-total="${o.total}" data-currency="${currency}" data-company="${companyName}" class="sari-tile w-full max-w-3xl bg-white dark:bg-slate-900 p-8 shadow-2xl relative max-h-[95vh] overflow-y-auto text-slate-900">
           <div class="flex justify-between items-center border-b pb-3 mb-6 no-print">
             <span class="text-sm font-bold text-sari-blue">Aperçu Avant Impression • SARI Système Algérie</span>
             <div class="flex gap-2">
@@ -786,13 +792,11 @@ const SalesModule = {
             <div class="document-print-header flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-6">
               <div class="flex items-start gap-3">
                 ${companySettings.documentLogo?`<img src="${companySettings.documentLogo}" class="w-16 h-16 object-contain" alt="Logo document">`:''}
-                <div><h1 class="text-2xl font-black text-sari-blue tracking-tight">SARI SYSTÈME</h1>
-                <p class="text-xs font-bold uppercase mt-0.5">Distribution & Import Équipements Médicaux</p>
-                <p class="text-xs text-slate-600 mt-1">${SARI_CONFIG.COMPANY_ADDRESS}</p>
-                <p class="text-xs text-slate-600">Tél: ${SARI_CONFIG.COMPANY_PHONE}</p>
-                <p class="text-xs text-slate-600 font-mono-tech mt-1">
-                  <strong>NIF:</strong> ${SARI_CONFIG.COMPANY_NIF} | <strong>RC:</strong> ${SARI_CONFIG.COMPANY_RC}
-                </p>
+                <div><h1 class="text-2xl font-black text-sari-blue tracking-tight">${companyName}</h1>
+                ${companySubtitle?`<p class="text-xs font-bold uppercase mt-0.5">${companySubtitle}</p>`:''}
+                ${companyAddress?`<p class="text-xs text-slate-600 mt-1">${companyAddress}</p>`:''}
+                ${companyContacts?`<p class="text-xs text-slate-600">${companyContacts}</p>`:''}
+                ${companyFiscal?`<p class="text-xs text-slate-600 font-mono-tech mt-1">${companyFiscal}</p>`:''}
                 </div>
               </div>
               <div class="text-right">
@@ -816,7 +820,7 @@ const SalesModule = {
             <!-- Items Table -->
             <table class="w-full text-left border-collapse border border-slate-300 text-xs mb-6">
               <thead class="bg-slate-100 font-bold uppercase text-slate-700 border-b-2 border-slate-300">
-                <tr class="document-continuation-header"><th colspan="6" class="p-2 text-left text-[9px] text-slate-500">${SariUtils.escapeHtml(o.printHeader||`SARI SYSTÈME — Total: ${formatMoney(o.total)} — ${docCode}`)} — <span class="print-page-counter"></span></th></tr>
+                <tr class="document-continuation-header"><th colspan="6" class="p-2 text-left text-[9px] text-slate-500">${SariUtils.escapeHtml(o.printHeader||`${companySettings.companyName||'Entreprise'} — Total: ${formatMoney(o.total)} — ${docCode}`)} — <span class="print-page-counter"></span></th></tr>
                 <tr>
                   <th class="p-2.5 border-r border-slate-300">N°</th>
                   <th class="p-2.5 border-r border-slate-300">Désignation Dispositif Médical</th>
@@ -838,7 +842,7 @@ const SalesModule = {
 
             <!-- Summary, VAT breakdown, QR & signature -->
             <div class="grid ${hideAmounts ? 'grid-cols-1' : 'grid-cols-2'} gap-8 items-start">
-              <div><p class="text-xs text-slate-600"><strong>Mode de Règlement :</strong> ${this.paymentMethodLabel(o.paymentMethod || 'bank_transfer')}<br/><strong>Compte Bancaire SARI :</strong> BNA Agence 001 - RIB 00100161609876543209</p>${o.documentNote?`<div class="mt-3 p-2 border rounded text-xs"><strong>Note :</strong> <span ${DynamicI18n.attributes('orders',o.id,'documentNote',o.documentNote)}>${SariUtils.escapeHtml(DynamicI18n.get('orders',o.id,'documentNote',o.documentNote))}</span></div>`:''}<div class="flex items-end gap-4 mt-4"><div><canvas id="commercial-qr" width="88" height="88" class="border"></canvas><p class="text-[8px] text-slate-400 max-w-28 break-all">${SariUtils.escapeHtml(printVerificationUrl)}</p><canvas id="commercial-barcode" width="180" height="55" class="mt-2 border"></canvas></div><div class="pt-2 border-t border-slate-300 text-center w-48"><p class="text-xs font-bold">Cachet & Signature</p>${commercialSignatureHtml}</div></div></div>
+              <div><p class="text-xs text-slate-600"><strong>Mode de Règlement :</strong> ${this.paymentMethodLabel(o.paymentMethod || 'bank_transfer')}<br/><strong>Compte bancaire :</strong> ${companyBank||'Non renseigné'}</p>${o.documentNote?`<div class="mt-3 p-2 border rounded text-xs"><strong>Note :</strong> <span ${DynamicI18n.attributes('orders',o.id,'documentNote',o.documentNote)}>${SariUtils.escapeHtml(DynamicI18n.get('orders',o.id,'documentNote',o.documentNote))}</span></div>`:''}<div class="flex items-end gap-4 mt-4"><div><canvas id="commercial-qr" width="88" height="88" class="border"></canvas><p class="text-[8px] text-slate-400 max-w-28 break-all">${SariUtils.escapeHtml(printVerificationUrl)}</p><canvas id="commercial-barcode" width="180" height="55" class="mt-2 border"></canvas></div><div class="pt-2 border-t border-slate-300 text-center w-48"><p class="text-xs font-bold">Cachet & Signature</p>${commercialSignatureHtml}</div></div></div>
               ${hideAmounts ? '' : `<div class="space-y-3"><div class="border rounded p-3 bg-slate-50 space-y-1.5 text-xs"><div class="flex justify-between"><span>Sous-total HT :</span><b>${formatMoney(o.subtotal)}</b></div>${o.discountAmount>0?`<div class="flex justify-between text-amber-700"><span>Remise globale (${SariUtils.escapeHtml(o.discountExpression || o.discountPercent+'%')}) :</span><b>-${formatMoney(o.discountAmount)}</b></div>`:''}${o.shippingFee?`<div class="flex justify-between"><span>Livraison / transport :</span><b>${formatMoney(o.shippingFee)}</b></div>`:''}<div class="flex justify-between"><span>Total TVA :</span><b>${formatMoney(o.taxAmount)}</b></div><div class="flex justify-between pt-2 border-t-2 font-black text-sm"><span>NET TTC :</span><span style="color:${template.accent}">${formatMoney(o.total)}</span></div></div><table class="w-full text-[10px] border"><thead><tr class="bg-slate-100"><th class="p-1">Taux TVA</th><th>Base taxable</th><th>Taxe</th></tr></thead><tbody>${vatBreakdown.map(v=>`<tr class="text-center border-t"><td class="p-1">${Math.round(v.rate*100)}%</td><td>${formatMoney(v.base)}</td><td>${formatMoney(v.tax)}</td></tr>`).join('')}</tbody></table><p class="text-xs p-2 border-l-4" style="border-color:${template.accent}"><strong>Arrêté à la somme de :</strong><br>${amountWords}</p></div>`}
             </div>
           </div>
@@ -853,7 +857,8 @@ const SalesModule = {
     const values = {
       customerName: SariUtils.escapeHtml(customer.name || order.customerName), documentNumber: docCode,
       documentDate: i18n.formatDate(order.documentDate||order.createdAt), totals: `TOTAL TTC : ${formatMoney(order.total)}`,
-      amountInWords: SariUtils.escapeHtml(amountWords), documentLogo: companySettings.documentLogo ? `<img src="${companySettings.documentLogo}" style="max-width:100%;max-height:100%">` : '<b>SARI SYSTÈME</b>',
+      amountInWords: SariUtils.escapeHtml(amountWords), documentLogo: companySettings.documentLogo ? `<img src="${companySettings.documentLogo}" style="max-width:100%;max-height:100%">` : `<b>${SariUtils.escapeHtml(companySettings.companyName||'Entreprise')}</b>`,
+      companyName:SariUtils.escapeHtml(companySettings.companyName||''),companySubtitle:SariUtils.escapeHtml(companySettings.companySubtitle||''),companyAddress:SariUtils.escapeHtml(companySettings.address||''),companyPhone:SariUtils.escapeHtml(companySettings.phone||''),companyMobile:SariUtils.escapeHtml(companySettings.mobile||''),companyEmail:SariUtils.escapeHtml(companySettings.email||''),companyWebsite:SariUtils.escapeHtml(companySettings.website||''),companyNif:SariUtils.escapeHtml(companySettings.nif||''),companyRc:SariUtils.escapeHtml(companySettings.rc||''),companyAi:SariUtils.escapeHtml(companySettings.ai||''),companyNis:SariUtils.escapeHtml(companySettings.nis||''),companyBank:SariUtils.escapeHtml(companySettings.bankRib||''),
       qrCode: `<img src="${SariUtils.qrImageDataUrl(order.verificationUrl || docCode, 88)}" alt="QR" style="width:88px;height:88px">`,signature:this.commercialSignatureHtml(order.commercialSignature),barcode:`<img src="${SariUtils.barcodeImageDataUrl(docCode, 180, 55)}" alt="Barcode" style="max-width:180px;height:55px">`,discount:`Remise: ${SariUtils.escapeHtml(order.discountExpression||order.discountPercent+'%')}`,shippingFee:`Livraison: ${formatMoney(order.shippingFee||0)}`,coupon:`Coupon: ${SariUtils.escapeHtml(order.couponCode||'—')}`,customerAddress:SariUtils.escapeHtml(customer.contactInfo||''),customerPhone:SariUtils.escapeHtml(customer.phone||customer.contactInfo||''),customerNif:SariUtils.escapeHtml(customer.taxId||''),customerNai:SariUtils.escapeHtml(customer.nai||''),customerNis:SariUtils.escapeHtml(customer.nis||''),supplierName:'',supplierAddress:'',supplierPhone:'',supplierNif:'',supplierNai:'',supplierNis:'',
       lineItems: TemplateEngine.lineItemsTableHtml(order.items,['designation','qty','total'],formatMoney),
       lineItemsConfigurable: TemplateEngine.lineItemsTableHtml(order.items,lineColumns,formatMoney),

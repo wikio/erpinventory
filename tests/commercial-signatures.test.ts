@@ -8,6 +8,7 @@ describe('optional electronic signatures on issued commercial documents', () => 
   const sales = source('js/modules/sales.js');
 
   it('offers the shared canvas for invoices, FAR and delivery notes', () => {
+    expect(sales).toContain("import '../signature-pad.js'");
     expect(sales).toContain("const allowed=['invoice','route_invoice','delivery_note']");
     expect(sales).toContain("SariSignaturePad.field('commercial-sign-pad'");
     expect(sales).toContain("SariSignaturePad.mount('commercial-sign-pad'");
