@@ -12,7 +12,10 @@ describe('optional electronic signatures on issued commercial documents', () => 
     expect(sales).toContain("SariSignaturePad.field('commercial-sign-pad'");
     expect(sales).toContain("SariSignaturePad.mount('commercial-sign-pad'");
     expect(sales).toContain("SariSignaturePad.value('commercial-sign-pad')");
-    expect(sales).toContain("root=document.getElementById('sales-print-modal')");
+    expect(sales).toContain("document.getElementById('sales-signature-modal')");
+    expect(sales).toContain("z-[9999]");
+    expect(sales).toContain('aria-modal="true"');
+    expect(sales).toContain('closeCommercialSigning()');
     expect(sales).toContain("type=\"button\" onclick=\"SalesModule.openCommercialSigning");
   });
 
