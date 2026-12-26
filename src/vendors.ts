@@ -10,6 +10,7 @@ window.lucide = {
 let chartPromise: Promise<unknown> | undefined;
 let pdfPromise: Promise<unknown> | undefined;
 let spreadsheetPromise: Promise<typeof import('read-excel-file/browser')> | undefined;
+let spreadsheetWritePromise: Promise<typeof import('xlsx')> | undefined;
 
 window.SariVendors = {
   async loadCharts() {
@@ -24,6 +25,14 @@ window.SariVendors = {
     spreadsheetPromise ??= import('read-excel-file/browser');
     const module = await spreadsheetPromise;
     return module.readSheet(file, { trim: true });
+  },
+
+  async loadSpreadsheetWrite() {
+    spreadsheetWritePromise ??= import('xlsx').then((module) => {
+      window.XLSX = module;
+      return module;
+    });
+    return spreadsheetWritePromise;
   },
 
   async loadPdf() {

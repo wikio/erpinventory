@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+
+describe('official G50 generation (principal / annexe registers)', () => {
+  const taxes = () => source('js/modules/taxes.js');
+
+  it('resolves the trade register and its kind from the configuration', () => {
+    const moduleSource = taxes();
+    expect(moduleSource).toContain('resolveG50Register');
+    expect(moduleSource).toContain('tradeRegisters');
+    expect(moduleSource).toContain('selectedTradeRegisterId');
+    expect(moduleSource).toContain("'annexe'");
+    expect(moduleSource).toContain('g50PrincipalForm');
+    expect(moduleSource).toContain('g50AnnexForm');
+    expect(moduleSource).toContain('generateG50Official');
+  });
+
+  it('builds the full G50 boxes with SCF/DGI codes and the TVA statement', () => {
+    const moduleSource = taxes();
+    for (const code of ['C1A11', 'C1A13', 'C1A20', 'E1M10', 'E1M20', 'C1C10', 'E1L20', 'E1L80', 'E2E00', 'E3B12', 'E3B22', 'E3B92', 'E3B97', 'E3B99', 'MONTANT TOTAL A PAYER']) {
+      expect(moduleSource).toContain(code);
+    }
+    // Principal register: 3 pages (G50 p1, récap p2, TVA) + 2 annex pages.
+    expect(moduleSource).toContain('g50-p1');
+    expect(moduleSource).toContain('g50-p2');
+    expect(moduleSource).toContain('g50-tva');
+    expect(moduleSource).toContain('g50-annex-clients');
+    expect(moduleSource).toContain('g50-annex-fourn');
+    // Annexe register: simplified form, no TVA page / no AP-IBS section.
+    expect(moduleSource).toContain("data.kind==='annexe'");
+    expect(moduleSource).toContain('page-break-before:always');
+  });
+
+  it('derives amounts from the period documents and supports manual box overrides', () => {
+    const moduleSource = taxes();
+    expect(moduleSource).toContain('g50Boxes');
+    expect(moduleSource).toContain('g50DocAmountsOf');
+    expect(moduleSource).toContain('associatedSalesInvoiceIds');
+    expect(moduleSource).toContain('associatedPurchaseInvoiceIds');
+    expect(moduleSource).toContain('tax-tap-amount');
+    expect(moduleSource).toContain('tax-tap-base50');
+    expect(moduleSource).toContain('tax-vf-amount');
+    expect(moduleSource).toContain('tax-irg-amount');
+    expect(moduleSource).toContain('tax-ibs-advance');
+    expect(moduleSource).toContain('precompteAnterieur');
+    // IRG/VF derived from the payslips of the month when not entered manually.
+    expect(moduleSource).toContain("getAll('payslips')");
+    expect(moduleSource).toContain('irgAmount');
+  });
+
+  it('produces PDF (section-aware) and Excel outputs', () => {
+    const moduleSource = taxes();
+    expect(moduleSource).toContain('downloadG50Pdf');
+    expect(moduleSource).toContain('downloadG50Excel');
+    expect(moduleSource).toContain('loadSpreadsheetWrite');
+    expect(source('src/vendors.ts')).toContain("import('xlsx')");
+    expect(source('package.json')).toContain('"xlsx"');
+    expect(moduleSource).toContain("addSheet('Annexe Clients'");
+    expect(moduleSource).toContain("addSheet('Annexe Fournisseurs'");
+    expect(moduleSource).toContain("addSheet('Suivi annuel'");
+  });
+
+  it('tracks the year month by month with paid totals and the purchases/VAT annex', () => {
+    const moduleSource = taxes();
+    expect(moduleSource).toContain('g50AnnualTrackingHtml');
+    expect(moduleSource).toContain('g50AnnualRows');
+    expect(moduleSource).toContain('g50AnnualTracking');
+    expect(moduleSource).toContain('g50PaidByMonth');
+    expect(moduleSource).toContain('purchasesVatAnnex');
+    expect(moduleSource).toContain("this.state.tab==='g50'?this.g50AnnualTrackingHtml():''");
+  });
+
+  it('exposes the official generation from each G50 row', () => {
+    expect(taxes()).toContain("generateG50Official('${record.id}','pdf')");
+    expect(taxes()).toContain("generateG50Official('${record.id}','xlsx')");
+  });
+});

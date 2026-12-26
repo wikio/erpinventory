@@ -1405,5 +1405,21 @@
   "signatureSaved": "Signature enregistrée et intégrée au bilan.",
   "drawSignatureFirst": "Dessinez d’abord la signature sur le canvas.",
   "signatureHelp": "Dessinez la signature ci-dessous (souris ou tactile) : elle sera intégrée au bilan PDF et Word.",
-  "balanceEditsSaved": "Bilan et informations mis à jour."
+  "balanceEditsSaved": "Bilan et informations mis à jour.",
+  "g50AnnualTracking": "SUIVI ANNUEL DES DÉCLARATIONS G50",
+  "g50PaidByMonth": "Total G50 payé par mois",
+  "g50OfficialPdf": "G50 officielle (PDF)",
+  "g50OfficialExcel": "G50 officielle (Excel)",
+  "purchasesVatAnnex": "ANNEXE — ÉTAT DÉTAILLÉ DES ACHATS & TVA DÉDUCTIBLE (FOURNISSEURS)",
+  "clientsAnnex": "ANNEXE — ÉTAT DÉTAILLÉ DES VENTES PAR CLIENT",
+  "g50RegisterForm": "Type de formulaire G50",
+  "g50PrincipalForm": "Registre principal — G50 complète (3 pages)",
+  "g50AnnexForm": "Registre annexe — G50 simplifiée",
+  "g50OfficialTitle": "Générer la G50 officielle",
+  "g50Tap": "TAP",
+  "g50Vf": "VF (versement forfaitaire)",
+  "g50IrgSalaries": "IRG / Salaires",
+  "g50Paid": "Payé",
+  "g50Remaining": "Reste à payer",
+  "g50BoxesHelp": "Montants par case de la déclaration (générés depuis les pièces si laissés à 0)"
 }

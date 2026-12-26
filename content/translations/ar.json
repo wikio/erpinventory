@@ -1406,5 +1406,21 @@
   "signatureSaved": "تم حفظ التوقيع وإدماجه في الميزانية.",
   "drawSignatureFirst": "ارسم التوقيع على اللوحة أولاً.",
   "signatureHelp": "ارسم التوقيع أدناه (فأرة أو لمس): سيُدمج في ميزانية PDF وWord.",
-  "balanceEditsSaved": "تم تحديث الميزانية والمعلومات."
+  "balanceEditsSaved": "تم تحديث الميزانية والمعلومات.",
+  "g50AnnualTracking": "متابعة سنوية لتصريحات G50",
+  "g50PaidByMonth": "مجموع G50 المدفوع شهرياً",
+  "g50OfficialPdf": "G50 الرسمية (PDF)",
+  "g50OfficialExcel": "G50 الرسمية (Excel)",
+  "purchasesVatAnnex": "ملحق — كشف مفصل بالمشتريات والرسم على القيمة المضافة القابل للخصم (الموردون)",
+  "clientsAnnex": "ملحق — كشف مفصل بالمبيعات حسب الزبون",
+  "g50RegisterForm": "نوع نموذج G50",
+  "g50PrincipalForm": "السجل الرئيسي — G50 كاملة (3 صفحات)",
+  "g50AnnexForm": "السجل الفرعي — G50 مبسطة",
+  "g50OfficialTitle": "إنشاء G50 الرسمية",
+  "g50Tap": "TAP",
+  "g50Vf": "VF",
+  "g50IrgSalaries": "IRG / الأجور",
+  "g50Paid": "المدفوع",
+  "g50Remaining": "المتبقي للدفع",
+  "g50BoxesHelp": "المبالغ حسب خانات التصريح (تُنشأ من المستندات عند تركها 0)"
 }
