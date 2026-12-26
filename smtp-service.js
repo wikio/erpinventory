@@ -17,9 +17,9 @@ const FONT_OPTIONS = {
 };
 
 class SmtpService {
-  constructor(root) {
+  constructor(root, runtimeRoot = path.join(root, '.runtime')) {
     this.root = root;
-    this.file = path.join(root, '.runtime', 'smtp.json');
+    this.file = path.join(runtimeRoot, 'smtp.json');
     this.fontDirectory = path.join(root, 'public', 'assets', 'fonts');
     this.sessionPassword = '';
     this.fontCache = new Map();

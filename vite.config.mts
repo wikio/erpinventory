@@ -14,6 +14,10 @@ export default defineConfig({
         target: process.env.SARI_BACKEND_URL || 'http://127.0.0.1:3001',
         changeOrigin: false,
       },
+      '/media': {
+        target: process.env.SARI_BACKEND_URL || 'http://127.0.0.1:3001',
+        changeOrigin: false,
+      },
     },
   },
   preview: {
@@ -41,8 +45,8 @@ export default defineConfig({
   plugins: [
     {
       name: 'sari-sensitive-file-guard',
-      configureServer(server) { server.middlewares.use((req,res,next)=>{ if (/^\/(?:\.runtime|auth-vault\.js|smtp-service\.js|email-template-service\.js|server\.js|external-db\.js|file-content\.js|scripts\/|sql\/|secure\/)/i.test(req.url||'')) { res.statusCode=404;res.end('404 File Not Found');return; } next(); }); },
-      configurePreviewServer(server) { server.middlewares.use((req,res,next)=>{ if (/^\/(?:\.runtime|auth-vault\.js|smtp-service\.js|email-template-service\.js|secure\/)/i.test(req.url||'')) { res.statusCode=404;res.end('404 File Not Found');return; } next(); }); }
+      configureServer(server) { server.middlewares.use((req,res,next)=>{ if (/^\/(?:\.runtime|auth-vault\.js|smtp-service\.js|email-template-service\.js|server\.js|external-db\.js|file-content\.js|storage-paths\.js|scripts\/|sql\/|secure\/)/i.test(req.url||'')) { res.statusCode=404;res.end('404 File Not Found');return; } next(); }); },
+      configurePreviewServer(server) { server.middlewares.use((req,res,next)=>{ if (/^\/(?:\.runtime|auth-vault\.js|smtp-service\.js|email-template-service\.js|storage-paths\.js|secure\/)/i.test(req.url||'')) { res.statusCode=404;res.end('404 File Not Found');return; } next(); }); }
     },
     VitePWA({
       strategies: 'generateSW',
