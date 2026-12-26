@@ -612,49 +612,136 @@ const FiscalYearsModule = {
     .fybs table{border-collapse:collapse;width:100%;margin:8px 0}
     .fybs td,.fybs th{border:1px solid #94a3b8;padding:5px 7px;font-size:12px;text-align:left;vertical-align:top}
     .fybs .r{text-align:right}.fybs .grp td{background:#e2e8f0;font-weight:800;text-transform:uppercase}
+    .fybs thead th{background:#f1f5f9;font-weight:700}
+    .fybs .sub td{font-weight:700;background:#f1f5f9;border-top:1.5px solid #64748b}
     .fybs .tot td{font-weight:800;border-top:2px solid #334155;background:#f8fafc}
     .fybs .info td:first-child{width:34%;font-weight:700;background:#f8fafc}
     .fybs .sign{margin-top:28px;text-align:right;font-size:12px}.fybs .sign .line{display:inline-block;width:240px;border-bottom:1px solid #334155;margin-top:36px}`;
   },
 
+  previousBilan(year) {
+    if (!year) return null;
+    const years = this.manager()?.years || [];
+    const previous = year.previousFiscalYearId
+      ? this.yearById(year.previousFiscalYearId)
+      : years.find(item => String(item.code) === String(Number(year.code) - 1));
+    return previous ? this.linkedBilan(previous) : null;
+  },
+
   balanceSheetHtml(year, taxes, settings = {}) {
+    // Official Algerian SCF statements (modèles DGI): Bilan Actif with
+    // Gross / Depreciation / Net N / Net N-1 columns, Bilan Passif with
+    // Net N / Net N-1, roman-numeral subtotals (I, II, III), and an income
+    // statement by nature. Amounts: current year from the linked BILAN
+    // record, N-1 from the previous fiscal year's linked BILAN.
     const bilan = this.linkedBilan(year);
+    const previousBilan = this.previousBilan(year);
     const summary = this.summaryFor(year.id);
     const lines = bilan?.bilanLines || {};
+    const amortLines = bilan?.amortLines || {};
+    const prevLines = previousBilan?.bilanLines || {};
     const fmt = value => Number(value || 0).toLocaleString(i18n.currentLang === 'ar' ? 'ar-DZ' : i18n.currentLang === 'en' ? 'en-GB' : 'fr-DZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = value => SariUtils.escapeHtml(value ?? '');
+    const subtotalLabels = {
+      actif_non_courant: 'TOTAL ACTIF NON COURANT (I)',
+      actif_courant: 'TOTAL ACTIF COURANT (II)',
+      capitaux_propres: 'SITUATION NETTE (TOTAL I)',
+      passif_non_courant: 'TOTAL PASSIFS NON-COURANTS (TOTAL II)',
+      passif_courant: 'TOTAL PASSIFS COURANTS (TOTAL III)'
+    };
     const sideTable = (side) => {
+      const isActif = side === 'actif';
+      const group = { net: 0, amort: 0, prev: 0 };
+      let rows = '';
+      const flushGroup = (headerCode) => {
+        if (!headerCode) return;
+        const label = subtotalLabels[headerCode] || headerCode;
+        rows += isActif
+          ? `<tr class="sub"><td>${esc(label)}</td><td class="r">${fmt(group.net + group.amort)}</td><td class="r">${fmt(group.amort)}</td><td class="r">${fmt(group.net)}</td><td class="r">${fmt(group.prev)}</td></tr>`
+          : `<tr class="sub"><td>${esc(label)}</td><td class="r">${fmt(group.net)}</td><td class="r">${fmt(group.prev)}</td></tr>`;
+        group.net = 0; group.amort = 0; group.prev = 0;
+      };
+      let currentGroup = null;
+      for (const [code, label, header] of (taxes.BILAN_LINES[side] || [])) {
+        const text = esc(taxes.lineLabel ? taxes.lineLabel(code, label) : label);
+        if (header) {
+          flushGroup(currentGroup);
+          currentGroup = code;
+          rows += `<tr class="grp"><td colspan="${isActif ? 5 : 3}">${text}</td></tr>`;
+        } else {
+          const net = Number(lines[code] || 0);
+          const amort = isActif ? Number(amortLines[code] || 0) : 0;
+          const prev = Number(prevLines[code] || 0);
+          group.net += net; group.amort += amort; group.prev += prev;
+          rows += isActif
+            ? `<tr><td>${text}</td><td class="r">${fmt(net + amort)}</td><td class="r">${fmt(amort)}</td><td class="r">${fmt(net)}</td><td class="r">${fmt(prev)}</td></tr>`
+            : `<tr><td>${text}</td><td class="r">${fmt(net)}</td><td class="r">${fmt(prev)}</td></tr>`;
+        }
+      }
+      flushGroup(currentGroup);
       const total = taxes.bilanTotal({ bilanLines: lines }, side);
-      const rows = (taxes.BILAN_LINES[side] || []).map(([code, label, header]) => header
-        ? `<tr class="grp"><td colspan="2">${esc(taxes.lineLabel ? taxes.lineLabel(code, label) : label)}</td></tr>`
-        : `<tr><td>${esc(taxes.lineLabel ? taxes.lineLabel(code, label) : label)}</td><td class="r">${fmt(lines[code] || 0)}</td></tr>`).join('');
-      return `<h2>${side === 'actif' ? esc(i18n.t('balanceSheetAssets', 'ACTIF')) : esc(i18n.t('balanceSheetLiabilities', 'PASSIF'))}</h2><table><tbody>${rows}<tr class="tot"><td>${side === 'actif' ? esc(i18n.t('totalAssets', 'Total actif')) : esc(i18n.t('totalLiabilities', 'Total passif'))}</td><td class="r">${fmt(total)}</td></tr></tbody></table>`;
+      const prevTotal = taxes.bilanTotal({ bilanLines: prevLines }, side);
+      const grandLabel = isActif ? 'TOTAL GENERAL ACTIF (I + II)' : 'TOTAL GENERAL PASSIF (I + II + III)';
+      const grandRow = isActif
+        ? `<tr class="tot"><td>${esc(grandLabel)}</td><td class="r">${fmt(total + Object.values(amortLines).reduce((sum, value) => sum + Number(value || 0), 0))}</td><td class="r">${fmt(Object.values(amortLines).reduce((sum, value) => sum + Number(value || 0), 0))}</td><td class="r">${fmt(total)}</td><td class="r">${fmt(prevTotal)}</td></tr>`
+        : `<tr class="tot"><td>${esc(grandLabel)}</td><td class="r">${fmt(total)}</td><td class="r">${fmt(prevTotal)}</td></tr>`;
+      const head = isActif
+        ? `<thead><tr><th>${isActif ? esc(i18n.t('balanceSheetAssets', 'ACTIF')) : ''}</th><th class="r">${esc(i18n.t('grossAtYearEnd', 'Montant brut au 31/12/N'))}</th><th class="r">${esc(i18n.t('amortProvisions', 'Amortissements & pertes de valeur'))}</th><th class="r">${esc(i18n.t('netAtYearEnd', 'Montant net au 31/12/N'))}</th><th class="r">${esc(i18n.t('netPreviousYear', 'Montant net au 31/12/N−1'))}</th></tr></thead>`
+        : `<thead><tr><th>${esc(i18n.t('balanceSheetLiabilities', 'PASSIF'))}</th><th class="r">${esc(i18n.t('netAtYearEnd', 'Montant net au 31/12/N'))}</th><th class="r">${esc(i18n.t('netPreviousYear', 'Montant net au 31/12/N−1'))}</th></tr></thead>`;
+      return `<h2>${isActif ? esc(i18n.t('balanceSheetAssets', 'ACTIF')) : esc(i18n.t('balanceSheetLiabilities', 'PASSIF'))}</h2><table>${head}<tbody>${rows}${grandRow}</tbody></table>`;
     };
     const actifTotal = taxes.bilanTotal({ bilanLines: lines }, 'actif');
     const passifTotal = taxes.bilanTotal({ bilanLines: lines }, 'passif');
+    const prevActifTotal = taxes.bilanTotal({ bilanLines: prevLines }, 'actif');
+    // Compte de résultat par nature (modèle SCF): I Production, II Consommation,
+    // III Valeur ajoutée, IV EBE, V Résultat opérationnel, VI Résultat financier,
+    // VII Résultat ordinaire avant impôts, VIII Résultat net, X Résultat net.
+    const personnel = summary.payroll.gross + summary.payroll.cnasEmployer;
+    const impotsTaxes = summary.taxes.vatNet;
+    const production = summary.sales.ht;
+    const consommation = summary.purchases.ht;
+    const valeurAjoutee = production - consommation;
+    const ebe = valeurAjoutee - personnel - impotsTaxes;
+    const resultatOperationnel = ebe;
+    const resultatOrdinaire = resultatOperationnel;
+    const ibs = summary.taxes.amountDue;
+    const resultatNet = resultatOrdinaire - ibs;
+    const incomeRow = (label, value, bold = false) => `<tr${bold ? ' class="tot"' : ''}><td>${esc(label)}</td><td class="r">${fmt(value)}</td></tr>`;
     const incomeRows = [
-      ['Chiffre d’affaires HT', summary.sales.ht],
-      ['TVA collectée (factures)', summary.sales.tva],
-      ['Chiffre d’affaires TTC', summary.sales.ttc],
-      ['Achats HT', summary.purchases.ht],
-      ['TVA déductible (factures)', summary.purchases.tva],
-      ['Achats TTC', summary.purchases.ttc],
-      ['Marge brute indicative', summary.grossMargin],
-      ['Encaissements de trésorerie', summary.treasury.collected],
-      ['Décaissements de trésorerie', summary.treasury.disbursed],
-      ['Salaires bruts (paie)', summary.payroll.gross],
-      ['CNAS salarié', summary.payroll.cnasEmployee],
-      ['CNAS employeur', summary.payroll.cnasEmployer],
-      ['TVA nette déclarée', summary.taxes.vatNet],
-      ['Montants fiscaux dus déclarés', summary.taxes.amountDue]
-    ].map(([label, value]) => `<tr><td>${esc(label)}</td><td class="r">${fmt(value)}</td></tr>`).join('');
+      incomeRow('Chiffre d’affaires (HT) – Produits des activités courantes', production),
+      incomeRow('Variation stocks produits finis et en cours', 0),
+      incomeRow('Production immobilisée', 0),
+      incomeRow('Subventions d’exploitation', 0),
+      incomeRow('I – Production de l’exercice', production, true),
+      incomeRow('Achats consommés', consommation),
+      incomeRow('Services extérieurs et autres consommations', 0),
+      incomeRow('II – Consommation de l’exercice', consommation, true),
+      incomeRow('III VALEUR AJOUTEE D’EXPLOITATION (I – II)', valeurAjoutee, true),
+      incomeRow('Charges de personnel', personnel),
+      incomeRow('Impôts, taxes et versements assimilés', impotsTaxes),
+      incomeRow('IV EXCEDENT BRUT D’EXPLOITATION', ebe, true),
+      incomeRow('Autres produits opérationnels', 0),
+      incomeRow('Autres charges opérationnelles', 0),
+      incomeRow('Dotations aux amortissements et aux provisions (DAP)', 0),
+      incomeRow('Reprises sur provisions et pertes de valeur', 0),
+      incomeRow('V RESULTAT OPERATIONNEL', resultatOperationnel, true),
+      incomeRow('Produits financiers', 0),
+      incomeRow('Charges financières', 0),
+      incomeRow('VI RESULTAT FINANCIER', 0, true),
+      incomeRow('VII RESULTAT ORDINAIRE AVANT IMPOTS (V + VI)', resultatOrdinaire, true),
+      incomeRow('Impôts exigibles sur résultats ordinaires (IBS)', ibs),
+      incomeRow('VIII RESULTAT NET DES ACTIVITES ORDINAIRES', resultatNet, true),
+      incomeRow('X RESULTAT NET DE L’EXERCICE', resultatNet, true)
+    ].join('');
+    const signature = bilan?.signatureDataUrl || settings.companySignature || '';
+    const endDateLabel = i18n.formatDate(year.endDate) || year.endDate || '';
     const actor = window.auth?.currentUser || {};
     const hash = this.checksum(JSON.stringify(summary));
     return `<style>${this.balanceSheetCss()}</style><div class="fybs">
       <p class="center" style="font-weight:800;margin:0">${esc(i18n.t('algerianRepublic', 'République Algérienne Démocratique et Populaire'))}</p>
       <p class="center muted" style="margin:2px 0 10px">${esc(i18n.t('ministryOfFinance', 'Ministère des Finances — Direction Générale des Impôts'))}</p>
       <h1>${esc(i18n.t('completeBalanceSheet', 'Bilan financier complet (modèle algérien)'))}</h1>
-      <p class="center muted">${esc(i18n.t('balanceSheetAt', 'Bilan au'))} ${esc(i18n.formatDate(year.endDate) || year.endDate || '')} • ${esc(i18n.t('fiscalYear', 'Exercice'))} ${esc(year.code)} (${esc(i18n.formatDate(year.startDate) || year.startDate || '')} → ${esc(i18n.formatDate(year.endDate) || year.endDate || '')})</p>
+      <p class="center muted">${esc(i18n.t('closingDateLabel', 'Exercice clos le'))} ${esc(endDateLabel)} • ${esc(i18n.t('monetaryUnit', 'Unité monétaire'))} : ${esc(year.currency || 'DZD')} • ${esc(i18n.t('fiscalYear', 'Exercice'))} ${esc(year.code)} (${esc(i18n.formatDate(year.startDate) || year.startDate || '')} → ${esc(endDateLabel)})</p>
       <table class="info"><tbody>
         <tr><td>${esc(i18n.t('companyName', 'Dénomination'))}</td><td>${esc(settings.companyName || 'SARI SYSTÈME')}</td></tr>
         <tr><td>NIF</td><td>${esc(settings.nif || '—')}</td></tr>
@@ -667,11 +754,10 @@ const FiscalYearsModule = {
       ${sideTable('passif')}
       <table><tbody><tr class="tot"><td>${esc(i18n.t('balanceGap', 'Écart actif/passif'))} (${fmt(actifTotal)} − ${fmt(passifTotal)})</td><td class="r">${fmt(actifTotal - passifTotal)}</td></tr></tbody></table>
       <h2>${esc(i18n.t('indicativeIncomeStatement', 'Compte de résultat indicatif (généré depuis les pièces)'))}</h2>
+      <p class="muted">${esc(i18n.formatDate(year.startDate) || year.startDate || '')} → ${esc(endDateLabel)} • ${esc(i18n.t('monetaryUnit', 'Unité monétaire'))} : ${esc(year.currency || 'DZD')}</p>
       <table><tbody>${incomeRows}</tbody></table>
-      <p class="muted">${esc(i18n.t('generatedFromPiecesNote', "Document généré à partir des pièces de l'exercice (ventes, achats, stocks, trésorerie, paie, fiscalité). Le bilan officiel reste celui déposé via le module Fiscalité."))}</p>
-      <p class="muted">${esc(i18n.t('balanceSheetModelNote', 'Modèle fiscal algérien (SCF) — actif / passif détaillé. Les lignes sans bilan lié restent à 0 : créez le bilan officiel dans Fiscalité (type BILAN) pour alimenter ce document.'))}</p>
       <p class="muted">${esc(i18n.t('generatedAt', 'Généré le'))} ${esc(i18n.formatDate(new Date().toISOString()) || '')} • ${esc(actor.name || actor.username || 'system')} • ${hash}</p>
-      <div class="sign"><span>${esc(i18n.t('signature', 'Signature'))}</span><br><span class="line"></span></div>
+      <div class="sign"><span>${esc(i18n.t('signature', 'Signature'))}</span><br>${signature ? `<img src="${signature}" alt="" style="max-height:84px;max-width:280px">` : '<span class="line"></span>'}</div>
     </div>`;
   },
 
@@ -682,19 +768,170 @@ const FiscalYearsModule = {
     if (!taxes?.BILAN_LINES) return app.showToast('Module Fiscalité indisponible pour le modèle de bilan.', 'error');
     const settings = await window.sariDB.getById('settings', 'app-settings').catch(() => null) || {};
     const bilan = this.linkedBilan(year);
+    const lines = bilan?.bilanLines || {};
+    const amortLines = bilan?.amortLines || {};
+    const signature = bilan?.signatureDataUrl || settings.companySignature || '';
+    const esc = value => SariUtils.escapeHtml(value ?? '');
+    const editSide = (side) => `<div>
+      <h4 class="font-extrabold text-sm mb-2">${side === 'actif' ? esc(i18n.t('balanceSheetAssets', 'ACTIF')) : esc(i18n.t('balanceSheetLiabilities', 'PASSIF'))}</h4>
+      <div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+      ${(taxes.BILAN_LINES[side] || []).map(([code, label, header]) => header
+        ? `<p class="text-xs font-extrabold uppercase text-slate-500 pt-2">${esc(taxes.lineLabel ? taxes.lineLabel(code, label) : label)}</p>`
+        : `<div class="grid ${side === 'actif' ? 'grid-cols-[1fr_8.5rem_7rem]' : 'grid-cols-[1fr_9rem]'} gap-2 items-center"><span class="text-xs">${esc(taxes.lineLabel ? taxes.lineLabel(code, label) : label)}</span><input type="number" step="0.01" data-fy-bilan-line="${code}" value="${Number(lines[code] || 0)}" class="doc-input !py-1.5"><span>${side === 'actif' ? `<input type="number" step="0.01" title="${esc(i18n.t('amortProvisions', 'Amortissements & pertes de valeur'))}" data-fy-bilan-amort="${code}" value="${Number(amortLines[code] || 0)}" class="doc-input !py-1.5">` : ''}</span></div>`).join('')}
+      </div></div>`;
     const root = document.getElementById('sari-modal-root');
     root.innerHTML = `<div class="fixed inset-0 z-[120] sari-modal-backdrop flex items-center justify-center p-3"><section class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-5">
       <header class="flex flex-wrap justify-between gap-3 border-b pb-3">
-        <div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${SariUtils.escapeHtml(i18n.t('linkedBalanceSheet', 'Bilan annuel associé'))}</span><h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(i18n.t('balanceSheetPreview', 'Aperçu du bilan financier complet'))} — ${SariUtils.escapeHtml(year.code)}</h3><p class="text-xs text-slate-500">${bilan ? `${SariUtils.escapeHtml(bilan.referenceCode || bilan.id)} • ${SariUtils.escapeHtml(bilan.period || '')}` : i18n.t('balanceSheetModelNote', 'Modèle fiscal algérien (SCF) — actif / passif détaillé. Les lignes sans bilan lié restent à 0 : créez le bilan officiel dans Fiscalité (type BILAN) pour alimenter ce document.')}</p></div>
+        <div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${esc(i18n.t('linkedBalanceSheet', 'Bilan annuel associé'))}</span><h3 class="text-xl font-extrabold mt-2">${esc(i18n.t('balanceSheetPreview', 'Aperçu du bilan financier complet'))} — ${esc(year.code)}</h3><p class="text-xs text-slate-500">${bilan ? `${esc(bilan.referenceCode || bilan.id)} • ${esc(bilan.period || '')}` : esc(i18n.t('noLinkedBalanceSheet', 'Aucun bilan (taxRecords type BILAN) rattaché à cet exercice. Créez-le dans Fiscalité avec la période de l’exercice.'))}</p></div>
         <div class="flex flex-wrap items-start gap-2">
+          <button onclick="FiscalYearsModule.toggleBalanceEdit()" class="sari-btn sari-btn-secondary px-5 bg-sari-amber text-slate-900"><i data-lucide="pencil-line"></i>${i18n.t('editBalanceInfo', 'Compléter / corriger')}</button>
           <button onclick="FiscalYearsModule.downloadBalancePdf()" class="sari-btn sari-btn-primary px-5 bg-sari-blue text-white"><i data-lucide="file-down"></i>${i18n.t('balanceSheetPdf', 'Bilan complet (PDF)')}</button>
           <button onclick="FiscalYearsModule.downloadBalanceWord()" class="sari-btn sari-btn-secondary px-5 bg-slate-800 text-white"><i data-lucide="file-text"></i>${i18n.t('balanceSheetWord', 'Bilan complet (Word)')}</button>
           <button onclick="app.closeModalRoot()" class="sari-btn sari-btn-secondary px-5 bg-slate-200 text-slate-800"><i data-lucide="x"></i>${i18n.t('close', 'Fermer')}</button>
         </div>
       </header>
+      <section id="fy-balance-edit" class="hidden mt-4 p-4 rounded-2xl border border-amber-300 bg-amber-50/60 dark:bg-slate-800/40">
+        <p class="text-xs text-slate-500 mb-3">${i18n.t('balanceEditHelp', 'Informations entreprise : reprises automatiquement des Paramètres, modifiables ici. Lignes du bilan : alimentées par le bilan lié (Fiscalité) ou saisies manuellement ici — l’enregistrement met à jour le bilan lié de l’exercice. Le compte de résultat est calculé automatiquement depuis les pièces.')}</p>
+        <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-3">
+          <label class="doc-label">${esc(i18n.t('companyName', 'Dénomination'))}<input id="fy-company-name" value="${esc(settings.companyName || '')}" class="doc-input"></label>
+          <label class="doc-label">NIF<input id="fy-nif" value="${esc(settings.nif || '')}" class="doc-input"></label>
+          <label class="doc-label">RC<input id="fy-rc" value="${esc(settings.rc || settings.tradeRegister || settings.companyRc || '')}" class="doc-input"></label>
+          <label class="doc-label">${esc(i18n.t('address', 'Adresse'))}<input id="fy-address" value="${esc(settings.address || '')}" class="doc-input"></label>
+        </div>
+        <div class="grid xl:grid-cols-2 gap-4 mt-4">${editSide('actif')}${editSide('passif')}</div>
+        <p class="text-[11px] text-slate-400 mt-2">${esc(i18n.t('amortProvisions', 'Amortissements & pertes de valeur'))} : colonne de droite (Actif uniquement) — montant brut = net + amortissements.</p>
+        <div class="flex justify-end gap-2 mt-3">
+          <button type="button" onclick="FiscalYearsModule.toggleBalanceEdit()" class="sari-btn sari-btn-secondary px-5 bg-slate-200 text-slate-800"><i data-lucide="x"></i>${i18n.t('cancel', 'Annuler')}</button>
+          <button type="button" onclick="FiscalYearsModule.saveBalanceEdits()" class="sari-btn sari-btn-primary px-5 bg-sari-blue text-white"><i data-lucide="save"></i>${i18n.t('save', 'Enregistrer')}</button>
+        </div>
+      </section>
+      <section class="mt-4 p-4 rounded-2xl border border-dashed border-slate-300 dark:border-slate-600">
+        <div class="flex flex-wrap justify-between gap-2 items-center">
+          <p class="text-sm font-bold flex items-center gap-2"><i data-lucide="signature" class="w-4 h-4 text-sari-blue"></i>${esc(i18n.t('signature', 'Signature'))}</p>
+          <span class="text-xs text-slate-400">${i18n.t('signatureHelp', 'Dessinez la signature ci-dessous (souris ou tactile) : elle sera intégrée au bilan PDF et Word.')}</span>
+        </div>
+        <div class="grid md:grid-cols-[1fr_auto] gap-3 mt-2 items-start">
+          <canvas id="fy-signature-canvas" width="640" height="180" class="w-full rounded-xl border bg-white cursor-crosshair touch-none" style="max-height:150px"></canvas>
+          <div class="flex md:flex-col gap-2">
+            <button onclick="FiscalYearsModule.clearBalanceSignature()" class="sari-btn sari-btn-secondary px-4 bg-slate-200 text-slate-800"><i data-lucide="eraser"></i>${i18n.t('clearSignature', 'Effacer')}</button>
+            <button onclick="FiscalYearsModule.saveBalanceSignature()" class="sari-btn sari-btn-primary px-4 bg-sari-blue text-white"><i data-lucide="pen-line"></i>${i18n.t('saveSignature', 'Enregistrer la signature')}</button>
+          </div>
+        </div>
+        ${signature ? `<p class="text-[11px] text-slate-400 mt-2 flex items-center gap-2">${esc(i18n.t('signature', 'Signature'))} ✓ <img src="${signature}" alt="" class="h-10 bg-white rounded border px-2"></p>` : ''}
+      </section>
       <div id="fy-balance-sheet" class="mt-4">${this.balanceSheetHtml(year, taxes, settings)}</div>
     </section></div>`;
     if (typeof lucide !== 'undefined') lucide.createIcons();
+    this.initSignatureCanvas();
+  },
+
+  toggleBalanceEdit() {
+    document.getElementById('fy-balance-edit')?.classList.toggle('hidden');
+  },
+
+  async saveBalanceEdits() {
+    const year = this.yearById(this.state.selectedYearId);
+    if (!year) return;
+    try {
+      const settings = await window.sariDB.getById('settings', 'app-settings') || { id: 'app-settings' };
+      const read = (id) => document.getElementById(id)?.value?.trim() ?? '';
+      settings.companyName = read('fy-company-name') || settings.companyName;
+      settings.nif = read('fy-nif') || settings.nif;
+      settings.rc = read('fy-rc') || settings.rc;
+      settings.address = read('fy-address') || settings.address;
+      await window.sariDB.save('settings', settings);
+      const bilanLines = Object.fromEntries([...document.querySelectorAll('[data-fy-bilan-line]')].map(input => [input.dataset.fyBilanLine, Number(input.value || 0)]));
+      const amortLines = Object.fromEntries([...document.querySelectorAll('[data-fy-bilan-amort]')].map(input => [input.dataset.fyBilanAmort, Number(input.value || 0)]));
+      let bilan = this.linkedBilan(year);
+      if (!bilan) {
+        let referenceCode = '';
+        try { referenceCode = await window.ReferenceCodeManager?.generate('RAP', { date: `${year.code}-01-01` }); } catch (error) { referenceCode = ''; }
+        bilan = {
+          id: `tax-${crypto.randomUUID()}`, type: 'BILAN', status: 'draft', period: String(year.code),
+          fiscalYearId: year.id, fiscalYearCode: year.code, referenceCode: referenceCode || `BILAN-${year.code}`,
+          taxableRevenue: 0, amountDue: 0, bilanLines: {}, amortLines: {}, notesHtml: '',
+          createdAt: new Date().toISOString()
+        };
+      }
+      bilan.bilanLines = { ...(bilan.bilanLines || {}), ...bilanLines };
+      bilan.amortLines = { ...(bilan.amortLines || {}), ...amortLines };
+      if (window.TaxesModule?.bilanTotal) bilan.taxableRevenue = window.TaxesModule.bilanTotal(bilan, 'actif');
+      bilan.updatedAt = new Date().toISOString();
+      await window.sariDB.save('taxRecords', bilan);
+      await this.loadData();
+      app.showToast(i18n.t('balanceEditsSaved', 'Bilan et informations mis à jour.'), 'success');
+      await this.openBalanceSheet();
+    } catch (error) {
+      app.showToast(error?.message || 'Enregistrement impossible.', 'error');
+    }
+  },
+
+  initSignatureCanvas() {
+    const canvas = document.getElementById('fy-signature-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0f172a';
+    canvas._fyDrawn = false;
+    canvas._fyClear = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); canvas._fyDrawn = false; };
+    let drawing = false;
+    let last = null;
+    const position = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const touch = event.touches?.[0] || event.changedTouches?.[0];
+      const clientX = touch ? touch.clientX : event.clientX;
+      const clientY = touch ? touch.clientY : event.clientY;
+      return { x: (clientX - rect.left) * canvas.width / Math.max(rect.width, 1), y: (clientY - rect.top) * canvas.height / Math.max(rect.height, 1) };
+    };
+    const start = (event) => { drawing = true; last = position(event); canvas._fyDrawn = true; event.preventDefault(); };
+    const move = (event) => {
+      if (!drawing || !last) return;
+      const point = position(event);
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+      last = point;
+      canvas._fyDrawn = true;
+      event.preventDefault();
+    };
+    const stop = () => { drawing = false; last = null; };
+    canvas.addEventListener('mousedown', start);
+    canvas.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', stop);
+    canvas.addEventListener('touchstart', start, { passive: false });
+    canvas.addEventListener('touchmove', move, { passive: false });
+    canvas.addEventListener('touchend', stop);
+  },
+
+  clearBalanceSignature() {
+    document.getElementById('fy-signature-canvas')?._fyClear?.();
+  },
+
+  async saveBalanceSignature() {
+    const canvas = document.getElementById('fy-signature-canvas');
+    if (!canvas) return;
+    if (!canvas._fyDrawn) return app.showToast(i18n.t('drawSignatureFirst', 'Dessinez d’abord la signature sur le canvas.'), 'error');
+    const year = this.yearById(this.state.selectedYearId);
+    const url = canvas.toDataURL('image/png');
+    try {
+      const settings = await window.sariDB.getById('settings', 'app-settings') || { id: 'app-settings' };
+      settings.companySignature = url;
+      await window.sariDB.save('settings', settings);
+      const bilan = year ? this.linkedBilan(year) : null;
+      if (bilan) {
+        bilan.signatureDataUrl = url;
+        bilan.updatedAt = new Date().toISOString();
+        await window.sariDB.save('taxRecords', bilan);
+      }
+      await this.loadData();
+      app.showToast(i18n.t('signatureSaved', 'Signature enregistrée et intégrée au bilan.'), 'success');
+      await this.openBalanceSheet();
+    } catch (error) {
+      app.showToast(error?.message || 'Enregistrement de la signature impossible.', 'error');
+    }
   },
 
   async downloadBalancePdf() {

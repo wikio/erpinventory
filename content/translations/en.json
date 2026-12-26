@@ -1392,5 +1392,18 @@
   "balanceSheetModelNote": "Algerian fiscal model (SCF) — detailed assets / liabilities. Lines without a linked balance sheet stay at 0: create the official balance sheet in Taxes (type BILAN) to feed this document.",
   "annualReportDeleted": "Annual report deleted.",
   "fiscalYearDeleted": "Fiscal year deleted.",
-  "noLinkedBalanceSheet": "No balance sheet (type BILAN) linked to this fiscal year. Create it in Taxes with the fiscal year period."
+  "noLinkedBalanceSheet": "No balance sheet (type BILAN) linked to this fiscal year. Create it in Taxes with the fiscal year period.",
+  "closingDateLabel": "Financial year ended",
+  "monetaryUnit": "Currency unit",
+  "grossAtYearEnd": "Gross amount at 31/12/Y",
+  "amortProvisions": "Depreciation & impairment",
+  "netAtYearEnd": "Net amount at 31/12/Y",
+  "netPreviousYear": "Net amount at 31/12/Y−1",
+  "editBalanceInfo": "Complete / correct",
+  "balanceEditHelp": "Company information: taken automatically from Settings, editable here. Balance sheet lines: fed by the linked balance sheet (Taxes) or entered manually here — saving updates the fiscal year linked balance sheet. The income statement is computed automatically from documents.",
+  "saveSignature": "Save signature",
+  "signatureSaved": "Signature saved and embedded in the balance sheet.",
+  "drawSignatureFirst": "Draw the signature on the canvas first.",
+  "signatureHelp": "Draw the signature below (mouse or touch): it will be embedded in the PDF and Word balance sheet.",
+  "balanceEditsSaved": "Balance sheet and information updated."
 }

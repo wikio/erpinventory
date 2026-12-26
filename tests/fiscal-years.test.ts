@@ -315,6 +315,35 @@ describe('application wiring', () => {
     expect(moduleSource).toContain('indicativeIncomeStatement');
   });
 
+  it('aligns the generated balance sheet with the official SCF models and drops the source notes', () => {
+    const moduleSource = source('js/modules/fiscal-years.js');
+    // The two explanatory notes must no longer be rendered in the document.
+    expect(moduleSource).not.toContain('generatedFromPiecesNote');
+    expect(moduleSource).not.toContain('balanceSheetModelNote');
+    expect(moduleSource).not.toContain('Document généré à partir des pièces de l’exercice (ventes, achats, stocks, trésorerie, paie, fiscalité). Le bilan officiel reste celui déposé via le module Fiscalité.');
+    // Official SCF presentation: gross/depreciation/net columns, N-1, roman subtotals.
+    expect(moduleSource).toContain('TOTAL ACTIF NON COURANT (I)');
+    expect(moduleSource).toContain('TOTAL GENERAL ACTIF (I + II)');
+    expect(moduleSource).toContain('SITUATION NETTE (TOTAL I)');
+    expect(moduleSource).toContain('TOTAL GENERAL PASSIF (I + II + III)');
+    expect(moduleSource).toContain('Amortissements & pertes de valeur');
+    expect(moduleSource).toContain('previousBilan');
+    expect(moduleSource).toContain('X RESULTAT NET DE L’EXERCICE');
+  });
+
+  it('supports canvas signature and manual completion of empty balance-sheet fields', () => {
+    const moduleSource = source('js/modules/fiscal-years.js');
+    expect(moduleSource).toContain('fy-signature-canvas');
+    expect(moduleSource).toContain('initSignatureCanvas');
+    expect(moduleSource).toContain('saveBalanceSignature');
+    expect(moduleSource).toContain('signatureDataUrl');
+    expect(moduleSource).toContain('companySignature');
+    expect(moduleSource).toContain('saveBalanceEdits');
+    expect(moduleSource).toContain('data-fy-bilan-line');
+    expect(moduleSource).toContain('data-fy-bilan-amort');
+    expect(moduleSource).toContain("sariDB.save('taxRecords', bilan)");
+  });
+
   it('gives form actions generous padding with icons', () => {
     const css = source('css/styles.css');
     expect(css).toContain('padding: 0.7rem 1.35rem');

@@ -1392,5 +1392,18 @@
   "balanceSheetModelNote": "Modèle fiscal algérien (SCF) — actif / passif détaillé. Les lignes sans bilan lié restent à 0 : créez le bilan officiel dans Fiscalité (type BILAN) pour alimenter ce document.",
   "annualReportDeleted": "Rapport annuel supprimé.",
   "fiscalYearDeleted": "Exercice supprimé.",
-  "noLinkedBalanceSheet": "Aucun bilan (type BILAN) rattaché à cet exercice. Créez-le dans Fiscalité avec la période de l’exercice."
+  "noLinkedBalanceSheet": "Aucun bilan (type BILAN) rattaché à cet exercice. Créez-le dans Fiscalité avec la période de l’exercice.",
+  "closingDateLabel": "Exercice clos le",
+  "monetaryUnit": "Unité monétaire",
+  "grossAtYearEnd": "Montant brut au 31/12/N",
+  "amortProvisions": "Amortissements & pertes de valeur",
+  "netAtYearEnd": "Montant net au 31/12/N",
+  "netPreviousYear": "Montant net au 31/12/N−1",
+  "editBalanceInfo": "Compléter / corriger",
+  "balanceEditHelp": "Informations entreprise : reprises automatiquement des Paramètres, modifiables ici. Lignes du bilan : alimentées par le bilan lié (Fiscalité) ou saisies manuellement ici — l’enregistrement met à jour le bilan lié de l’exercice. Le compte de résultat est calculé automatiquement depuis les pièces.",
+  "saveSignature": "Enregistrer la signature",
+  "signatureSaved": "Signature enregistrée et intégrée au bilan.",
+  "drawSignatureFirst": "Dessinez d’abord la signature sur le canvas.",
+  "signatureHelp": "Dessinez la signature ci-dessous (souris ou tactile) : elle sera intégrée au bilan PDF et Word.",
+  "balanceEditsSaved": "Bilan et informations mis à jour."
 }

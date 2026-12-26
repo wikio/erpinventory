@@ -215,7 +215,39 @@ dettes, stocks, paie, TVA nette) entre deux exercices, et la vue d'ensemble cons
   (payload JSON générique) et le dump SQL (`sql/migrations/014_fiscal_years.sql` pour
   le schéma normalisé) suivent automatiquement.
 
-## 10. Limites connues (phases suivantes)
+## 10. Bilan au modèle SCF algérien (PDF/Word), signature et saisie manuelle
+
+Le bouton « Bilan financier complet (modèle algérien) » génère les états selon les
+modèles officiels du **Plan comptable normalisé SCF** (loi 07-11, classe 1 capitaux,
+classe 2 immobilisations, classe 3 stocks, classe 4 tiers, classe 5 financiers) :
+
+- **Bilan Actif** : colonnes *Brut au 31/12/N*, *Amortissements & pertes de valeur*,
+  *Net au 31/12/N*, *Net au 31/12/N−1* ; sous-totaux `TOTAL ACTIF NON COURANT (I)`,
+  `TOTAL ACTIF COURANT (II)`, `TOTAL GENERAL ACTIF (I + II)`.
+- **Bilan Passif** : colonnes *Net N / Net N−1* ; `SITUATION NETTE (TOTAL I)`,
+  `TOTAL PASSIFS NON-COURANTS (TOTAL II)`, `TOTAL PASSIFS COURANTS (TOTAL III)`,
+  `TOTAL GENERAL PASSIF (I + II + III)`.
+- **Compte de résultat par nature** : I Production, II Consommation,
+  III Valeur ajoutée, IV EBE, V Résultat opérationnel, VI Résultat financier,
+  VII Résultat ordinaire avant impôts, VIII/X Résultat net.
+
+Origine des valeurs :
+
+- **Automatiques** : informations entreprise (Paramètres : dénomination, NIF, RC,
+  adresse), colonnes N−1 (bilan lié de l'exercice précédent), compte de résultat
+  (calculé depuis les pièces de l'exercice).
+- **Manuelles** : les lignes du bilan. Le bouton « Compléter / corriger » de l'aperçu
+  permet de saisir/corriger montants nets et amortissements ; l'enregistrement met à
+  jour (ou crée) le bilan `taxRecords` type BILAN lié à l'exercice. Les mêmes lignes
+  restent éditables dans le module Fiscalité.
+- **Signature** : canvas de dessin (souris/tactile) dans l'aperçu ; elle est
+  enregistrée dans les paramètres (`companySignature`) et sur le bilan lié
+  (`signatureDataUrl`), puis intégrée aux exports PDF et Word.
+
+Non générés (pas d'écritures comptables dans l'app) : tableau des flux de trésorerie
+et état de variation des capitaux propres.
+
+## 10 bis. Limites connues (phases suivantes)
 
 - **Pas de comptabilité en partie double** (plan comptable, journaux, écritures
   automatiques, balance/grand livre) : la « marge brute » et les soldes clients/
