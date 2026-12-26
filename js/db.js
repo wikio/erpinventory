@@ -5,8 +5,10 @@
  */
 
 class SariDB {
-  // Previous schema marker retained for migration diagnostics: version = 19
-  constructor(dbName = 'SariSystemeDB', version = 21) {
+  // Previous schema marker retained for migration diagnostics: version = 21
+  // version 22 adds the fiscalYears / fiscalYearReports stores (logical
+  // separation of commercial pieces by fiscal year, see docs/fiscal-years.md).
+  constructor(dbName = 'SariSystemeDB', version = 22) {
     this.dbName = dbName;
     this.version = version;
     this.db = null;
@@ -69,7 +71,8 @@ class SariDB {
           'importProfiles', 'apiTokens', 'apiEndpoints', 'logisticsStatuses', 'incoterms', 'paymentTransactions', 'reportAnnotations',
           'entityTranslations', 'translationTexts', 'gedCategories', 'gedModules', 'gedTags', 'gedTypes', 'configurableOptions', 'userProfiles', 'recordSequences', 'barcodeLabelSettings',
           'cnasDeclarations', 'cnasPayments', 'casnosDeclarations', 'casnosPayments', 'shareholders', 'shareholderHistory', 'companyRegisters', 'socialAccounts', 'companyMinutes', 'tradeRegisters', 'tradeRegisterHistory', 'commerceRequests', 'payslips',
-          'leaveTypes', 'publicHolidays', 'leaveRequests', 'workedHolidays', 'paymentTypes', 'employmentContracts', 'ruleAcceptances', 'conflictDeclarations', 'workRules', 'occasionalWorkers', 'workerAssignments', 'onboardingStates', 'positionFunctions', 'workCertificates', 'certificateTemplates', 'contractTemplates', 'conflictDeclarationTemplates', 'jobPositions'
+          'leaveTypes', 'publicHolidays', 'leaveRequests', 'workedHolidays', 'paymentTypes', 'employmentContracts', 'ruleAcceptances', 'conflictDeclarations', 'workRules', 'occasionalWorkers', 'workerAssignments', 'onboardingStates', 'positionFunctions', 'workCertificates', 'certificateTemplates', 'contractTemplates', 'conflictDeclarationTemplates', 'jobPositions',
+          'fiscalYears', 'fiscalYearReports'
         ];
 
         stores.forEach((storeName) => {
@@ -151,6 +154,19 @@ class SariDB {
             }
           }
         });
+
+        // v22: fiscal-year index on pre-existing commercial stores.
+        try {
+          const upgradeTx = event.target.transaction;
+          for (const existingStore of ['orders', 'purchaseDocuments']) {
+            if (db.objectStoreNames.contains(existingStore)) {
+              const existingObjectStore = upgradeTx.objectStore(existingStore);
+              if (!existingObjectStore.indexNames.contains('fiscalYearId')) existingObjectStore.createIndex('fiscalYearId', 'fiscalYearId', { unique: false });
+            }
+          }
+        } catch (error) {
+          console.warn('[SariDB] fiscalYearId index creation skipped:', error);
+        }
       };
 
       request.onsuccess = async (event) => {
@@ -178,6 +194,7 @@ class SariDB {
         await this.seedTranslationTexts();
         if(!await this.getById('barcodeLabelSettings','default'))await this.save('barcodeLabelSettings',{id:'default',name:'Étiquette produit standard',showProductName:true,showSku:true,showCategory:true,showLot:true,showExpiry:true,showCertification:true,showWarehouse:true,showPrice:true,showOrigin:true,showBarcode:true,showQr:true,includeHash:true,qrPattern:'http://sari-systeme.com/verification/{code}/{hash}',updatedAt:new Date().toISOString()});else{const bc=await this.getById('barcodeLabelSettings','default');if(!bc.qrPattern){bc.qrPattern='http://sari-systeme.com/verification/{code}/{hash}';await this.rawPut('barcodeLabelSettings',bc);}}
         await this.ensureSariReferencePrefixes();
+        // (fiscal years are ensured after enhancement seeders, before reference backfill)
         await this.ensureTemplateTranslations();
         await this.ensureEnhancement222Data();
         await this.ensureEnhancement300Data();
@@ -201,7 +218,7 @@ class SariDB {
   async resequenceReferenceStore(storeName,movingRecord=null,requestedOrder=null){if(!this.usesReferenceOrder(storeName))return movingRecord;const rows=await this.rawGetAll(storeName),moving=movingRecord||null,ordered=moving?window.SariCore.ordering.resequenceRecords(rows,moving,requestedOrder):window.SariCore.ordering.stableOrder(rows).map((row,index)=>({...row,order:index+1}));for(const row of ordered){const previous=rows.find(item=>item.id===row.id);await this.applyDerivedReference(storeName,row);if(!moving||row.id!==moving.id){if(!previous||previous.order!==row.order||previous.referenceCode!==row.referenceCode){await this.rawPut(storeName,row);if(window.dbAdapter?.currentDriver!=='indexeddb'&&window.dbAdapter?.driverConfig?.serverManaged)await window.syncController?.enqueueExternalOnly(storeName,'save',row);}}}return moving?ordered.find(row=>row.id===moving.id):null;}
   async nextNumericId(storeName){return new Promise((resolve,reject)=>{const tx=this.db.transaction(['recordSequences'],'readwrite'),store=tx.objectStore('recordSequences'),get=store.get(storeName);get.onsuccess=()=>{const value=Number(get.result?.value||0)+1;store.put({id:storeName,value,updatedAt:new Date().toISOString()});resolve(value);};get.onerror=()=>reject(get.error);});}
   async referenceDefinition(storeName,record){let code='',context={recordId:record.numericId};if(storeName==='products'){code='PRO';const category=record.category?await this.getById('productCategories',record.category):null;context.subType=category?.code||'01';}else if(storeName==='suppliers'){code='FOU';context.subType=['international','manufacturer'].includes(record.type)?'04':record.type==='local'?'02':'03';}else if(storeName==='banks'){code='BAN';context.subType='01';}else if(storeName==='bankAccounts'){code='BAN';const bankType=record.accountType?await this.getById('bankTypes',record.accountType):null;context.subType=bankType?.code||({bank:'01',cash:'02',online:'03'}[record.accountType]||'01');}else if(storeName==='customers'){code='CLI';context.subType=['public_hospital','government'].includes(record.type)?'01':['private_clinic','pharmacy'].includes(record.type)?'02':'03';}else if(storeName==='shipments'){code=record.type==='export'?'EXP':'IMP';context.country=record.partnerCountryCode||'DZA';}else if(storeName==='tenders'){code='CON';context.date=record.submissionDeadline;}else if(storeName==='orders'){code=({invoice:'FAV',quote:'DVV',purchase_order:'BCV',delivery_note:'LIV',route_invoice:'FAR'})[record.documentType]||'FAV';context.date=record.documentDate||record.createdAt;}else if(storeName==='purchaseDocuments'){code=({purchase_invoice:'FAC',purchase_quote:'DVA',goods_receipt:'REC',purchase_order:'BCA'})[record.documentType]||'FAC';context.date=record.documentDate||record.createdAt;}else if(storeName==='jobPostings'){code='JOB';context.date=record.publishedAt||record.createdAt;}else if(storeName==='employees'){code='EMP';context.date=record.hireDate;}else if(storeName==='missions'){code='MIS';context.date=record.startDate;}else if(storeName==='documentTemplates'){code='TEM';context.templateType=({invoice:'FAV',quote:'DVV',purchase_order:'BCA',delivery_note:'LIV'})[record.type]||'DOC';}else if(storeName==='taxRecords'){code=record.type==='G50'?'G50':record.type==='IBS'?'FIS':'RAP';context.date=String(record.period||'').length===7?record.period+'-01':undefined;}else if(storeName==='stockMovements')code=record.type==='out'?'STS':'STE';else if(storeName==='inventoryCounts')code='INV';else if(storeName==='paymentTransactions')code=record.direction==='out'?'CHA':'REV';else if(storeName==='cnasDeclarations'){code='CNS';context.date=record.filingDate||record.createdAt;}else if(storeName==='casnosDeclarations'){code='CSN';context.date=record.filingDate||record.createdAt;}else if(storeName==='shareholders')code='ACT';else if(storeName==='companyRegisters')code='RGC';else if(storeName==='socialAccounts'){code='SOC';context.date=`${record.fiscalYear||new Date().getFullYear()}-01-01`;}else if(storeName==='companyMinutes'){code='PVE';context.date=record.meetingDate;}else if(storeName==='tradeRegisters')code='REG';else if(storeName==='commerceRequests'){code='REQ';context.date=record.submissionDate||record.createdAt;}else if(storeName==='payslips'){code='PAY';context.date=record.paymentDate||(`${record.period||''}-01`);const paymentType=record.paymentTypeId?await this.getById('paymentTypes',record.paymentTypeId):null;context.paymentType=paymentType?(window.SariCore?.leave?.paymentTypeCode?.(paymentType.cycle)||String(paymentType.cycle||'monthly').slice(0,2).toUpperCase()):'MO';const employee=record.employeeId?await this.getById('employees',record.employeeId):null;context.employeeSequence=String(employee?.numericId||record.numericId||0).padStart(5,'0');}else if(storeName==='leaveRequests'){code='CONG';context.date=record.startDate;}else if(storeName==='employmentContracts'){code='CTT';context.date=record.startDate;}else if(storeName==='occasionalWorkers'){code='OCC';context.date=record.hireDate||record.createdAt;}return code?{code,context}:null;}
-  async applyDerivedReference(storeName,record){if(!record.numericId||!globalThis.ReferenceCodeManager)return record;const definition=await this.referenceDefinition(storeName,record);if(!definition)return record;const mask=await this.getById('documentCodes',definition.code),sequence=record.documentType==='route_invoice'?(Number(record.farOrder)||Number(record.numericId)):(Number(record.order)||Number(record.numericId));if(mask)record.referenceCode=ReferenceCodeManager.render(mask,sequence,{...definition.context,recordId:record.numericId,order:sequence});return record;}
+  async applyDerivedReference(storeName,record){if(!record.numericId||!globalThis.ReferenceCodeManager)return record;const definition=await this.referenceDefinition(storeName,record);if(!definition)return record;const mask=await this.getById('documentCodes',definition.code),sequence=Number(record.fiscalSequence)>0?Number(record.fiscalSequence):(record.documentType==='route_invoice'?(Number(record.farOrder)||Number(record.numericId)):(Number(record.order)||Number(record.numericId)));if(mask)record.referenceCode=ReferenceCodeManager.render(mask,sequence,{...definition.context,fiscalYearCode:record.fiscalYearCode||definition.context.fiscalYearCode,recordId:record.numericId,order:sequence});return record;}
   async ensureTemplateTranslations(){const presets={'doc-tpl-classic':{fr:'SARI Classique',ar:'ساري كلاسيكي',en:'SARI Classic'},'doc-tpl-clinical':{fr:'SARI Clinique',ar:'ساري طبي',en:'SARI Clinical'},'tpl-ready-modern':{fr:'Médical moderne',ar:'طبي عصري',en:'Modern Medical'},'tpl-ready-compact':{fr:'Institution compact',ar:'مؤسسة مختصرة',en:'Compact Institution'},'tpl-ready-letter':{fr:'International Letter',ar:'دولي Letter',en:'International Letter'},'tpl-ready-html':{fr:'HTML Professionnel',ar:'HTML احترافي',en:'Professional HTML'},'tpl-ready-vat':{fr:'Facture TVA par article',ar:'فاتورة بالضريبة لكل صنف',en:'Per-Item VAT Invoice'}};for(const template of await this.getAll('documentTemplates')){if(!template.nameI18n)template.nameI18n=presets[template.id]||{fr:template.name,ar:template.name,en:template.name};await this.rawPut('documentTemplates',template);}}
   async ensureEnhancement222Data(){
     const purchaseStages=[
@@ -372,6 +389,115 @@ class SariDB {
   async ensureSariReferencePrefixes(){const labels={FAV:{fr:'Facture vente',ar:'فاتورة بيع',en:'Sales invoice'},FAC:{fr:'Facture achat',ar:'فاتورة شراء',en:'Purchase invoice'},DVV:{fr:'Devis vente',ar:'عرض سعر بيع',en:'Sales quote'},DVA:{fr:'Devis achat',ar:'عرض سعر شراء',en:'Purchase quote'},BCV:{fr:'Commande vente',ar:'طلبية بيع',en:'Sales order'},BCA:{fr:'Commande achat',ar:'طلبية شراء',en:'Purchase order'},LIV:{fr:'Bon de livraison',ar:'وصل تسليم',en:'Delivery note'},REC:{fr:'Bon de réception',ar:'وصل استلام',en:'Goods receipt'},FAR:{fr:'Facture de route',ar:'فاتورة الطريق',en:'Route invoice'}};if(!await this.getById('documentCodes','FAR'))await this.save('documentCodes',{id:'FAR',code:'FAR',designation:'Facture de route',designationI18n:labels.FAR,description:'Document commercial de route réservé aux administrateurs autorisés.',mask:'SARI-FAR{YY}-{SEQ}',example:'SARI-FAR26-00001',maskType:'Standard',sequenceMinDigits:5,resetFrequency:'yearly',isActive:true,subTypeOptions:[]});if(!await this.getById('documentCodes','JOB'))await this.save('documentCodes',{id:'JOB',code:'JOB',designation:'Offre d’emploi',designationI18n:{fr:'Offre d’emploi',ar:'عرض عمل',en:'Job posting'},description:'Recruitment job posting',mask:'SARI-JOB{YY}-{SEQ}',example:'SARI-JOB26-00001',maskType:'Standard',sequenceMinDigits:5,resetFrequency:'yearly',isActive:true,subTypeOptions:[]});const complianceCodes=[['CNS','Déclaration CNAS','تصريح CNAS','CNAS declaration'],['CSN','Déclaration CASNOS','تصريح CASNOS','CASNOS declaration'],['ACT','Actionnaire','مساهم','Shareholder'],['RGC','Registre société','سجل الشركة','Company register'],['SOC','Compte social','حساب اجتماعي','Social account'],['REQ','Demande commerce','طلب تجاري','Trade request'],['PAY','Fiche de paie','قسيمة الراتب','Payslip']];for(const[code,fr,ar,en]of complianceCodes)if(!await this.getById('documentCodes',code))await this.save('documentCodes',{id:code,code,designation:fr,designationI18n:{fr,ar,en},description:en,mask:`SARI-${code}{YY}-{SEQ}`,example:`SARI-${code}26-00001`,maskType:'Standard',sequenceMinDigits:5,resetFrequency:'yearly',isActive:true,subTypeOptions:[]});const pay=await this.getById('documentCodes','PAY');if(pay){pay.mask='SARI-PAY{YY}{MM}{PAYTYPE}{DD}-{EMPSEQ}';pay.example='SARI-PAY2603MO05-00042';pay.description='Section 306 : année, mois, type de paiement, jour de paiement et séquence employé.';pay.maskType='Standard';pay.resetFrequency='monthly';await this.rawPut('documentCodes',pay);}for(const definition of await this.getAll('documentCodes')){if(labels[definition.code]){definition.designationI18n={...(definition.designationI18n||{}),...labels[definition.code]};if(definition.code==='FAR'){definition.designation=labels.FAR.fr;definition.description='Document commercial de route réservé aux administrateurs autorisés.';}}if(!String(definition.mask||'').startsWith('SARI-')){definition.mask=`SARI-${definition.mask}`;definition.example=definition.example?.startsWith('SARI-')?definition.example:`SARI-${definition.example||definition.code}`;}await this.rawPut('documentCodes',definition);}}
   async backfillNumericIdsAndReferences(){const stores=Array.from(this.db.objectStoreNames).filter(name=>!['recordSequences'].includes(name));for(const storeName of stores){const sourceRows=await this.rawGetAll(storeName),rows=this.usesReferenceOrder(storeName)?window.SariCore.ordering.stableOrder(sourceRows):sourceRows,seen=new Set();let next=Math.max(0,...rows.map(row=>Number(row.numericId)||0))+1;for(let index=0;index<rows.length;index++){const row=rows[index];let numericId=Number(row.numericId);if(!Number.isInteger(numericId)||numericId<1||seen.has(numericId)){while(seen.has(next))next++;numericId=next++;row.numericId=numericId;}seen.add(numericId);if(this.usesReferenceOrder(storeName))row.order=index+1;await this.applyDerivedReference(storeName,row);await this.rawPut(storeName,row);}await this.rawPut('recordSequences',{id:storeName,value:Math.max(0,...seen),updatedAt:new Date().toISOString()});}}
 
+  /* ---- Fiscal years: logical separation of pieces by year (docs/fiscal-years.md) ---- */
+  fiscalCore(){return globalThis.SariCore?.fiscal||null;}
+  async loadFiscalYears(force=false){
+    if(this._fiscalYearsCache&&!force)return this._fiscalYearsCache;
+    try{this._fiscalYearsCache=await this.rawGetAll('fiscalYears');}catch(error){this._fiscalYearsCache=[];}
+    return this._fiscalYearsCache||[];
+  }
+  fiscalYearPrivileged(){try{return Boolean(window.auth?.can?.('fiscalYears','reopen')||window.auth?.can?.('fiscalYears','close'));}catch(error){return false;}}
+  async ensureFiscalYearRecordForDate(dateStr,years){
+    const core=this.fiscalCore();if(!core)return null;
+    const match=String(dateStr||'').match(/^(\d{4})-/);if(!match)return null;
+    const code=match[1],id=core.fiscalYearIdForCode(code);
+    const existing=(this._fiscalYearsCache||years||[]).find(year=>year.id===id);
+    if(existing)return existing;
+    const previous=[...(this._fiscalYearsCache||years||[])].filter(year=>String(year.endDate)<`${code}-01-01`).sort((a,b)=>String(b.endDate).localeCompare(String(a.endDate)))[0];
+    const record=core.createFiscalYear(code,{previousFiscalYearId:previous?.id||null,openedAt:new Date().toISOString(),openedBy:window.auth?.currentUser?.id||'system',history:[{toStatus:'open',at:new Date().toISOString(),by:window.auth?.currentUser?.name||'system',reason:'Ouverture automatique au premier rattachement de pièce (date métier hors exercice configuré).'}]});
+    await this.rawPut('fiscalYears',record);
+    this._fiscalYearsCache=[...(this._fiscalYearsCache||[]),record];
+    return record;
+  }
+  async ensureFiscalYears(){
+    const core=this.fiscalCore();if(!core)return[];
+    const existing=await this.rawGetAll('fiscalYears');
+    const byId=new Map(existing.map(year=>[year.id,year]));
+    const candidates=[new Date().toISOString().slice(0,10)];
+    for(const storeName of['orders','purchaseDocuments','taxRecords','payslips']){
+      for(const row of await this.rawGetAll(storeName))candidates.push(core.businessDateOf(storeName,row));
+    }
+    const codes=core.fiscalYearCodesFromDates(candidates).map(Number).filter(value=>Number.isInteger(value));
+    const currentYear=new Date().getFullYear();
+    const minYear=codes.length?Math.min(...codes,currentYear):currentYear;
+    const maxYear=Math.max(currentYear,...codes);
+    for(let yearNumber=minYear;yearNumber<=maxYear;yearNumber++){
+      const code=String(yearNumber),id=core.fiscalYearIdForCode(code);
+      if(!byId.has(id)){
+        const record=core.createFiscalYear(code,{status:'open',previousFiscalYearId:yearNumber>minYear?core.fiscalYearIdForCode(String(yearNumber-1)):null,openedAt:new Date().toISOString(),openedBy:'system',history:[{toStatus:'open',at:new Date().toISOString(),by:'system',reason:'Création automatique (rétro-compatibilité des pièces existantes).'}]});
+        await this.rawPut('fiscalYears',record);byId.set(id,record);
+      }
+    }
+    for(const year of byId.values()){
+      if(!year.previousFiscalYearId){
+        const previousId=core.fiscalYearIdForCode(String(Number(year.code)-1));
+        if(byId.has(previousId)){year.previousFiscalYearId=previousId;await this.rawPut('fiscalYears',year);}
+      }
+    }
+    this._fiscalYearsCache=[...byId.values()];
+    // Roles already entitled to taxes/reports can view fiscal years.
+    try{
+      const roles=await this.rawGetAll('roles');
+      for(const role of roles){
+        if(role.id==='admin')continue;
+        const permissions=role.permissions||[];
+        const entitled=permissions.includes('taxes.view')||permissions.includes('taxes.*')||permissions.includes('reports.view')||permissions.includes('reports.*');
+        if(entitled&&!permissions.includes('fiscalYears.view')){role.permissions=[...permissions,'fiscalYears.view'];await this.rawPut('roles',role);}
+      }
+    }catch(error){console.warn('[SariDB] fiscalYears.view role grant skipped:',error);}
+    return this._fiscalYearsCache;
+  }
+  async assignFiscalYearFields(){
+    const core=this.fiscalCore();if(!core)return 0;
+    const years=await this.loadFiscalYears(true);
+    if(!years.length)return 0;
+    let updated=0;
+    for(const storeName of core.FISCAL_STORES){
+      const rows=await this.rawGetAll(storeName);
+      if(['orders','purchaseDocuments'].includes(storeName)){
+        const assignments=core.assignFiscalSequences(rows,years,storeName);
+        for(const row of rows){
+          const assignment=assignments.get(row.id);if(!assignment)continue;
+          if(row.fiscalYearId!==assignment.fiscalYearId||row.fiscalYearCode!==assignment.fiscalYearCode||row.fiscalSequence!==assignment.fiscalSequence){
+            Object.assign(row,assignment);await this.rawPut(storeName,row);updated++;
+          }
+        }
+      }else{
+        for(const row of rows){
+          const year=core.resolveRecordFiscalYear(row,years,storeName);if(!year)continue;
+          if(row.fiscalYearId!==year.id||row.fiscalYearCode!==year.code){row.fiscalYearId=year.id;row.fiscalYearCode=year.code;await this.rawPut(storeName,row);updated++;}
+        }
+      }
+    }
+    return updated;
+  }
+  async stampFiscalYear(storeName,data,existing){
+    const core=this.fiscalCore();
+    if(!core||!core.FISCAL_STORES.has(storeName)||!data)return data;
+    let years=await this.loadFiscalYears();
+    const businessDate=core.businessDateOf(storeName,data);
+    if(businessDate&&years.length&&!core.resolveFiscalYear(years,businessDate)){
+      await this.ensureFiscalYearRecordForDate(businessDate,years);
+      years=this._fiscalYearsCache||years;
+    }
+    const privileged=this.fiscalYearPrivileged();
+    const storedYear=existing?(core.fiscalYearById(years,existing.fiscalYearId)||core.resolveFiscalYear(years,core.businessDateOf(storeName,existing))):null;
+    if(storedYear&&!core.canModifyFiscalYear(storedYear,privileged))throw new Error(`Exercice fiscal ${storedYear.code} verrouillé (${storedYear.status}) : modification interdite. Réouverture via la permission fiscalYears.reopen uniquement.`);
+    const targetYear=businessDate?core.resolveFiscalYear(years,businessDate):storedYear;
+    if(targetYear&&targetYear.id!==storedYear?.id&&!core.canModifyFiscalYear(targetYear,privileged))throw new Error(`Exercice fiscal ${targetYear.code} verrouillé (${targetYear.status}) : création ou rattachement interdit dans un exercice clôturé.`);
+    if(targetYear){data.fiscalYearId=targetYear.id;data.fiscalYearCode=targetYear.code;}
+    if(['orders','purchaseDocuments'].includes(storeName)&&targetYear){
+      const yearChanged=Boolean(existing&&existing.fiscalYearId&&existing.fiscalYearId!==targetYear.id);
+      if(!existing?.fiscalSequence||yearChanged){
+        const rows=await this.rawGetAll(storeName);
+        data.fiscalSequence=core.nextFiscalSequence(rows,years,storeName,data);
+      }else{
+        data.fiscalSequence=existing.fiscalSequence;
+      }
+    }
+    return data;
+  }
+
   async getAll(storeName) {
     await this.init();
     return new Promise((resolve, reject) => {
@@ -405,8 +531,9 @@ class SariDB {
   async save(storeName, data) {
     await this.init();
     const existing=storeName!=='recordSequences'&&data.id?await this.getById(storeName,data.id):null;
+    if(storeName==='fiscalYears')this._fiscalYearsCache=null;
     if(storeName==='documents')data=data.data?await this.persistDocumentToDisk(data):await this.syncDocumentDiskMetadata(data,existing);
-    if(storeName!=='recordSequences'){if(existing?.numericId)data.numericId=existing.numericId;else if(!Number.isInteger(data.numericId)||data.numericId<1)data.numericId=await this.nextNumericId(storeName);if(this.usesReferenceOrder(storeName))data=await this.resequenceReferenceStore(storeName,data,data.order);else await this.applyDerivedReference(storeName,data);}
+    if(storeName!=='recordSequences'){if(existing?.numericId)data.numericId=existing.numericId;else if(!Number.isInteger(data.numericId)||data.numericId<1)data.numericId=await this.nextNumericId(storeName);data=await this.stampFiscalYear(storeName,data,existing);if(this.usesReferenceOrder(storeName))data=await this.resequenceReferenceStore(storeName,data,data.order);else await this.applyDerivedReference(storeName,data);}
     return new Promise((resolve, reject) => {
       const transaction = this.db.transaction([storeName], 'readwrite');
       const store = transaction.objectStore(storeName);
@@ -420,6 +547,12 @@ class SariDB {
   async delete(storeName, id) {
     await this.init();
     const existing=await this.getById(storeName,id);
+    const fiscalCore=this.fiscalCore();
+    if(fiscalCore&&fiscalCore.FISCAL_STORES.has(storeName)&&existing){
+      const years=await this.loadFiscalYears();
+      const year=fiscalCore.fiscalYearById(years,existing.fiscalYearId)||fiscalCore.resolveRecordFiscalYear(existing,years,storeName);
+      if(year&&!fiscalCore.canModifyFiscalYear(year,this.fiscalYearPrivileged()))throw new Error(`Exercice fiscal ${year.code} verrouillé (${year.status}) : suppression interdite sur une pièce clôturée. Utilisez un avoir, une facture rectificative ou une écriture de régularisation sur l'exercice suivant.`);
+    }
     if(storeName==='documents'&&existing?.storagePath)await this.removeDocumentFromDisk(existing);
     return new Promise((resolve, reject) => {
       const transaction = this.db.transaction([storeName], 'readwrite');

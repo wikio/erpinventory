@@ -11,6 +11,7 @@ window.SariCore = SariCore;
 import '../js/config.js';
 import '../js/countries-data.js';
 import '../js/db.js';
+import '../js/fiscal-years.js';
 import '../js/reference-codes.js';
 import '../js/document-security.js';
 import '../js/document-translation.js';

@@ -45,6 +45,7 @@ const SalesModule = {
     if (!container) return;
 
     this.state.orders = await window.sariDB.getAll('orders');
+    await window.FiscalYearManager?.init?.().catch(() => []);
     this.state.products = await window.sariDB.getAll('products');
     this.state.customers = await window.sariDB.getAll('customers');
     this.state.warehouses = await window.sariDB.getAll('warehouses');
@@ -66,20 +67,20 @@ const SalesModule = {
   today(){const d=new Date(),pad=value=>String(value).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;},
   recordDate(record={}){return String(record.documentDate||record.createdAt||this.today()).slice(0,10);},
   canUseRouteInvoice(){return auth.currentRole==='admin'&&auth.can('fictitiousInvoices','view');},
-  nextTypeOrder(type){const values=this.state.orders.filter(order=>this.normalizeDocumentType(order)===type).map(order=>Number(type==='route_invoice'?order.farOrder:order.order)||0);return Math.max(0,...values)+1;},
+  nextTypeOrder(type,dateStr){const manager=window.FiscalYearManager,yearId=manager?.fiscalYearIdForDate(dateStr||this.state.documentDate);const values=this.state.orders.filter(order=>this.normalizeDocumentType(order)===type&&(!yearId||!manager||manager.fiscalYearIdOf(order,'orders')===yearId)).map(order=>Number(order.fiscalSequence||(type==='route_invoice'?order.farOrder:order.order))||0);return Math.max(0,...values)+1;},
   documentTypeOptions(){const definitions=[['invoice','FAV'],['quote','DVV'],['purchase_order','BCV'],['delivery_note','LIV'],...(this.canUseRouteInvoice()?[['route_invoice','FAR']]:[])];return definitions.map(([value,code])=>{const definition=this.state.documentCodes.find(item=>item.code===code);return{value,code,label:definition?.designationI18n?.[i18n.currentLang]||definition?.designation||({invoice:'Facture vente',quote:'Devis vente',purchase_order:'Commande vente',delivery_note:'Bon de livraison',route_invoice:'Facture de route (FAR)'}[value])};});},
   currencyCodes(){const rows=OptionCatalog.options('currency');return rows.length?rows.map(row=>row.value):Object.keys(SARI_CONFIG.CURRENCIES);},
   normalizeDocumentType(order){return window.SariCore.commerce.normalizeSalesDocumentType(order);},
   documentTypeLabel(type){return this.documentTypeOptions().find(option=>option.value===type)?.label||type;},
   paymentMethodLabel(code){return window.SariCore.commerce.localizedPaymentMethod(code||'bank_transfer',this.state.paymentMethods,i18n.currentLang)||i18n.t('paymentMethod','Mode de règlement');},
-  statsDocuments(){return window.SariCore.commerce.filterCommerceDocuments(this.state.orders,{from:this.state.statsFrom,to:this.state.statsTo,partnerId:this.state.statsCustomer,partnerField:'customerId'});},
+  statsDocuments(){const scoped=window.FiscalYearManager?window.FiscalYearManager.filter(this.state.orders,'orders'):this.state.orders;return window.SariCore.commerce.filterCommerceDocuments(scoped,{from:this.state.statsFrom,to:this.state.statsTo,partnerId:this.state.statsCustomer,partnerField:'customerId'});},
   setStatsFilter(field,value){this.state[field]=value;this.render();},
   salesStats(){const stats=window.SariCore.commerce.salesStatistics(this.statsDocuments()),max=Math.max(1,...stats.trend.map(([,value])=>value));return{...stats,max};},
   statisticsHtml(){const stats=this.salesStats();return `<section class="space-y-4"><div class="flex flex-col xl:flex-row xl:items-end justify-between gap-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('salesStatistics','Statistiques des ventes')}</span><h3 class="font-extrabold text-lg mt-2">${i18n.t('monthlyTrend','Tendance mensuelle')}</h3></div><div class="grid sm:grid-cols-3 gap-2"><label class="doc-label">${i18n.t('startDate','Date début')}<input type="date" value="${this.state.statsFrom}" onchange="SalesModule.setStatsFilter('statsFrom',this.value)" class="doc-input"></label><label class="doc-label">${i18n.t('endDate','Date fin')}<input type="date" value="${this.state.statsTo}" onchange="SalesModule.setStatsFilter('statsTo',this.value)" class="doc-input"></label><label class="doc-label">${i18n.t('customer','Client')}<select onchange="SalesModule.setStatsFilter('statsCustomer',this.value)" class="doc-input"><option value="all">${i18n.t('allCustomers','Tous les clients')}</option>${this.state.customers.map(customer=>`<option value="${customer.id}" ${this.state.statsCustomer===customer.id?'selected':''}>${SariUtils.escapeHtml(customer.name)}</option>`).join('')}</select></label></div></div><div class="grid sm:grid-cols-2 xl:grid-cols-4 gap-3"><article class="sales-stat-card"><small>${i18n.t('recognizedRevenue','Chiffre d’affaires reconnu')}</small><b>${i18n.formatCurrency(stats.revenue)}</b></article><article class="sales-stat-card"><small>${i18n.t('documentCount','Nombre de documents')}</small><b>${stats.count}</b></article><article class="sales-stat-card"><small>${i18n.t('averageOrderValue','Panier moyen')}</small><b>${i18n.formatCurrency(stats.average)}</b></article><article class="sales-stat-card"><small>${i18n.t('topProduct','Produit vedette')}</small><b class="text-base">${SariUtils.escapeHtml(stats.top.name||'—')}</b><span>${stats.top.qty} unité(s)</span></article></div><div class="sales-trend-chart">${stats.trend.length?stats.trend.map(([month,value])=>`<div class="sales-trend-column"><span class="sales-trend-value">${i18n.formatCurrency(value)}</span><div style="height:${Math.max(8,Math.round(value/stats.max*100))}%"></div><small>${month}</small></div>`).join(''):`<p class="text-sm text-slate-400">${i18n.t('noDataFound','Aucune donnée')}</p>`}</div></section>`;},
 
   renderView(container) {
     const canWrite = window.auth && window.auth.canWrite('sales');
-    const historyFiltered=this.state.orders.filter(o=>(this.canUseRouteInvoice()||this.normalizeDocumentType(o)!=='route_invoice')&&(this.state.historyStatus==='all'||o.status===this.state.historyStatus)&&(this.state.historyType==='all'||this.normalizeDocumentType(o)===this.state.historyType)&&(this.state.historyCustomer==='all'||o.customerId===this.state.historyCustomer)&&(!this.state.historyFrom||this.recordDate(o)>=this.state.historyFrom)&&(!this.state.historyTo||this.recordDate(o)<=this.state.historyTo));
+    const historyFiltered=this.state.orders.filter(o=>(!window.FiscalYearManager||window.FiscalYearManager.matches(o,'orders'))&&(this.canUseRouteInvoice()||this.normalizeDocumentType(o)!=='route_invoice')&&(this.state.historyStatus==='all'||o.status===this.state.historyStatus)&&(this.state.historyType==='all'||this.normalizeDocumentType(o)===this.state.historyType)&&(this.state.historyCustomer==='all'||o.customerId===this.state.historyCustomer)&&(!this.state.historyFrom||this.recordDate(o)>=this.state.historyFrom)&&(!this.state.historyTo||this.recordDate(o)<=this.state.historyTo));
     TableSort.ensure('salesHistory','order');const historySorted=TableSort.apply('salesHistory',historyFiltered,'order');
     const historyPages=Math.max(1,Math.ceil(historySorted.length/this.state.historyPageSize));this.state.historyPage=Math.min(this.state.historyPage,historyPages);const historyOrders=historySorted.slice((this.state.historyPage-1)*this.state.historyPageSize,this.state.historyPage*this.state.historyPageSize);
 
@@ -108,6 +109,7 @@ const SalesModule = {
             <p class="text-xs md:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
               ${i18n.t('salesDescription')}
             </p>
+            ${window.FiscalYearManager?`<button onclick="app.navigate('fiscalYears')" class="sari-badge bg-sari-blue/10 text-sari-blue mt-2" title="${i18n.t('fiscalYears', 'Exercices fiscaux')}"><i data-lucide="calendar-range" class="w-3 h-3"></i> ${SariUtils.escapeHtml(window.FiscalYearManager.selectionLabel())} — ${i18n.t('allFiscalYears', 'Tous les exercices (vue consolidée)')}</button>`:''}
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button onclick="SalesModule.openScannerModal()" class="sari-btn px-4 py-2 bg-sari-lime hover:bg-sari-lime/90 text-slate-900 text-sm font-bold">
@@ -571,6 +573,8 @@ const SalesModule = {
     const referenceType = ({ invoice:'FAV', quote:'DVV', purchase_order:'BCV', delivery_note:'LIV',route_invoice:'FAR' })[this.state.documentType] || 'FAV';
     const existingOrder = this.state.editingOrderId ? await sariDB.getById('orders', this.state.editingOrderId) : null;
     if (existingOrder?.status === 'closed' && !auth.can('sales','finalize')) return app.showToast('Facture clôturée : modification interdite.','warning');
+    if (window.FiscalYearManager && !window.FiscalYearManager.canEditDate(this.state.documentDate)) return app.showToast(window.FiscalYearManager.lockMessage(window.FiscalYearManager.yearForDate(this.state.documentDate)),'error');
+    if (existingOrder && window.FiscalYearManager && !window.FiscalYearManager.canEditRecord(existingOrder,'orders')) return app.showToast(window.FiscalYearManager.lockMessage(window.FiscalYearManager.yearOfRecord(existingOrder,'orders')),'error');
     const referenceCode = existingOrder?.referenceCode || await ReferenceCodeManager.generate(referenceType);
     const conversionRate = Number(SARI_CONFIG.CURRENCIES[this.state.currency]?.rate || 1);
     const toDocumentCurrency = value => Math.round((Number(value) / conversionRate) * 100) / 100;
@@ -612,8 +616,9 @@ const SalesModule = {
       createdAt: existingOrder?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
+    if (window.FiscalYearManager) { const fiscalYear = window.FiscalYearManager.yearForDate(newOrder.documentDate); if (fiscalYear) { newOrder.fiscalYearId = fiscalYear.id; newOrder.fiscalYearCode = fiscalYear.code; } }
     await DocumentSecurity.sign(newOrder);
-    await window.syncController.enqueueMutation('orders', 'save', newOrder);
+    try { await window.syncController.enqueueMutation('orders', 'save', newOrder); } catch (error) { return app.showToast(error.message || 'Enregistrement refusé.', 'error'); }
     await DocumentLifecycle.record('order',newOrder,existingOrder?'DOCUMENT_UPDATED':'DOCUMENT_CREATED',{fromStatus:existingOrder?.status||null,toStatus:newOrder.status,description:`${newOrder.referenceCode} • ${existingOrder?'document mis à jour':'document créé'}`});
     if(newOrder.couponCode){const coupon=this.state.coupons.find(c=>c.code===newOrder.couponCode);if(coupon){coupon.usageCount=Number(coupon.usageCount||0)+1;await sariDB.save('coupons',coupon);}}
     for(const targetId of [...newOrder.linkedPurchaseDocumentIds,newOrder.linkedTenderId].filter(Boolean)) await sariDB.save('documentLinks',{id:`link-${crypto.randomUUID()}`,sourceType:'salesDocument',sourceId:newOrder.id,targetType:targetId.startsWith('AO-')?'tender':'purchaseDocument',targetId,relation:'related',createdAt:new Date().toISOString()});

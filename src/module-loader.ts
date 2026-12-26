@@ -39,6 +39,7 @@ const loaders: Record<string, () => Promise<LegacyModule>> = {
   purchases: async () => { await sharedDetail(); return importModule(() => import('../js/modules/purchases.js'), 'PurchasesModule'); },
   ged: () => importModule(() => import('../js/modules/ged.js'), 'GEDModule'),
   taxes: () => importModule(() => import('../js/modules/taxes.js'), 'TaxesModule'),
+  fiscalYears: () => importModule(() => import('../js/modules/fiscal-years.js'), 'FiscalYearsModule'),
   masterData: () => importModule(() => import('../js/modules/master-data.js'), 'MasterDataModule'),
   inventoryOps: () => importModule(() => import('../js/modules/inventory-ops.js'), 'InventoryOpsModule'),
   bulkImport: () => importModule(() => import('../js/modules/bulk-import.js'), 'BulkImportModule'),

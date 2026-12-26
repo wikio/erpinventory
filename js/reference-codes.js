@@ -13,8 +13,10 @@ const ReferenceCodeManager = {
     // employee's own reference-code sequence (EMP type, 5 digits).
     const paytype=String(context.paymentType || 'MO').replace(/[^a-z]/gi,'').toUpperCase().padEnd(2,'X').slice(0,2);
     const empseq=this.pad(context.employeeSequence ?? sequence, 5);
+    // Fiscal-year tokens (docs/fiscal-years.md): {FY} = fiscal year code, {SEQ} restarts per fiscal year.
+    const fiscalYear=String(context.fiscalYearCode||context.fiscalYear||yyyy).trim();
     return String(def.mask || '{PREFIX}{YY}-{SEQ}')
-      .replaceAll('{PREFIX}',def.code).replaceAll('{YY}',yy).replaceAll('{YYYY}',yyyy).replaceAll('{MM}',mm).replaceAll('{DD}',dd)
+      .replaceAll('{PREFIX}',def.code).replaceAll('{YY}',yy).replaceAll('{YYYY}',yyyy).replaceAll('{FY}',fiscalYear).replaceAll('{FISCAL_YEAR}',fiscalYear).replaceAll('{MM}',mm).replaceAll('{DD}',dd)
       .replaceAll('{SEQ}',this.pad(sequence,def.sequenceMinDigits)).replaceAll('{SUBTYPE}',subtype)
       .replaceAll('{COUNTRY3}',country).replaceAll('{TEMPLATE3}',template).replaceAll('{REGISTRY}',registry)
       .replaceAll('{PAYTYPE}',paytype).replaceAll('{EMPSEQ}',empseq);
