@@ -1251,5 +1251,6 @@
   "storageTemporary": "الملفات المؤقتة",
   "storageBackups": "النسخ الاحتياطية",
   "storageLogs": "السجلات",
-  "externalSyncPaused": "تم تعليق المزامنة الخارجية: قم بإعداد كلمة مرور قاعدة البيانات."
+  "externalSyncPaused": "تم تعليق المزامنة الخارجية: قم بإعداد كلمة مرور قاعدة البيانات.",
+  "permissionModule_fictitiousInvoices": "فواتير الطريق غير الرسمية (FAR)"
 }

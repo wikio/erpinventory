@@ -1250,5 +1250,6 @@
   "storageTemporary": "Temporary files",
   "storageBackups": "Backups",
   "storageLogs": "Logs",
-  "externalSyncPaused": "External synchronization paused: configure the database password."
+  "externalSyncPaused": "External synchronization paused: configure the database password.",
+  "permissionModule_fictitiousInvoices": "Non-official route invoices (FAR)"
 }
