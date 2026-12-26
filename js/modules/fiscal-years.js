@@ -616,7 +616,7 @@ const FiscalYearsModule = {
     .fybs .sub td{font-weight:700;background:#f1f5f9;border-top:1.5px solid #64748b}
     .fybs .tot td{font-weight:800;border-top:2px solid #334155;background:#f8fafc}
     .fybs .info td:first-child{width:34%;font-weight:700;background:#f8fafc}
-    .fybs .sign{margin-top:28px;text-align:right;font-size:12px}.fybs .sign .line{display:inline-block;width:240px;border-bottom:1px solid #334155;margin-top:36px}`;
+    .fybs .sign{margin-top:28px;text-align:right;font-size:12px}.fybs .sign .sign-label{display:block;font-weight:700}.fybs .sign img{display:block;margin:8px 0 0 auto}.fybs .sign .line{display:block;width:240px;border-bottom:1px solid #334155;margin:48px 0 0 auto}`;
   },
 
   previousBilan(year) {
@@ -742,7 +742,7 @@ const FiscalYearsModule = {
       <p class="center muted" style="margin:2px 0 10px">${esc(i18n.t('ministryOfFinance', 'Ministère des Finances — Direction Générale des Impôts'))}</p>
       <h1>${esc(i18n.t('completeBalanceSheet', 'Bilan financier complet (modèle algérien)'))}</h1>
       <p class="center muted">${esc(i18n.t('closingDateLabel', 'Exercice clos le'))} ${esc(endDateLabel)} • ${esc(i18n.t('monetaryUnit', 'Unité monétaire'))} : ${esc(year.currency || 'DZD')} • ${esc(i18n.t('fiscalYear', 'Exercice'))} ${esc(year.code)} (${esc(i18n.formatDate(year.startDate) || year.startDate || '')} → ${esc(endDateLabel)})</p>
-      <table class="info"><tbody>
+      <div id="fy-part-actif"><table class="info"><tbody>
         <tr><td>${esc(i18n.t('companyName', 'Dénomination'))}</td><td>${esc(settings.companyName || 'SARI SYSTÈME')}</td></tr>
         <tr><td>NIF</td><td>${esc(settings.nif || '—')}</td></tr>
         <tr><td>RC</td><td>${esc(settings.rc || settings.tradeRegister || settings.companyRc || '—')}</td></tr>
@@ -750,14 +750,14 @@ const FiscalYearsModule = {
         <tr><td>${esc(i18n.t('currency', 'Devise'))}</td><td>${esc(year.currency || 'DZD')}</td></tr>
         ${bilan ? `<tr><td>${esc(i18n.t('linkedBalanceSheet', 'Bilan annuel associé'))}</td><td>${esc(bilan.referenceCode || bilan.id)} • ${esc(bilan.period || '')}</td></tr>` : ''}
       </tbody></table>
-      ${sideTable('actif')}
-      ${sideTable('passif')}
-      <table><tbody><tr class="tot"><td>${esc(i18n.t('balanceGap', 'Écart actif/passif'))} (${fmt(actifTotal)} − ${fmt(passifTotal)})</td><td class="r">${fmt(actifTotal - passifTotal)}</td></tr></tbody></table>
-      <h2>${esc(i18n.t('indicativeIncomeStatement', 'Compte de résultat indicatif (généré depuis les pièces)'))}</h2>
+      ${sideTable('actif')}</div>
+      <div id="fy-part-passif" style="page-break-before:always;break-before:page">${sideTable('passif')}
+      <table><tbody><tr class="tot"><td>${esc(i18n.t('balanceGap', 'Écart actif/passif'))} (${fmt(actifTotal)} − ${fmt(passifTotal)})</td><td class="r">${fmt(actifTotal - passifTotal)}</td></tr></tbody></table></div>
+      <div id="fy-part-income"><h2>${esc(i18n.t('indicativeIncomeStatement', 'Compte de résultat indicatif (généré depuis les pièces)'))}</h2>
       <p class="muted">${esc(i18n.formatDate(year.startDate) || year.startDate || '')} → ${esc(endDateLabel)} • ${esc(i18n.t('monetaryUnit', 'Unité monétaire'))} : ${esc(year.currency || 'DZD')}</p>
       <table><tbody>${incomeRows}</tbody></table>
       <p class="muted">${esc(i18n.t('generatedAt', 'Généré le'))} ${esc(i18n.formatDate(new Date().toISOString()) || '')} • ${esc(actor.name || actor.username || 'system')} • ${hash}</p>
-      <div class="sign"><span>${esc(i18n.t('signature', 'Signature'))}</span><br>${signature ? `<img src="${signature}" alt="" style="max-height:84px;max-width:280px">` : '<span class="line"></span>'}</div>
+      <div class="sign"><span class="sign-label">${esc(i18n.t('signature', 'Signature'))}</span>${signature ? `<img src="${signature}" alt="" style="max-height:84px;max-width:280px">` : '<span class="line"></span>'}</div></div>
     </div>`;
   },
 
@@ -936,9 +936,94 @@ const FiscalYearsModule = {
 
   async downloadBalancePdf() {
     const year = this.yearById(this.state.selectedYearId);
-    const utils = window.SariUtils || window.SariUtils;
-    if (utils?.downloadPDF) await utils.downloadPDF('fy-balance-sheet', `bilan-financier-${year?.code || 'exercice'}.pdf`);
-    else SariUtils.downloadPDF('fy-balance-sheet', `bilan-financier-${year?.code || 'exercice'}.pdf`);
+    const sheet = document.getElementById('fy-balance-sheet');
+    if (!sheet) return;
+    try { await window.SariVendors?.loadPdf(); } catch (error) { console.warn('[FiscalYears] PDF engine load failed', error); }
+    if (!window.jspdf?.jsPDF || typeof html2canvas === 'undefined') {
+      app.showToast('Moteur PDF indisponible : utilisez le document Word.', 'warning');
+      return;
+    }
+    // Section-aware pagination: Actif on its own pages, Passif starts on a fresh
+    // page (the official SCF statements are separate documents), and the income
+    // statement flows after the Passif. Capturing per section guarantees the
+    // page break instead of relying on fixed-height slicing of the whole sheet.
+    const partIds = ['fy-part-actif', 'fy-part-passif', 'fy-part-income'];
+    const styleEl = sheet.querySelector('style');
+    const parts = [];
+    for (const id of partIds) {
+      const source = sheet.querySelector(`#${id}`);
+      if (!source) continue;
+      const wrap = document.createElement('div');
+      wrap.className = 'fybs';
+      if (styleEl) wrap.appendChild(styleEl.cloneNode(true));
+      const clone = source.cloneNode(true);
+      clone.removeAttribute('id');
+      clone.style.pageBreakBefore = '';
+      clone.style.breakBefore = '';
+      wrap.appendChild(clone);
+      Object.assign(wrap.style, { position: 'fixed', left: '-10000px', top: '0', width: '794px', maxWidth: 'none', background: '#fff', padding: '0', margin: '0' });
+      document.body.appendChild(wrap);
+      let canvas = null;
+      try { canvas = await html2canvas(wrap, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff', windowWidth: wrap.scrollWidth, windowHeight: wrap.scrollHeight }); }
+      catch (error) { console.warn('[FiscalYears] balance part capture failed', id, error); }
+      wrap.remove();
+      if (canvas) parts.push({ id, canvas });
+    }
+    if (!parts.length) return;
+    const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+    const pageW = 210, pageH = 297, marginX = 10, top = 10, bottom = 16;
+    const contentW = pageW - marginX * 2;
+    const capacity = pageH - top - bottom;
+    const segments = [];
+    let page = 1, used = 0;
+    parts.forEach((part, index) => {
+      part.imgH = part.canvas.height * (contentW / part.canvas.width);
+      part.img = part.canvas.toDataURL('image/jpeg', 0.95);
+      if (part.id === 'fy-part-passif' && used > 0) { page += 1; used = 0; }
+      let offset = 0;
+      while (offset < part.imgH) {
+        const available = capacity - used;
+        if (available <= 0.01) { page += 1; used = 0; continue; }
+        const height = Math.min(available, part.imgH - offset);
+        segments.push({ page, index, y: used, offset, height });
+        offset += height;
+        used += height;
+        if (offset < part.imgH) { page += 1; used = 0; }
+      }
+    });
+    const totalPages = page;
+    const byPage = new Map();
+    segments.forEach(segment => { if (!byPage.has(segment.page)) byPage.set(segment.page, []); byPage.get(segment.page).push(segment); });
+    const reference = `bilan-financier-${year?.code || 'exercice'}`;
+    for (let current = 1; current <= totalPages; current += 1) {
+      if (current > 1) pdf.addPage('a4', 'portrait');
+      const pageSegments = byPage.get(current) || [];
+      pageSegments.forEach(segment => {
+        const part = parts[segment.index];
+        pdf.addImage(part.img, 'JPEG', marginX, top + segment.y - segment.offset, contentW, part.imgH, undefined, 'FAST');
+      });
+      // Mask everything outside this page's content band BEFORE drawing the
+      // running header/footer, so they can never overlap the tables.
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(0, 0, pageW, top, 'F');
+      const last = pageSegments[pageSegments.length - 1];
+      const contentBottom = last ? top + last.y + last.height : top;
+      pdf.rect(0, contentBottom, pageW, pageH - bottom - contentBottom, 'F');
+      pdf.rect(0, pageH - bottom, pageW, bottom, 'F');
+      if (current > 1) {
+        pdf.setTextColor(15, 23, 42);
+        pdf.setFontSize(9);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(`SARI Système — ${reference} — Page ${current}/${totalPages}`, marginX, 7);
+        pdf.setDrawColor(0, 156, 197);
+        pdf.line(marginX, 8.5, pageW - marginX, 8.5);
+      }
+      pdf.setFontSize(8);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setTextColor(100);
+      pdf.text(`Page ${current} sur ${totalPages}`, pageW / 2, pageH - 5, { align: 'center' });
+    }
+    pdf.save(`${reference}.pdf`);
   },
 
   downloadBalanceWord() {

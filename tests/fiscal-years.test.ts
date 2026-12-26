@@ -344,6 +344,23 @@ describe('application wiring', () => {
     expect(moduleSource).toContain("sariDB.save('taxRecords', bilan)");
   });
 
+  it('paginates the balance-sheet PDF by section and keeps headers clear of the tables', () => {
+    const moduleSource = source('js/modules/fiscal-years.js');
+    // Actif / Passif / income statement are separate capture parts; the Passif
+    // always starts on a fresh page (and carries a Word page-break).
+    expect(moduleSource).toContain('fy-part-actif');
+    expect(moduleSource).toContain('fy-part-passif');
+    expect(moduleSource).toContain('fy-part-income');
+    expect(moduleSource).toContain('page-break-before:always');
+    expect(moduleSource).toContain("part.id === 'fy-part-passif'");
+    // Signature sits under its label, right aligned as a block.
+    expect(moduleSource).toContain('.fybs .sign .sign-label{display:block');
+    expect(moduleSource).toContain('.fybs .sign img{display:block;margin:8px 0 0 auto}');
+    // The shared PDF engine must mask the previous page slice up to the real
+    // content top, otherwise continuation pages ghost rows under the header.
+    expect(source('js/utils.js')).toContain("pdf.rect(0,0,pageW,contentTop,'F')");
+  });
+
   it('gives form actions generous padding with icons', () => {
     const css = source('css/styles.css');
     expect(css).toContain('padding: 0.7rem 1.35rem');

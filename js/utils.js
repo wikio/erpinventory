@@ -223,7 +223,7 @@ const SariUtils = {
     for(let page=1;page<=totalPages;page++){
       if(page>1)pdf.addPage(format,'portrait');const continuation=page>1,contentTop=topMargin+headerH+headerGap,capacity=continuation?continuationCapacity:firstCapacity;
       pdf.addImage(img,'JPEG',marginX,contentTop-consumed,contentW,imgH,undefined,'FAST');
-      pdf.setFillColor(255,255,255);pdf.rect(0,0,pageW,topMargin,'F');pdf.rect(0,pageH-bottomMargin-footerH-footerGap,pageW,bottomMargin+footerH+footerGap,'F');
+      pdf.setFillColor(255,255,255);pdf.rect(0,0,pageW,contentTop,'F');pdf.rect(0,pageH-bottomMargin-footerH-footerGap,pageW,bottomMargin+footerH+footerGap,'F');
       // Repeating header block on every page.
       if(headerImg)pdf.addImage(headerImg,'PNG',marginX,topMargin,contentW,headerH,undefined,'FAST');
       // Repeating footer block on every page.
