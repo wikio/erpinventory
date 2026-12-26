@@ -441,7 +441,7 @@ class SariDB {
       for(const role of roles){
         if(role.id==='admin')continue;
         const permissions=role.permissions||[];
-        const entitled=permissions.includes('taxes.view')||permissions.includes('taxes.*')||permissions.includes('reports.view')||permissions.includes('reports.*');
+        const entitled=permissions.includes('taxes.view')||permissions.includes('taxes.*')||permissions.includes('reports.view')||permissions.includes('reports.*')||permissions.includes('settings.view')||permissions.includes('settings.*');
         if(entitled&&!permissions.includes('fiscalYears.view')){role.permissions=[...permissions,'fiscalYears.view'];await this.rawPut('roles',role);}
       }
     }catch(error){console.warn('[SariDB] fiscalYears.view role grant skipped:',error);}

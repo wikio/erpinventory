@@ -15,7 +15,7 @@ class SariApp {
       'customers', 'reports', 'translations', 'auditLogs', 'settings', 'hr',
       'tasks', 'portal', 'purchases', 'ged', 'taxes', 'masterData',
       'inventoryOps', 'bulkImport', 'api', 'users', 'smtp', 'cnas', 'casnos', 'commerceDirection', 'companyMinutes', 'payslips',
-      'leaves', 'contracts', 'occasionalWorkers', 'documentDetail', 'bankAccountDetail'
+      'leaves', 'contracts', 'occasionalWorkers', 'documentDetail', 'bankAccountDetail', 'fiscalYears'
     ].map(name => [name, null]));
   }
 
