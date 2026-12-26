@@ -35,7 +35,7 @@ class SariApp {
     return `<div class="sari-grid-loader-wrap" role="status" aria-live="polite"><div class="sari-grid-loader" aria-hidden="true">${Array.from({length:9},(_,index)=>`<span style="--grid-index:${index}"></span>`).join('')}</div><p>${SariUtils.escapeHtml(message)}…</p></div>`;
   }
 
-  showBootLoader() {
+  showBootLoader(reason='unspecified') {
     let loader = document.getElementById('sari-boot-loader');
     if (!loader) {
       loader = document.createElement('div');
@@ -45,54 +45,79 @@ class SariApp {
     }
     loader.innerHTML = this.loadingMarkup(i18n?.t?.('loadingModule', 'Ouverture de votre espace SARI') || 'Ouverture de votre espace SARI');
     loader.classList.remove('hidden');
+    loader.dataset.reason=reason;
+    console.info('[SARI Startup] Écran de chargement affiché', {reason});
   }
 
-  hideBootLoader() { document.getElementById('sari-boot-loader')?.classList.add('hidden'); }
+  hideBootLoader(reason='workspace-ready') {
+    const loader=document.getElementById('sari-boot-loader');
+    loader?.classList.add('hidden');
+    console.info('[SARI Startup] Écran de chargement masqué', {reason,wasPresent:Boolean(loader),previousReason:loader?.dataset.reason||''});
+  }
+
+  async startupStage(name,task,{timeoutMs=12000,critical=true}={}) {
+    const startedAt=performance.now(),diagnostic={name,status:'running',startedAt:new Date().toISOString()};
+    window.SariStartupDiagnostics=window.SariStartupDiagnostics||[];
+    window.SariStartupDiagnostics.push(diagnostic);
+    console.info(`[SARI Startup] ▶ ${name}`, {timeoutMs,critical});
+    let timer;
+    try {
+      const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{const error=new Error(`Étape « ${name} » expirée après ${timeoutMs} ms`);error.code='STARTUP_TIMEOUT';reject(error);},timeoutMs);});
+      const result=await Promise.race([Promise.resolve().then(task),timeout]);
+      diagnostic.status='ok';diagnostic.durationMs=Math.round(performance.now()-startedAt);
+      console.info(`[SARI Startup] ✓ ${name}`, {durationMs:diagnostic.durationMs});
+      return result;
+    } catch(error) {
+      diagnostic.status=error?.code==='STARTUP_TIMEOUT'?'timeout':'error';diagnostic.durationMs=Math.round(performance.now()-startedAt);diagnostic.message=error?.message||String(error);
+      console.error(`[SARI Startup] ✗ ${name}`, {status:diagnostic.status,durationMs:diagnostic.durationMs,message:diagnostic.message,error});
+      if(critical)throw error;
+      return undefined;
+    } finally { clearTimeout(timer); }
+  }
 
   async continueAfterAuthentication() {
     window.auth?.hideLogin();
-    this.showBootLoader();
+    this.showBootLoader('login-success');
     return this.initializeWorkspace();
   }
 
   async initializeWorkspace() {
-    if (this.workspaceReady) return true;
-    if (this.workspacePromise) return this.workspacePromise;
-    this.showBootLoader();
+    if (this.workspaceReady) { console.info('[SARI Startup] Espace déjà initialisé');this.hideBootLoader('already-ready');return true; }
+    if (this.workspacePromise) { console.info('[SARI Startup] Réutilisation de l’initialisation en cours');return this.workspacePromise; }
+    this.showBootLoader('workspace-initialization');
+    window.SariStartupDiagnostics=[];
+    const workspaceStarted=performance.now();
+    console.groupCollapsed('[SARI Startup] Initialisation de l’espace de travail');
     this.workspacePromise = (async () => {
       try {
-        if (window.dbAdapter) await window.dbAdapter.init();
-        else if (window.sariDB) await window.sariDB.init();
+        await this.startupStage('base-locale',()=>window.dbAdapter?window.dbAdapter.init():window.sariDB?.init(),{timeoutMs:15000,critical:true});
       } catch (error) {
         console.error('[SARI Système] IndexedDB startup failed:', error);
-        this.hideBootLoader();
+        this.hideBootLoader('indexeddb-error');
         window.auth?.showLogin('La base locale ne peut pas être ouverte. Fermez les autres onglets SARI, puis actualisez la page.');
         return false;
       }
 
-      await window.sariDB?.migrateGedDocumentsToDisk?.();
+      await this.startupStage('migration-ged',()=>window.sariDB?.migrateGedDocumentsToDisk?.(),{timeoutMs:12000,critical:false});
 
-      if (window.i18n) await window.i18n.init();
-      await window.UICopy?.persistCatalog();
-      await window.DynamicI18n?.init();
-      await window.OptionCatalog?.init();
+      if (window.i18n) await this.startupStage('traductions-principales',()=>window.i18n.init(),{timeoutMs:10000,critical:false});
+      await this.startupStage('catalogue-interface',()=>window.UICopy?.persistCatalog(),{timeoutMs:8000,critical:false});
+      await this.startupStage('traductions-dynamiques',()=>window.DynamicI18n?.init(),{timeoutMs:8000,critical:false});
+      await this.startupStage('options-configurables',()=>window.OptionCatalog?.init(),{timeoutMs:8000,critical:false});
       window.TranslationOverlay?.init();
-      const brandingSettings = await window.sariDB?.getById('settings', 'app-settings');
+      const brandingSettings = await this.startupStage('identité-locale',()=>window.sariDB?.getById('settings','app-settings'),{timeoutMs:8000,critical:false});
       let portableSettings = {};
-      try {
-        const response = await fetch('/api/content/config/site.json', { credentials: 'same-origin' });
-        if (response.ok) portableSettings = (await response.json()).content || {};
-      } catch (_) { /* offline: IndexedDB settings remain authoritative */ }
+      await this.startupStage('identité-serveur',async()=>{const response=await fetch('/api/content/config/site.json',{credentials:'same-origin'});if(response.ok)portableSettings=(await response.json()).content||{};},{timeoutMs:8000,critical:false});
       // The value saved by “Raison sociale / nom de société” is authoritative.
       // Portable defaults may fill missing fields but must never overwrite local Company settings.
       this.applyBranding({ ...portableSettings, ...(brandingSettings || {}) });
 
-      if (window.auth?.loadPermissions) await window.auth.loadPermissions();
+      if (window.auth?.loadPermissions) await this.startupStage('permissions',()=>window.auth.loadPermissions(),{timeoutMs:10000,critical:false});
       this.configureAdaptiveLayer();
-      await window.SariScanner?.init?.();
+      await this.startupStage('scanner',()=>window.SariScanner?.init?.(),{timeoutMs:5000,critical:false});
       this.renderMobileBottomNav();
       window.auth?.hideLogin();
-      if (window.syncController) await window.syncController.init();
+      if (window.syncController) await this.startupStage('synchronisation',()=>window.syncController.init(),{timeoutMs:10000,critical:false});
 
       this.setNativeTheme(localStorage.getItem('sari_native_theme') || 'classic', false);
       this.registerServiceWorker();
@@ -103,15 +128,15 @@ class SariApp {
       this.applySidebarPreference();
 
       const hash = window.location.hash.replace('#', '');
-      await this.navigate(Object.prototype.hasOwnProperty.call(this.modules, hash) ? hash : 'dashboard');
-      await this.updateNotificationsBadge();
+      await this.startupStage('module-initial',()=>this.navigate(Object.prototype.hasOwnProperty.call(this.modules,hash)?hash:'dashboard'),{timeoutMs:20000,critical:true});
+      await this.startupStage('notifications',()=>this.updateNotificationsBadge(),{timeoutMs:8000,critical:false});
       window.DocumentRegression?.run().catch(error => console.warn('[Print regression]', error));
       this.workspaceReady = true;
-      this.hideBootLoader();
+      this.hideBootLoader('workspace-ready');
       window.SariIcons?.hydrate();
-      console.log('[SARI Système] Application ready in offline-first PWA mode!');
+      console.log('[SARI Système] Application ready in offline-first PWA mode!',{durationMs:Math.round(performance.now()-workspaceStarted),stages:window.SariStartupDiagnostics});
       return true;
-    })().catch(error=>{console.error('[SARI Système] Workspace initialization failed:',error);this.hideBootLoader();window.auth?.showLogin(`Initialisation de l’application impossible : ${error?.message||'erreur inconnue'}.`);return false;}).finally(() => { this.workspacePromise = null; });
+    })().catch(error=>{console.error('[SARI Système] Workspace initialization failed:',{message:error?.message||String(error),code:error?.code||'',error,stages:window.SariStartupDiagnostics});this.hideBootLoader('workspace-error');window.auth?.showLogin(`Initialisation de l’application impossible : ${error?.message||'erreur inconnue'}. Consultez la console avec F12.`);return false;}).finally(() => { console.groupEnd();this.workspacePromise = null; });
     return this.workspacePromise;
   }
 

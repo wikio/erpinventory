@@ -299,7 +299,7 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/admin/smtp' && req.method === 'PUT') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,smtpService.save(await readJson(req)));}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/admin/smtp/test' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,{success:true,result:await smtpService.test()});}catch(error){return json(res,400,{success:false,error:error.message,code:error.code||'SMTP_TEST_FAILED',hasPassword:smtpService.public().hasPassword});} }
   if (pathname === '/api/auth/captcha' && req.method === 'GET') {
-    if(!withinPublicRateLimit(req,'captcha',40,5*60*1000))return json(res,429,{error:'Trop de demandes CAPTCHA.'});
+    if(!withinPublicRateLimit(req,'captcha',40,5*60*1000)){console.warn('[Auth API] CAPTCHA refusé par la limite de débit',{activeChallenges:captchas.size});return json(res,429,{error:'Trop de demandes CAPTCHA.'});}
     const left = crypto.randomInt(2, 10);
     const right = crypto.randomInt(1, 10);
     const operation = crypto.randomInt(0, 2) ? '+' : '−';
@@ -308,6 +308,7 @@ async function handleApi(req, res, pathname) {
     const displayRight = operation === '−' ? Math.min(left, right) : right;
     const id = crypto.randomUUID();
     captchas.set(id, { answer: String(answer), expiresAt: Date.now() + CAPTCHA_TTL_MS });
+    console.info('[Auth API] CAPTCHA généré',{activeChallenges:captchas.size,expiresInSeconds:CAPTCHA_TTL_MS/1000});
     return json(res, 200, { id, prompt: `${displayLeft} ${operation} ${displayRight} = ?`, expiresIn: CAPTCHA_TTL_MS / 1000 });
   }
 
@@ -330,6 +331,7 @@ async function handleApi(req, res, pathname) {
     const captcha = captchas.get(String(body.captchaId || ''));
     captchas.delete(String(body.captchaId || '')); // CAPTCHA is always single-use.
     if (!captcha || captcha.expiresAt <= Date.now() || String(body.captchaAnswer || '').trim() !== captcha.answer) {
+      console.warn('[Auth API] Connexion refusée',{reason:!captcha?'captcha-missing':captcha.expiresAt<=Date.now()?'captcha-expired':'captcha-incorrect'});
       return json(res, 400, { error: 'Le code CAPTCHA est incorrect ou a expiré.', code: 'CAPTCHA_INVALID' });
     }
 
@@ -337,6 +339,7 @@ async function handleApi(req, res, pathname) {
     if (!user) {
       const failures = (attempt && attempt.failures || 0) + 1;
       loginAttempts.set(attemptKey, { failures, lockedUntil: failures >= MAX_LOGIN_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0 });
+      console.warn('[Auth API] Connexion refusée',{reason:'credentials-invalid',failures,locked:failures>=MAX_LOGIN_ATTEMPTS});
       return json(res, 401, { error: 'Identifiant ou mot de passe incorrect.', attemptsRemaining: Math.max(0, MAX_LOGIN_ATTEMPTS - failures) });
     }
 
@@ -345,6 +348,7 @@ async function handleApi(req, res, pathname) {
     sessions.set(token, { user, expiresAt: Date.now() + SESSION_TTL_MS });
     authVault.touchLogin(user.id);
     setSessionCookie(req, res, token);
+    console.info('[Auth API] Connexion acceptée',{role:user.role,activeSessions:sessions.size});
     return json(res, 200, { authenticated: true, user: publicUser(user) });
   }
 
