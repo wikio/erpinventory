@@ -1,5 +1,7 @@
 'use strict';
 
+require('../load-env').loadLocalEnvironment();
+
 const { ExternalDatabaseManager } = require('../external-db');
 
 async function main() {

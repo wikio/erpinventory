@@ -1,5 +1,7 @@
 'use strict';
 
+require('../load-env').loadLocalEnvironment();
+
 const path = require('path');
 const { AuthVault, securePassword } = require('../auth-vault');
 
