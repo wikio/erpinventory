@@ -737,12 +737,12 @@ const FiscalYearsModule = {
     const endDateLabel = i18n.formatDate(year.endDate) || year.endDate || '';
     const actor = window.auth?.currentUser || {};
     const hash = this.checksum(JSON.stringify(summary));
-    return `<style>${this.balanceSheetCss()}</style><div class="fybs">
+    return `<style>${this.balanceSheetCss()}</style><div class="fybs"><div id="fy-part-actif">
       <p class="center" style="font-weight:800;margin:0">${esc(i18n.t('algerianRepublic', 'République Algérienne Démocratique et Populaire'))}</p>
       <p class="center muted" style="margin:2px 0 10px">${esc(i18n.t('ministryOfFinance', 'Ministère des Finances — Direction Générale des Impôts'))}</p>
       <h1>${esc(i18n.t('completeBalanceSheet', 'Bilan financier complet (modèle algérien)'))}</h1>
       <p class="center muted">${esc(i18n.t('closingDateLabel', 'Exercice clos le'))} ${esc(endDateLabel)} • ${esc(i18n.t('monetaryUnit', 'Unité monétaire'))} : ${esc(year.currency || 'DZD')} • ${esc(i18n.t('fiscalYear', 'Exercice'))} ${esc(year.code)} (${esc(i18n.formatDate(year.startDate) || year.startDate || '')} → ${esc(endDateLabel)})</p>
-      <div id="fy-part-actif"><table class="info"><tbody>
+      <table class="info"><tbody>
         <tr><td>${esc(i18n.t('companyName', 'Dénomination'))}</td><td>${esc(settings.companyName || 'SARI SYSTÈME')}</td></tr>
         <tr><td>NIF</td><td>${esc(settings.nif || '—')}</td></tr>
         <tr><td>RC</td><td>${esc(settings.rc || settings.tradeRegister || settings.companyRc || '—')}</td></tr>

@@ -349,6 +349,12 @@ describe('application wiring', () => {
     // Actif / Passif / income statement are separate capture parts; the Passif
     // always starts on a fresh page (and carries a Word page-break).
     expect(moduleSource).toContain('fy-part-actif');
+    // The official header (Republic / Ministry / title / closing line) must be
+    // INSIDE the first captured part, otherwise it vanishes from the PDF.
+    const actifPartPos = moduleSource.indexOf('id="fy-part-actif"');
+    const republicPos = moduleSource.indexOf("i18n.t('algerianRepublic'");
+    expect(actifPartPos).toBeGreaterThan(-1);
+    expect(republicPos).toBeGreaterThan(actifPartPos);
     expect(moduleSource).toContain('fy-part-passif');
     expect(moduleSource).toContain('fy-part-income');
     expect(moduleSource).toContain('page-break-before:always');
