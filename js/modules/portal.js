@@ -1,3 +1,4 @@
+import '../signature-pad.js';
 /**
  * Employee self-service portal: internal messaging, HR summary, and the
  * guided onboarding workflow (Sections 304.2–304.4): reading/accepting the
@@ -6,21 +7,18 @@
  */
 const EmployeePortalModule = {
   state: {
-    employee: null, career: [], missions: [], documents: [], conversations: [], messages: [],
+    portalTab: 'profile', payslipMonth: '', payslipFrom: '', payslipTo: '', employee: null, career: [], missions: [], documents: [], conversations: [], messages: [],
     employees: [], attendance: [], performance: [], salaryHistory: [], activeConversation: '',
     contracts: [], acceptances: [], declarations: [], rules: [],
-    leaveRequests: [], leaveTypes: [], holidays: [], schedule: null,
-    certificates: [], jobFunctions: [], companySettings: {}, certificateConfig: null,
+    leaveRequests: [], leaveTypes: [], holidays: [], schedule: null, workCertificates: [], certificateTemplates: [], portalSettings: {}, positionFunctions: [], payslips: [],
   },
   t(key, fallback) { return i18n.t(key, fallback); },
   async loadData() {
-    const [employees, career, missions, documents, conversations, messages, attendance, performance, salaryHistory, contracts, acceptances, declarations, rules, leaveRequests, leaveTypes, holidays, certificates, jobFunctions, settings] = await Promise.all(['employees', 'careerRecords', 'missions', 'documents', 'conversations', 'messages', 'attendance', 'performanceRecords', 'salaryHistory', 'employmentContracts', 'ruleAcceptances', 'conflictDeclarations', 'workRules', 'leaveRequests', 'leaveTypes', 'publicHolidays', 'workCertificates', 'jobFunctions', 'settings'].map((store) => sariDB.getAll(store)));
-    Object.assign(this.state, { employees, career, missions, documents, conversations, messages, attendance, performance, salaryHistory, contracts, acceptances, declarations, rules, leaveRequests, leaveTypes, holidays, certificates, jobFunctions });
-    if (window.OptionCatalog) await OptionCatalog.init().catch(() => {});
+    const [employees, career, missions, documents, conversations, messages, attendance, performance, salaryHistory, contracts, acceptances, declarations, rules, leaveRequests, leaveTypes, holidays, schedule, workCertificates, certificateTemplates, portalSettings, positionFunctions, payslips] = await Promise.all(['employees', 'careerRecords', 'missions', 'documents', 'conversations', 'messages', 'attendance', 'performanceRecords', 'salaryHistory', 'employmentContracts', 'ruleAcceptances', 'conflictDeclarations', 'workRules', 'leaveRequests', 'leaveTypes', 'publicHolidays', 'settings', 'workCertificates', 'certificateTemplates', 'settings', 'positionFunctions', 'payslips'].map((store) => sariDB.getAll(store)));
+    Object.assign(this.state, { employees, career, missions, documents, conversations, messages, attendance, performance, salaryHistory, contracts, acceptances, declarations, rules, leaveRequests, leaveTypes, holidays, workCertificates, certificateTemplates, positionFunctions, payslips });
+    this.state.portalSettings = portalSettings.find((record) => record.id === 'app-settings') || {};
     this.state.employee = this.state.employees.find((employee) => employee.userId === auth.currentUser.id) || null;
     this.state.schedule = schedule.find((record) => record.id === 'work-schedule') || window.SariCore.leave.defaultSchedule;
-    this.state.companySettings = settings.find((record) => record.id === 'app-settings') || {};
-    this.state.certificateConfig = settings.find((record) => record.id === 'work-certificate-config') || { id: 'work-certificate-config', autoGenerate: false };
     this.state.conversations = this.state.conversations.filter((conversation) => (conversation.participantUserIds || []).includes(auth.currentUser.id));
     if (!this.state.activeConversation) this.state.activeConversation = this.state.conversations[0]?.id || '';
   },
@@ -43,15 +41,19 @@ const EmployeePortalModule = {
         ${this.state.employee ? `<p class="font-mono-tech text-sm text-sari-blue">${SariUtils.escapeHtml(this.state.employee.referenceCode || this.state.employee.id)}</p>` : ''}
         <p class="text-sm text-slate-500">${i18n.t('personalSpaceDescription', 'Carrière, informations RH, missions, documents et messagerie interne.')}</p></section>
       ${onboarding ? this.onboardingHtml(onboarding) : ''}
-      ${this.profileActionsHtml()}${this.hrHtml()}
-      ${this.state.employee ? this.contractsHtml() : ''}
-      ${this.state.employee ? this.leavesHtml() : ''}
-      ${this.state.employee ? this.certificatesHtml() : ''}
-      ${this.messagingHtml()}
+      ${this.portalMenuHtml()}
+      ${this.state.portalTab==='profile'?`${this.profileActionsHtml()}${this.hrHtml()}`:''}
+      ${this.state.portalTab==='contracts'&&this.state.employee ? this.contractsHtml() : ''}
+      ${this.state.portalTab==='leaves'&&this.state.employee ? this.leavesHtml() : ''}
+      ${this.state.portalTab==='documents'&&this.state.employee ? this.certificatesHtml() : ''}
+      ${this.state.portalTab==='payslips'&&this.state.employee ? this.portalPayslipsHtml() : ''}
+      ${this.state.portalTab==='messages'?this.messagingHtml():''}
       <div id="portal-modal"></div></div>`;
     if (typeof lucide !== 'undefined') lucide.createIcons();
     this.markRead();
   },
+
+  portalMenuHtml(){const tabs=[['profile','contact-round',this.t('portalProfileCareer','Mon profil & carrière')],['leaves','calendar-clock',this.t('portalMyLeave','Mes congés')],['payslips','receipt-text',this.t('portalMyPayslips','Mes fiches de paie')],['contracts','file-signature',this.t('portalMyContracts','Mes contrats')],['documents','folder-user',this.t('portalMyDocuments','Mes documents & attestations')],['messages','messages-square',this.t('portalMessages','Messages')]];return `<nav class="sari-tile p-2 flex flex-wrap gap-2">${tabs.map(([id,icon,label])=>`<button onclick="EmployeePortalModule.state.portalTab='${id}';EmployeePortalModule.render()" class="sari-btn px-4 py-2 text-xs ${this.state.portalTab===id?'bg-sari-blue text-white':'hover:bg-slate-100'}"><i data-lucide="${icon}"></i>${label}</button>`).join('')}</nav>`;},
 
   /* ─────────────── 304.2/304.4 Onboarding alert + guided stepper ─────────────── */
   stepKeyLabel(key) {
@@ -138,7 +140,7 @@ const EmployeePortalModule = {
       <div><b class="text-sm">${SariUtils.escapeHtml(contract.title || contract.referenceCode || contract.id)}</b>
         <small class="block font-mono-tech text-[10px] text-sari-blue">${contract.referenceCode || contract.id}</small>
         <small class="block text-[11px] text-slate-500">${SariUtils.escapeHtml(contract.type || '')} • ${i18n.formatDate(contract.startDate)} • ${i18n.formatCurrency(contract.baseSalary)}</small></div>
-      <div class="flex items-center gap-2">${this.contractSignStatus(contract)}</div></div>`).join('');
+      <div class="flex items-center gap-2">${contract.signature?.signedAt ? `<span class="sari-badge bg-green-600/10 text-green-700"><i data-lucide="badge-check" class="w-3 h-3 inline"></i>${this.t('signedOn', 'Signé le')} ${i18n.formatDate(contract.signature.signedAt)}</span>` : `<button onclick="EmployeePortalModule.openContractSigning('${contract.id}')" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs">${this.t('signContract', 'Lire & signer')}</button>`}</div></div>`).join('');
   },
   async markRulesRead() {
     const rule = this.rule('rules');
@@ -167,68 +169,57 @@ const EmployeePortalModule = {
     const onboarding = this.onboarding();
     this.openWizard(onboarding.pending[0] || '');
   },
-  /** 320 — dual electronic signature status for the employee side. */
-  contractSignStatus(contract) {
-    const employeeSigned = contract.signatures?.employee?.signedAt || contract.signature?.signedAt;
-    const companySigned = Boolean(contract.signatures?.company?.signedAt);
-    if (companySigned && employeeSigned) return `<span class="sari-badge bg-green-600/10 text-green-700"><i data-lucide="badge-check" class="w-3 h-3 inline"></i>${this.t('signedBothParties', 'Signé par les deux parties')}</span>`;
-    if (employeeSigned) return `<span class="sari-badge bg-sari-blue/10 text-sari-blue"><i data-lucide="badge-check" class="w-3 h-3 inline"></i>${this.t('awaitingCompanySignature', 'Signé — en attente de l’entreprise')}</span>`;
-    return `<button onclick="EmployeePortalModule.openContractSigning('${contract.id}')" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs">${this.t('signContract', 'Lire & signer')}</button>`;
-  },
-  contractDocumentPortalHtml(contract) {
-    return window.SariCore.contracts.renderContractDocument({
-      contract, employee: this.state.employee || {}, company: this.companyInfo(),
-      jobTasks: this.jobFunctionsForPortal(contract.position),
-      lang: i18n.currentLang,
-    });
+  portalContractBody(contract) {
+    const tasks = this.state.positionFunctions.filter((x) => x.position === contract.position && x.isActive !== false);
+    const company = this.state.portalSettings.companyName || 'SARI Système';
+    const articles = [
+      ['Objet', `Engagement de ${contract.employeeName} par ${company} au poste de ${contract.position}.`],
+      ['Nature et durée', `${contract.type}, du ${i18n.formatDate(contract.startDate)}${contract.endDate ? ` au ${i18n.formatDate(contract.endDate)}` : ' sans limitation de durée'}.`],
+      ['Temps de travail et rémunération', `${contract.weeklyHours || 40} heures par semaine; salaire de base brut ${i18n.formatCurrency(contract.baseSalary || 0)}.`],
+      ['Fonctions et tâches', tasks.length ? tasks.map((x) => `${x.title}${x.description ? ` — ${x.description}` : ''}`).join('; ') : `Fonctions normalement attachées au poste de ${contract.position}.`],
+      ['Obligations de l’entreprise', 'Fournir le travail et les moyens, payer la rémunération, déclarer le salarié, préserver sa santé, sa sécurité, sa dignité, ses repos, congés et droits collectifs.'],
+      ['Obligations du salarié', 'Exécuter loyalement les tâches, respecter les horaires, la sécurité et le règlement intérieur, préserver le matériel, la confidentialité et éviter les conflits d’intérêts.'],
+      ['Congés et protection sociale', 'Les congés, absences et prestations sociales sont régis par la législation algérienne, la CNAS et les procédures internes.'],
+      ['Discipline, rupture et différends', 'Toute sanction ou rupture respecte la loi n° 90-11 relative aux relations de travail, les garanties applicables, la conciliation et les juridictions algériennes compétentes.'],
+      ['Clauses particulières', contract.clausesHtml || 'Néant.'],
+    ];
+    return `<div class="contract-document p-5 border rounded-xl"><p><b>Parties :</b> ${SariUtils.escapeHtml(company)} (« l’Entreprise ») et ${SariUtils.escapeHtml(contract.employeeName)} (« le Salarié »).</p><p>Contrat soumis à la loi algérienne n° 90-11 du 21 avril 1990, modifiée et complétée.</p>${articles.map(([title,body],i)=>`<section class="contract-article"><h4>Article ${i+1} — ${title}</h4><div>${title === 'Clauses particulières' ? RichTextEditor.sanitize(body) : SariUtils.escapeHtml(body)}</div></section>`).join('')}</div>`;
   },
   async openContractSigning(contractId) {
     const contract = this.state.contracts.find((item) => item.id === contractId); if (!contract) return;
     const modal = document.getElementById('portal-modal');
     modal.innerHTML = `<div class="fixed inset-0 z-[120] sari-modal-backdrop grid place-items-center p-3">
-      <form onsubmit="EmployeePortalModule.signContract(event,'${contractId}')" class="sari-tile w-full max-w-4xl max-h-[94vh] overflow-y-auto p-6">
+      <form onsubmit="EmployeePortalModule.signContract(event,'${contractId}')" class="sari-tile w-full max-w-3xl max-h-[94vh] overflow-y-auto p-6">
         <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${contract.referenceCode || contract.id}</span>
           <h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(contract.title)}</h3>
-          <p class="text-xs text-slate-500">${SariUtils.escapeHtml(contract.type || '')} • ${i18n.formatDate(contract.startDate)} • ${i18n.formatCurrency(contract.baseSalary)}</p></div>
+          <p class="text-xs text-slate-500">${SariUtils.escapeHtml(contract.type || '')} • ${i18n.formatDate(contract.startDate)} • ${i18n.formatCurrency(contract.baseSalary)} • ${contract.weeklyHours || '—'}h/${this.t('week', 'sem')} • ${this.t('trialPeriodMonths', 'Essai')} : ${contract.trialPeriodMonths ?? 0} ${this.t('monthsShort', 'mois')}</p></div>
         <button type="button" onclick="EmployeePortalModule.closeWizard()"><i data-lucide="x"></i></button></header>
-      <div class="mt-4 bg-white text-slate-900 border rounded-xl p-5 max-h-[46vh] overflow-y-auto">${contract.contentHtml || this.contractDocumentPortalHtml(contract)}</div>
-      <div class="mt-4 p-4 border rounded-xl bg-slate-50 dark:bg-slate-800/60">
-        <h4 class="font-extrabold text-sm flex gap-2"><i data-lucide="file-signature" class="text-sari-blue"></i>${this.t('employeeSignature', 'Ma signature (salarié)')}</h4>
-        <label class="flex items-start gap-2 text-xs mt-3 cursor-pointer"><input type="checkbox" required class="mt-0.5"><span>${this.t('acceptContractCheckbox', 'J’ai lu et compris les clauses de mon contrat et je les accepte sans réserve.')}</span></label>
-        <div class="grid md:grid-cols-2 gap-3 mt-3">
-          <label class="doc-label">${this.t('fullName', 'Nom complet du signataire')} *<input id="ctt-sign-name" class="doc-input" value="${SariUtils.escapeHtml(`${this.state.employee.firstName} ${this.state.employee.lastName}`)}" required></label>
-          <label class="doc-label">${this.t('signaturePlace', 'Lieu de signature')} *<input id="ctt-sign-place" class="doc-input" value="${SariUtils.escapeHtml(this.companyInfo().address || 'Alger')}" required></label>
-          <div class="md:col-span-2">${SignaturePad.html('ctt-sign-pad', this.t('drawSignature', 'Signature manuscrite (souris / doigt / stylet)'), contract.signatures?.employee?.imageDataUrl || '')}</div>
-        </div>
-      </div>
-      <button class="sari-btn px-5 py-2 mt-4 bg-sari-blue text-white w-full">${this.t('signContract', 'Signer mon contrat')}</button>
-      <p class="text-[10px] text-slate-400 mt-2 text-center">${this.t('dualSignatureNote', 'Le contrat n’est définitif qu’après signature par les deux parties : le représentant de l’entreprise complétera sa signature, puis la copie signée sera archivée dans la GED.')}</p></form></div>`;
-    window.SariIcons?.hydrate();
-    SignaturePad.mount();
+      <div class="mt-4 max-h-[45vh] overflow-y-auto">${this.portalContractBody(contract)}</div>
+      <label class="flex items-start gap-2 text-xs mt-4 cursor-pointer"><input type="checkbox" required class="mt-0.5"><span>${this.t('acceptContractCheckbox', 'J’ai lu et compris les clauses de mon contrat et je les accepte sans réserve.')}</span></label>
+      <div class="grid md:grid-cols-2 gap-3 mt-3"><label class="doc-label">${this.t('fullName', 'Nom complet')}<input id="ctt-sign-name" class="doc-input" value="${SariUtils.escapeHtml(`${this.state.employee.firstName} ${this.state.employee.lastName}`)}" required></label><label class="doc-label">Qualité / rôle<input id="ctt-sign-role" class="doc-input" value="Salarié" required></label><label class="doc-label">Lieu de signature<input id="ctt-sign-place" class="doc-input" value="Alger" required></label>${SariSignaturePad.field('employee-sign-pad')}</div>
+      <button class="sari-btn px-5 py-2 mt-4 bg-sari-blue text-white w-full">${this.t('signContract', 'Signer mon contrat')}</button></form></div>`;
+    window.SariIcons?.hydrate(); setTimeout(() => SariSignaturePad.mount('employee-sign-pad'), 0);
   },
   async signContract(event, contractId) {
     event.preventDefault();
     const contract = this.state.contracts.find((item) => item.id === contractId);
     const name = document.getElementById('ctt-sign-name')?.value.trim();
-    const place = document.getElementById('ctt-sign-place')?.value.trim();
     if (!contract || !name) return app.showToast(this.t('nameRequired', 'Veuillez saisir votre nom complet.'), 'warning');
-    if (!place) return app.showToast(this.t('signaturePlaceRequired', 'Renseignez le lieu de signature.'), 'warning');
-    if (SignaturePad.isEmpty('ctt-sign-pad')) return app.showToast(this.t('drawRequired', 'Tracez votre signature manuscrite dans le pavé.'), 'warning');
-    contract.signatures = contract.signatures || {};
-    contract.signatures.employee = { name, title: this.t('employee', 'Salarié(e)'), place, imageDataUrl: SignaturePad.value('ctt-sign-pad'), userId: auth.currentUser.id, signedAt: new Date().toISOString(), device: navigator.userAgent?.slice(0, 80) || 'Portail SARI' };
-    // Legacy compatibility field.
-    contract.signature = { name, userId: auth.currentUser.id, signedAt: new Date().toISOString(), device: contract.signatures.employee.device };
-    if (contract.signatures.company) { contract.status = 'signed'; contract.signedAt = new Date().toISOString(); }
-    else contract.status = 'employee_signed';
-    contract.updatedAt = new Date().toISOString();
-    contract.contentHtml = this.contractDocumentPortalHtml(contract);
+    const drawing = SariSignaturePad.value('employee-sign-pad');
+    if (!drawing) return app.showToast('La signature manuscrite est obligatoire.', 'warning');
+    const signedAt = new Date().toISOString();
+    contract.employeeSignature = { fullName: name, name, role: document.getElementById('ctt-sign-role').value.trim() || 'Salarié', place: document.getElementById('ctt-sign-place').value.trim(), signedAt, drawing, userId: auth.currentUser.id, device: navigator.userAgent?.slice(0, 80) || 'Portail SARI' };
+    contract.signature = contract.employeeSignature;
+    contract.status = contract.companySignature?.signedAt ? 'signed' : 'sent';
+    if (contract.status === 'signed') contract.signedAt = signedAt;
     await sariDB.save('employmentContracts', contract);
+    if (contract.status === 'signed') {
+      try { const module = await window.SariModuleLoader?.load('contracts'); await ContractsModule.load(); await ContractsModule.archiveSignedContract(contract); } catch (error) { console.warn('[Contract] GED archive failed', error); }
+    }
     this.state.contracts = [...this.state.contracts.filter((item) => item.id !== contractId), contract];
-    await sariDB.save('notifications', { id: `notif-${crypto.randomUUID()}`, type: 'contract', targetUserId: null, title: this.t('contractSignedTitle', 'Contrat signé par le salarié'), titleI18n: { fr: 'Contrat signé par le salarié', ar: 'وقّع العامل العقد', en: 'Contract signed by the employee' }, message: `${contract.referenceCode || contract.id} — ${name}`, isRead: false, createdAt: new Date().toISOString() });
+    await sariDB.save('notifications', { id: `notif-${crypto.randomUUID()}`, type: 'contract', targetUserId: null, title: this.t('contractSignedTitle', 'Contrat signé'), titleI18n: { fr: 'Contrat signé', ar: 'عقد موقع', en: 'Contract signed' }, message: `${contract.referenceCode || contract.id} — ${name}`, isRead: false, createdAt: new Date().toISOString() });
     await app.updateNotificationsBadge();
-    app.showToast(this.t('contractSigned', 'Contrat signé électroniquement. Félicitations !'), 'success');
-    // 317 — archive the signed copy into the GED (linked to the employee record).
-    window.SariModuleLoader?.load('contracts').then(() => ContractsModule.downloadContractPDF(contractId, { archive: true })).catch((error) => console.warn('[Portal] GED archive unavailable', error));
+    app.showToast(contract.status === 'signed' ? 'Contrat signé par les deux parties et archivé dans la GED.' : 'Votre signature est enregistrée; la signature de l’entreprise reste attendue.', 'success');
     // Section 313 — immediate visual refresh of the onboarding stepper.
     await this.render();
     const onboarding = this.onboarding();
@@ -236,7 +227,8 @@ const EmployeePortalModule = {
   },
   startDeclaration() {
     const employeeId = this.state.employee?.id; if (!employeeId) return;
-    window.SariModuleLoader?.load('contracts').then(() => {
+    window.SariModuleLoader?.load('contracts').then(async () => {
+      await ContractsModule.load();
       ContractsModule.state.employees = this.state.employees;
       ContractsModule.state.declarations = this.state.declarations;
       ContractsModule.openDeclarationEditor(employeeId, {
@@ -251,6 +243,12 @@ const EmployeePortalModule = {
     }).catch((error) => console.warn('[Portal] contracts module unavailable', error));
   },
 
+  portalPayslipsHtml(){const employeeId=this.state.employee.id,month=this.state.payslipMonth,from=this.state.payslipFrom?this.state.payslipFrom.slice(0,7):'',to=this.state.payslipTo?this.state.payslipTo.slice(0,7):'';const rows=this.state.payslips.filter(row=>row.employeeId===employeeId&&(!month||row.period===month)&&(!from||row.period>=from)&&(!to||row.period<=to)).sort((a,b)=>String(b.period).localeCompare(String(a.period)));return `<section class="sari-tile p-5"><header><h3 class="font-extrabold flex gap-2"><i data-lucide="receipt-text" class="text-sari-blue"></i>${this.t('portalMyPayslips','Mes fiches de paie')}</h3><p class="text-xs text-slate-500">${this.t('portalPayslipHelp','Consultez et filtrez vos fiches par mois ou plage de dates.')}</p></header><div class="grid md:grid-cols-3 gap-2 mt-4 p-3 border rounded-xl bg-slate-50 dark:bg-slate-800"><label class="doc-label">${this.t('month','Mois')}<input type="month" class="doc-input" value="${month}" onchange="EmployeePortalModule.state.payslipMonth=this.value;EmployeePortalModule.render()"></label><label class="doc-label">${this.t('fromDate','Du')}<input type="date" class="doc-input" value="${this.state.payslipFrom}" onchange="EmployeePortalModule.state.payslipFrom=this.value;EmployeePortalModule.render()"></label><label class="doc-label">${this.t('toDate','Au')}<input type="date" class="doc-input" value="${this.state.payslipTo}" onchange="EmployeePortalModule.state.payslipTo=this.value;EmployeePortalModule.render()"></label></div><div class="space-y-2 mt-4">${rows.map(row=>{const doc=this.state.documents.find(d=>d.id===row.generatedDocumentId)||(this.state.documents.find(d=>(d.links||[]).some(link=>link.recordType==='payslip'&&link.recordId===row.id)));return `<article class="p-3 border rounded-xl flex flex-col md:flex-row justify-between gap-3"><div><b>${SariUtils.escapeHtml(row.period||'—')}</b><small class="block font-mono-tech text-sari-blue">${SariUtils.escapeHtml(row.referenceCode||row.id)}</small><span class="text-xs">${this.t('netPayable','Net à payer')} : <strong class="text-green-700">${i18n.formatCurrency(row.netPayable)}</strong></span></div><div class="flex flex-wrap gap-1"><button type="button" onclick="EmployeePortalModule.viewMyPayslip('${row.id}')" class="doc-action"><i data-lucide="eye"></i>${this.t('view','Voir')}</button>${doc?`<button onclick="EmployeePortalModule.printCertificate('${doc.id}')" class="doc-action"><i data-lucide="printer"></i>${this.t('print','Imprimer')}</button><button onclick="DocumentManager.download('${doc.id}')" class="doc-action"><i data-lucide="download"></i>${this.t('download','Télécharger')}</button>`:''}</div></article>`}).join('')||`<p class="text-xs text-slate-400">${this.t('noPayslip','Aucune fiche de paie.')}</p>`}</div></section>`;},
+  async viewMyPayslip(id){
+    const row=this.state.payslips.find(item=>item.id===id&&item.employeeId===this.state.employee?.id);if(!row)return app.showToast(this.t('accessDenied','Accès interdit.'),'error');
+    try{await window.SariModuleLoader?.load('payslips');await PayslipsModule.loadData();await PayslipsModule.view(id);}catch(error){console.error('[Portal payslip consultation]',error);app.showToast(this.t('payslipConsultationFailed','Impossible d’ouvrir la consultation de la fiche de paie.'),'error');}
+  },
+
   /* ──────────────────────────────── My contracts list ──────────────────────────────── */
   contractsHtml() {
     const contracts = this.state.contracts.filter((contract) => contract.employeeId === this.state.employee.id);
@@ -260,243 +258,108 @@ const EmployeePortalModule = {
         <div><b class="text-sm">${SariUtils.escapeHtml(contract.title || contract.referenceCode || contract.id)}</b>
           <small class="block font-mono-tech text-[10px] text-sari-blue">${contract.referenceCode || contract.id}</small>
           <small class="block text-[11px] text-slate-500">${SariUtils.escapeHtml(contract.type || '')} • ${i18n.formatDate(contract.startDate)}${contract.endDate ? ` → ${i18n.formatDate(contract.endDate)}` : ''} • ${i18n.formatCurrency(contract.baseSalary)}</small></div>
-        <div class="flex items-center gap-2">${this.contractSignStatus(contract)}<button onclick="EmployeePortalModule.viewContract('${contract.id}')" class="doc-action"><i data-lucide="eye" class="w-3.5 h-3.5"></i>${this.t('view', 'Voir')}</button></div>
+        <div class="flex items-center gap-2">${contract.signature?.signedAt ? `<span class="sari-badge bg-green-600/10 text-green-700"><i data-lucide="badge-check" class="w-3 h-3 inline"></i>${this.t('signedOn', 'Signé le')} ${i18n.formatDate(contract.signature.signedAt)}</span>` : contract.status === 'sent' ? `<button onclick="EmployeePortalModule.openContractSigning('${contract.id}')" class="sari-btn px-3 py-1.5 bg-sari-blue text-white text-xs">${this.t('signContract', 'Lire & signer')}</button>` : `<span class="sari-badge text-slate-500">${SariUtils.escapeHtml(contract.status)}</span>`}
         <button onclick="EmployeePortalModule.viewContract('${contract.id}')" class="doc-action">${this.t('view', 'Voir')}</button></div></div>`).join('')}</div></section>`;
   },
   async viewContract(contractId) {
     const contract = this.state.contracts.find((item) => item.id === contractId); if (!contract) return;
+    const employeeSignature = contract.employeeSignature || contract.signature;
+    const signature = (item, role) => item?.signedAt ? `<div class="contract-signature-card"><b>${SariUtils.escapeHtml(item.role || role)}</b><p>${SariUtils.escapeHtml(item.fullName || item.name || '')}<br>${SariUtils.escapeHtml(item.place || '—')} • ${new Date(item.signedAt).toLocaleString()}</p>${item.drawing ? `<img src="${item.drawing}" alt="Signature">` : ''}</div>` : `<div class="contract-signature-card"><b>${role}</b><p>Signature en attente</p></div>`;
     const modal = document.getElementById('portal-modal');
-    modal.innerHTML = `<div class="fixed inset-0 z-[120] sari-modal-backdrop grid place-items-center p-3"><article class="sari-tile w-full max-w-3xl max-h-[94vh] overflow-y-auto p-6">
-      <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${contract.referenceCode || contract.id}</span>
-        <h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(contract.title)}</h3></div>
-        <button onclick="EmployeePortalModule.closeWizard()"><i data-lucide="x"></i></button></header>
-      <div class="rich-content text-sm mt-4">${RichTextEditor.sanitize(contract.clausesHtml || '<p>—</p>')}</div>
-      ${contract.signature?.signedAt ? `<p class="text-xs text-green-600 mt-3">✓ ${this.t('signedOn', 'Signé le')} ${i18n.formatDate(contract.signature.signedAt)} — ${SariUtils.escapeHtml(contract.signature.name || '')}</p>` : ''}</article></div>`;
+    modal.innerHTML = `<div class="fixed inset-0 z-[120] sari-modal-backdrop grid place-items-center p-3"><article class="sari-tile w-full max-w-4xl max-h-[94vh] overflow-y-auto p-6"><header class="flex flex-wrap justify-between gap-3 border-b pb-3 no-print"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${contract.referenceCode || contract.id}</span><h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(contract.title)}</h3></div><div class="flex gap-2"><button onclick="EmployeePortalModule.printMyContract('${contract.id}','print')" class="sari-btn px-3 bg-slate-200"><i data-lucide="printer"></i>Imprimer</button><button onclick="EmployeePortalModule.printMyContract('${contract.id}','download')" class="sari-btn px-3 bg-sari-lime text-slate-900"><i data-lucide="file-down"></i>PDF</button><button onclick="EmployeePortalModule.closeWizard()"><i data-lucide="x"></i></button></div></header>${this.portalContractBody(contract)}<section class="contract-signatures">${signature(contract.companySignature,'Représentant de l’entreprise')}${signature(employeeSignature,'Salarié')}</section></article></div>`;
     window.SariIcons?.hydrate();
   },
+
+  async printMyContract(contractId,mode='download'){try{await window.SariModuleLoader?.load('contracts');await ContractsModule.load();await ContractsModule.printContract(contractId,mode);}catch(error){console.error('[Portal contract print]',error);app.showToast('Impossible de générer le contrat.','error');}},
 
   /* ──────────────────────────────── My leave summary ──────────────────────────────── */
   leaveBalanceInfo() {
     const annual = this.state.leaveTypes.find((type) => type.code === 'annual' && type.deductsBalance !== false);
     if (!annual) return null;
     const year = new Date().getFullYear();
-    const used = this.state.leaveRequests.filter((record) => record.employeeId === this.state.employee.id && this.state.leaveTypes.find((type) => type.id === record.typeId)?.deductsBalance !== false && ['approved', 'taken'].includes(record.status) && String(record.startDate).startsWith(String(year))).reduce((sum, record) => sum + (Number(record.durationDays) || window.SariCore.leave.paidWorkingDaysBetween(record.startDate, record.endDate, this.state.schedule, this.state.holidays) || 0), 0);
+    const used = this.state.leaveRequests.filter((record) => record.employeeId === this.state.employee.id && this.state.leaveTypes.find((type) => type.id === record.typeId)?.deductsBalance !== false && ['approved', 'taken'].includes(record.status) && record.requestKind !== 'cancel' && String(record.startDate).startsWith(String(year))).reduce((sum, record) => sum + (Number(record.durationDays) || window.SariCore.leave.paidWorkingDaysBetween(record.startDate, record.endDate, this.state.schedule, this.state.holidays) || 0), 0);
     return { total: Number(annual.daysPerYear) || 30, used };
   },
-  /* ──────────────── 315/316 — leave request lifecycle with icon actions ──────────────── */
-  leaveTypeName(typeId) { return this.state.leaveTypes.find((type) => type.id === typeId)?.name?.[i18n.currentLang] || this.state.leaveTypes.find((type) => type.id === typeId)?.name?.fr || typeId; },
-  amendmentLabel(type) {
-    const labels = { postpone: this.t('postponeLeave', 'Report'), modify: this.t('modifyLeave', 'Modification'), cancel: this.t('cancelLeave', 'Annulation') };
-    return labels[type] || type || '';
+  leaveTypeName(typeId) {
+    const type = this.state.leaveTypes.find((item) => item.id === typeId);
+    return type?.name?.[i18n.currentLang] || type?.name?.fr || type?.code || typeId;
   },
-  leaveStatusBadge(record) {
-    const colors = { submitted: 'text-sari-amber', approved: 'text-green-600', taken: 'text-sari-blue', rejected: 'text-red-600', cancelled: 'text-slate-400', draft: 'text-slate-500' };
-    const labels = { draft: this.t('draftStatus', 'Brouillon'), submitted: this.t('submittedStatus', 'Soumise'), approved: this.t('approvedStatus', 'Approuvée'), taken: this.t('takenStatus', 'Prise'), rejected: this.t('rejectedStatus', 'Rejetée'), cancelled: this.t('cancelledStatus', 'Annulée') };
-    return `<span class="sari-badge text-[9px] ${colors[record.status] || ''}">${SariUtils.escapeHtml(labels[record.status] || record.status)}</span>`;
+  leaveStatusLabel(status) {
+    return ({ draft: 'Brouillon', submitted: 'En attente', approved: 'Approuvée', rejected: 'Rejetée', cancelled: 'Annulée', taken: 'Prise' })[status] || status;
   },
   leavesHtml() {
     const balance = this.leaveBalanceInfo();
-    const requests = this.state.leaveRequests.filter((record) => record.employeeId === this.state.employee.id && !record.amendmentApplied).sort((a, b) => String(b.startDate || b.requestedAt).localeCompare(String(a.startDate || a.requestedAt)));
-    const icons = { view: 'eye', edit: 'pencil', delete: 'trash-2', postpone: 'calendar-arrow-up', modify: 'file-pen-line', cancel: 'calendar-x-2' };
+    const requests = this.state.leaveRequests.filter((record) => record.employeeId === this.state.employee.id).sort((a, b) => String(b.requestedAt || b.startDate).localeCompare(String(a.requestedAt || a.startDate)));
     return `<section class="sari-tile p-5"><div class="flex justify-between items-center mb-3"><h3 class="font-extrabold flex gap-2"><i data-lucide="calendar-clock" class="text-sari-lime-dark"></i>${this.t('myLeaves', 'Mes congés')}</h3>
-      <button onclick="EmployeePortalModule.newLeaveRequest()" class="doc-action text-sari-blue font-bold"><i data-lucide="plus"></i>${this.t('requestLeave', 'Demander un congé')}</button></div>
+      <button onclick="EmployeePortalModule.openLeaveEditor()" class="doc-action text-sari-blue font-bold"><i data-lucide="plus"></i>${this.t('requestLeave', 'Demander un congé')}</button></div>
       ${balance ? `<div class="p-3 rounded-xl border bg-slate-50 dark:bg-slate-800 mb-3 flex items-center justify-between"><span class="text-xs">${this.t('annualBalance', 'Solde congé annuel')}</span><b class="font-mono-tech">${balance.total - balance.used} / ${balance.total} ${this.t('daysShort', 'j')}</b></div>` : ''}
-      <div class="space-y-2">${requests.map((record) => {
-        const editable = window.SariCore.leave.canEmployeeEditLeave(record);
-        const isAmendment = Boolean(record.amendmentTargetId);
-        const approvedLocked = ['approved', 'taken'].includes(record.status) && !isAmendment;
-        return `<div class="p-3 rounded-lg border flex flex-col md:flex-row justify-between gap-2">
-          <div class="min-w-0"><div class="flex items-center gap-2 flex-wrap"><b class="text-xs">${SariUtils.escapeHtml(this.leaveTypeName(record.typeId))}</b>${this.leaveStatusBadge(record)}${isAmendment ? `<span class="sari-badge text-[9px] bg-sari-amber/15 text-sari-amber"><i data-lucide="arrow-right-left" class="w-3 h-3 inline"></i>${this.t('leaveAmendment', 'Demande de modification')} — ${SariUtils.escapeHtml(this.amendmentLabel(record.amendmentType))}</span>` : ''}</div>
-          <small class="block font-mono-tech text-[10px] mt-1">${i18n.formatDate(record.startDate)} → ${i18n.formatDate(record.endDate)} • ${record.durationDays ?? '—'} ${this.t('daysShort', 'j')}${record.amendmentTargetId ? ` • ${this.t('amendmentReasonShort', 'Motif')} : ${SariUtils.escapeHtml(record.reason || '')}` : ''}</small></div>
-          <div class="flex flex-wrap gap-1 items-center shrink-0">${[
-            `<button onclick="EmployeePortalModule.viewMyLeave('${record.id}')" class="doc-action" title="${this.t('viewLeave', 'Consulter')}"><i data-lucide="${icons.view}" class="w-3.5 h-3.5"></i></button>`,
-            editable ? `<button onclick="EmployeePortalModule.editMyLeave('${record.id}')" class="doc-action" title="${this.t('editLeave', 'Modifier')}"><i data-lucide="${icons.edit}" class="w-3.5 h-3.5"></i></button><button onclick="EmployeePortalModule.deleteMyLeave('${record.id}')" class="doc-action text-red-600" title="${this.t('deleteLeave', 'Supprimer')}"><i data-lucide="${icons.delete}" class="w-3.5 h-3.5"></i></button>` : '',
-            approvedLocked ? `<button onclick="EmployeePortalModule.requestLeaveChange('postpone','${record.id}')" class="doc-action" title="${this.t('postponeLeave', 'Reporter à une nouvelle date')}"><i data-lucide="${icons.postpone}" class="w-3.5 h-3.5"></i>${this.t('postponeShort', 'Reporter')}</button><button onclick="EmployeePortalModule.requestLeaveChange('modify','${record.id}')" class="doc-action" title="${this.t('modifyLeave', 'Modifier (avec motif)')}"><i data-lucide="${icons.modify}" class="w-3.5 h-3.5"></i>${this.t('modifyShort', 'Modifier')}</button><button onclick="EmployeePortalModule.requestLeaveChange('cancel','${record.id}')" class="doc-action text-red-600" title="${this.t('cancelLeave', 'Annuler (avec motif)')}"><i data-lucide="${icons.cancel}" class="w-3.5 h-3.5"></i>${this.t('cancelShort', 'Annuler')}</button>` : '',
-          ].join('')}</div></div>`;
-      }).join('') || `<p class="text-xs text-slate-400">${this.t('noLeaveYet', 'Aucune demande de congé.')}</p>`}</div>
-      <p class="text-[10px] text-slate-400 mt-3">${this.t('leaveLifecycleHelp', 'En attente : modification / suppression directe. Une fois approuvé : report, modification ou annulation avec motif, transmis pour validation RH comme une nouvelle demande.')}</p></section>`;
+      <div class="space-y-2">${requests.map((record) => { const pending = ['draft', 'submitted'].includes(record.status); const approved = ['approved', 'taken'].includes(record.status) && record.requestKind !== 'cancel'; return `<div class="p-3 rounded-lg border flex flex-col md:flex-row justify-between gap-2"><div><b class="text-xs">${SariUtils.escapeHtml(this.leaveTypeName(record.typeId))}${record.requestKind ? ` • ${SariUtils.escapeHtml(({postpone:'Report',modify:'Modification',cancel:'Annulation'})[record.requestKind] || record.requestKind)}` : ''}</b><small class="block font-mono-tech text-[10px]">${i18n.formatDate(record.startDate)} → ${i18n.formatDate(record.endDate)} • ${record.durationDays ?? '—'} ${this.t('daysShort', 'j')}</small>${record.changeReason ? `<small class="block text-slate-500">Motif : ${SariUtils.escapeHtml(record.changeReason)}</small>` : ''}</div><div class="flex flex-wrap items-center gap-1"><span class="sari-badge text-[9px] ${approved ? 'text-green-600' : record.status === 'rejected' ? 'text-red-600' : ''}">${SariUtils.escapeHtml(this.leaveStatusLabel(record.status))}</span>
+        <button title="Voir" aria-label="Voir" onclick="EmployeePortalModule.viewLeave('${record.id}')" class="doc-action"><i data-lucide="eye"></i></button>
+        ${pending ? `<button title="Modifier" aria-label="Modifier" onclick="EmployeePortalModule.openLeaveEditor('${record.id}')" class="doc-action text-sari-blue"><i data-lucide="pencil"></i></button><button title="Supprimer" aria-label="Supprimer" onclick="EmployeePortalModule.deleteLeave('${record.id}')" class="doc-action text-red-600"><i data-lucide="trash-2"></i></button>` : ''}
+        ${approved ? `<button title="Reporter" aria-label="Reporter" onclick="EmployeePortalModule.openLeaveChange('${record.id}','postpone')" class="doc-action"><i data-lucide="calendar-sync"></i></button><button title="Modifier" aria-label="Demander une modification" onclick="EmployeePortalModule.openLeaveChange('${record.id}','modify')" class="doc-action"><i data-lucide="file-pen-line"></i></button><button title="Annuler" aria-label="Demander l’annulation" onclick="EmployeePortalModule.openLeaveChange('${record.id}','cancel')" class="doc-action text-red-600"><i data-lucide="calendar-x-2"></i></button>` : ''}</div></div>`; }).join('') || `<p class="text-xs text-slate-400">${this.t('noLeaveYet', 'Aucune demande de congé.')}</p>`}</div></section>`;
   },
-  async newLeaveRequest() {
+  async viewLeave(id) {
+    const record = this.state.leaveRequests.find((item) => item.id === id); if (!record) return;
+    const linked = this.state.leaveRequests.filter((item) => item.parentRequestId === id);
+    await DialogManager.alert(`${this.leaveTypeName(record.typeId)}\n${i18n.formatDate(record.startDate)} → ${i18n.formatDate(record.endDate)}\n${record.durationDays || 0} jour(s)\nStatut : ${this.leaveStatusLabel(record.status)}\nMotif : ${record.reason || '—'}${linked.length ? `\n\nDemandes de changement : ${linked.map((x) => this.leaveStatusLabel(x.status)).join(', ')}` : ''}`, { title: record.referenceCode || 'Demande de congé', icon: 'eye' });
+  },
+  async openLeaveEditor(id = '') {
+    const old = id ? this.state.leaveRequests.find((item) => item.id === id) : null;
+    if (old && !['draft', 'submitted'].includes(old.status)) return app.showToast('Une demande approuvée ne peut plus être modifiée directement.', 'warning');
     const types = this.state.leaveTypes.filter((type) => type.isActive !== false);
-    const values = await DialogManager.form(this.t('requestLeave', 'Demander un congé'), [
-      { name: 'typeId', label: this.t('leaveType', 'Type de congé'), type: 'select', options: types.map((type) => ({ value: type.id, label: type.name?.[i18n.currentLang] || type.name?.fr || type.code })) },
-      { name: 'startDate', label: this.t('startDate', 'Date début'), type: 'date', required: true },
-      { name: 'endDate', label: this.t('endDate', 'Date fin'), type: 'date', required: true },
-      { name: 'reason', label: this.t('justification', 'Motif'), type: 'textarea' },
+    const values = await DialogManager.form(id ? 'Modifier ma demande' : this.t('requestLeave', 'Demander un congé'), [
+      { name: 'typeId', label: this.t('leaveType', 'Type de congé'), type: 'select', value: old?.typeId, options: types.map((type) => ({ value: type.id, label: type.name?.[i18n.currentLang] || type.name?.fr || type.code })) },
+      { name: 'startDate', label: this.t('startDate', 'Date début'), type: 'date', value: old?.startDate, required: true },
+      { name: 'endDate', label: this.t('endDate', 'Date fin'), type: 'date', value: old?.endDate, required: true },
+      { name: 'reason', label: this.t('justification', 'Motif'), type: 'textarea', value: old?.reason || '' },
     ]);
     if (!values) return;
     if (values.endDate < values.startDate) return app.showToast(this.t('endBeforeStart', 'La date de fin précède la date de début.'), 'error');
     const type = this.state.leaveTypes.find((item) => item.id === values.typeId);
-    const record = {
-      id: `lv-${crypto.randomUUID()}`, employeeId: this.state.employee.id,
-      employeeName: `${this.state.employee.firstName} ${this.state.employee.lastName}`,
-      department: this.state.employee.department || '', typeId: values.typeId, isPaid: type?.isPaid !== false,
-      startDate: values.startDate, endDate: values.endDate,
-      durationDays: window.SariCore.leave.paidWorkingDaysBetween(values.startDate, values.endDate, this.state.schedule, this.state.holidays),
-      status: 'submitted', reason: values.reason, requestedAt: new Date().toISOString(),
-    };
-    await sariDB.save('leaveRequests', record);
-    await this.notifyHr('leave', this.t('newLeaveRequestTitle', 'Nouvelle demande de congé'), `${this.state.employee.firstName} ${this.state.employee.lastName} — ${i18n.formatDate(values.startDate)} → ${i18n.formatDate(values.endDate)}`);
-    const loader = window.SariModuleLoader;
-    if (loader?.has('leaves')) loader.load('leaves').then(() => LeaveModule.reconcileAdjustments()).catch(() => {});
-    app.showToast(this.t('leaveSubmitted', 'Demande transmise au service RH.'), 'success');
-    await this.render();
+    const record = { ...(old || {}), id: old?.id || `lv-${crypto.randomUUID()}`, employeeId: this.state.employee.id, employeeName: `${this.state.employee.firstName} ${this.state.employee.lastName}`, department: this.state.employee.department || '', typeId: values.typeId, isPaid: type?.isPaid !== false, startDate: values.startDate, endDate: values.endDate, durationDays: window.SariCore.leave.paidWorkingDaysBetween(values.startDate, values.endDate, this.state.schedule, this.state.holidays), status: old?.status || 'submitted', reason: values.reason, requestedAt: old?.requestedAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await sariDB.save('leaveRequests', record); await this.notifyLeave(record, old ? 'Demande de congé modifiée' : 'Nouvelle demande de congé');
+    app.showToast(old ? 'Demande mise à jour.' : this.t('leaveSubmitted', 'Demande transmise au service RH.'), 'success'); await this.render();
   },
-  notifyHr(type, title, message) {
-    return sariDB.save('notifications', { id: `notif-${crypto.randomUUID()}`, type, targetUserId: null, title, titleI18n: { fr: title, ar: title, en: title }, message, isRead: false, createdAt: new Date().toISOString() });
+  newLeaveRequest() { return this.openLeaveEditor(); },
+  async deleteLeave(id) {
+    const record = this.state.leaveRequests.find((item) => item.id === id); if (!record || !['draft', 'submitted'].includes(record.status)) return app.showToast('Seule une demande en attente peut être supprimée.', 'warning');
+    if (!await DialogManager.confirm('Supprimer définitivement cette demande en attente ?')) return;
+    await sariDB.delete('leaveRequests', id); app.showToast('Demande supprimée.', 'success'); await this.render();
   },
-  async viewMyLeave(id) {
-    const record = this.state.leaveRequests.find((item) => item.id === id) || await sariDB.getById('leaveRequests', id);
-    if (!record) return;
-    const isAmendment = Boolean(record.amendmentTargetId);
-    const original = isAmendment ? this.state.leaveRequests.find((item) => item.id === record.amendmentTargetId) : null;
-    const modal = document.getElementById('portal-modal');
-    modal.innerHTML = `<div class="fixed inset-0 z-[120] sari-modal-backdrop grid place-items-center p-3"><article class="sari-tile w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6">
-      <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${record.referenceCode || record.id}</span>
-        <h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(this.leaveTypeName(record.typeId))}</h3>${isAmendment ? `<p class="text-xs text-sari-amber mt-1"><i data-lucide="arrow-right-left" class="w-3 h-3 inline"></i> ${this.t('leaveAmendment', 'Demande de modification')} — ${SariUtils.escapeHtml(this.amendmentLabel(record.amendmentType))}${original ? ` • ${this.t('concernsLeave', 'concerne le congé du')} ${i18n.formatDate(original.startDate)} → ${i18n.formatDate(original.endDate)}` : ''}</p>` : ''}</div>
-        <button onclick="EmployeePortalModule.closeWizard()"><i data-lucide="x"></i></button></header>
-      <div class="grid sm:grid-cols-2 gap-3 mt-4 text-sm"><div><small class="text-slate-400">${this.t('leavePeriod', 'Période')}</small><b class="block font-mono-tech text-xs">${i18n.formatDate(record.startDate)} → ${i18n.formatDate(record.endDate)}</b></div>
-      <div><small class="text-slate-400">${this.t('durationDays', 'Jours')}</small><b class="block">${record.durationDays ?? '—'} • ${record.isPaid !== false ? this.t('paidLeaveShort', 'Payé') : this.t('unpaidLeaveShort', 'Sans solde')}</b></div>
-      <div><small class="text-slate-400">${this.t('status', 'Statut')}</small>${this.leaveStatusBadge(record)}</div>
-      <div><small class="text-slate-400">${this.t('requestedAt', 'Demandée le')}</small><b class="block font-mono-tech text-xs">${i18n.formatDate(record.requestedAt)}</b></div></div>
-      <section class="mt-4 p-3 border rounded-xl"><h4 class="font-extrabold text-xs">${this.t('justification', 'Motif')}</h4><p class="text-sm mt-1">${SariUtils.escapeHtml(record.reason || '—')}</p></section>
-      ${record.decidedBy ? `<p class="text-[11px] text-slate-400 mt-3">${this.t('processedBy', 'Traitée par')} ${SariUtils.escapeHtml(record.decidedBy)} • ${i18n.formatDate(record.decidedAt)}</p>` : ''}
-      <footer class="flex justify-end gap-2 mt-5 pt-4 border-t"><button onclick="EmployeePortalModule.closeWizard()" class="sari-btn px-4 bg-slate-200">${this.t('close', 'Fermer')}</button></footer></article></div>`;
-    window.SariIcons?.hydrate();
+  async openLeaveChange(id, kind) {
+    const parent = this.state.leaveRequests.find((item) => item.id === id);
+    if (!parent || !['approved', 'taken'].includes(parent.status)) return app.showToast('Cette action est réservée aux congés approuvés.', 'warning');
+    const labels = { postpone: 'Demander le report', modify: 'Demander une modification', cancel: 'Demander l’annulation' };
+    const fields = [];
+    if (kind !== 'cancel') fields.push({ name: 'startDate', label: 'Nouvelle date de début', type: 'date', value: parent.startDate, required: true }, { name: 'endDate', label: 'Nouvelle date de fin', type: 'date', value: parent.endDate, required: true });
+    if (kind === 'modify') fields.unshift({ name: 'typeId', label: 'Nouveau type', type: 'select', value: parent.typeId, options: this.state.leaveTypes.filter((x) => x.isActive !== false).map((x) => ({ value: x.id, label: this.leaveTypeName(x.id) })) });
+    fields.push({ name: 'changeReason', label: 'Motif obligatoire de la demande', type: 'textarea', required: true });
+    const values = await DialogManager.form(labels[kind], fields); if (!values) return;
+    if (!String(values.changeReason || '').trim()) return app.showToast('Le motif est obligatoire.', 'warning');
+    const startDate = values.startDate || parent.startDate, endDate = values.endDate || parent.endDate;
+    if (endDate < startDate) return app.showToast('La date de fin précède la date de début.', 'error');
+    const request = { ...parent, id: `lv-change-${crypto.randomUUID()}`, referenceCode: '', numericId: undefined, order: undefined, parentRequestId: parent.id, requestKind: kind, typeId: values.typeId || parent.typeId, startDate, endDate, durationDays: kind === 'cancel' ? parent.durationDays : window.SariCore.leave.paidWorkingDaysBetween(startDate, endDate, this.state.schedule, this.state.holidays), status: 'submitted', reason: parent.reason, changeReason: String(values.changeReason).trim(), requestedAt: new Date().toISOString(), decidedAt: null, decidedBy: null };
+    await sariDB.save('leaveRequests', request); await this.notifyLeave(request, labels[kind]); app.showToast('Demande de changement transmise pour approbation.', 'success'); await this.render();
   },
-  async editMyLeave(id) {
-    const record = this.state.leaveRequests.find((item) => item.id === id);
-    if (!record || !window.SariCore.leave.canEmployeeEditLeave(record)) return app.showToast(this.t('editLockedLeave', 'Ce congé approuvé ne peut plus être modifié directement : utilisez Reporter / Modifier / Annuler.'), 'warning');
-    const values = await DialogManager.form(this.t('editLeave', 'Modifier ma demande de congé'), [
-      { name: 'startDate', label: this.t('startDate', 'Date début'), type: 'date', value: record.startDate, required: true },
-      { name: 'endDate', label: this.t('endDate', 'Date fin'), type: 'date', value: record.endDate, required: true },
-      { name: 'reason', label: this.t('justification', 'Motif'), type: 'textarea', value: record.reason || '' },
-    ]);
-    if (!values) return;
-    if (values.endDate < values.startDate) return app.showToast(this.t('endBeforeStart', 'La date de fin précède la date de début.'), 'error');
-    record.startDate = values.startDate;
-    record.endDate = values.endDate;
-    record.durationDays = window.SariCore.leave.paidWorkingDaysBetween(values.startDate, values.endDate, this.state.schedule, this.state.holidays);
-    record.reason = values.reason;
-    record.updatedAt = new Date().toISOString();
-    await sariDB.save('leaveRequests', record);
-    app.showToast(this.t('leaveUpdated', 'Demande de congé mise à jour.'), 'success');
-    await this.render();
-  },
-  async deleteMyLeave(id) {
-    const record = this.state.leaveRequests.find((item) => item.id === id);
-    if (!record || !window.SariCore.leave.canEmployeeEditLeave(record)) return app.showToast(this.t('deleteLockedLeave', 'Ce congé approuvé ne peut plus être supprimé directement : utilisez l’action Annuler.'), 'warning');
-    if (!await DialogManager.confirm(this.t('deleteMyLeaveConfirm', 'Supprimer cette demande de congé ?'))) return;
-    await sariDB.delete('leaveRequests', id);
-    this.state.leaveRequests = this.state.leaveRequests.filter((item) => item.id !== id);
-    app.showToast(this.t('leaveDeleted', 'Demande de congé supprimée.'), 'success');
-    await this.render();
-  },
-  /** 315 — approved leave: postpone/modify/cancel routed for HR approval with a reason. */
-  async requestLeaveChange(kind, id) {
-    const original = this.state.leaveRequests.find((item) => item.id === id);
-    if (!original) return;
-    if (!['approved', 'taken'].includes(original.status)) return app.showToast(this.t('amendmentOnlyApproved', 'Les modifications ne concernent que les congés approuvés.'), 'warning');
-    const fields = [
-      { name: 'reason', label: `${this.t('amendmentReason', 'Motif de la demande')} *`, type: 'textarea', required: true },
-    ];
-    const titles = { postpone: this.t('postponeLeave', 'Reporter mon congé'), modify: this.t('modifyLeave', 'Modifier mon congé'), cancel: this.t('cancelLeave', 'Annuler mon congé') };
-    if (kind === 'postpone' || kind === 'modify') {
-      fields.unshift(
-        { name: 'startDate', label: this.t('startDate', 'Nouvelle date de début'), type: 'date', value: original.startDate, required: true },
-        { name: 'endDate', label: this.t('endDate', 'Nouvelle date de fin'), type: 'date', value: original.endDate, required: true },
-      );
-    }
-    const values = await DialogManager.form(titles[kind] || this.t('leaveAmendment', 'Demande de modification'), fields, { message: this.t('amendmentRoutedHelp', 'Votre demande sera transmise au service RH et ne s’appliquera qu’après validation, comme une nouvelle demande.') });
-    if (!values) return;
-    if ((kind === 'postpone' || kind === 'modify') && values.endDate < values.startDate) return app.showToast(this.t('endBeforeStart', 'La date de fin précède la date de début.'), 'error');
-    const amendment = {
-      id: `lv-${crypto.randomUUID()}`, employeeId: original.employeeId,
-      employeeName: original.employeeName, department: original.department || '',
-      typeId: original.typeId, isPaid: original.isPaid,
-      startDate: kind === 'cancel' ? original.startDate : values.startDate,
-      endDate: kind === 'cancel' ? original.endDate : values.endDate,
-      durationDays: kind === 'cancel' ? original.durationDays : window.SariCore.leave.paidWorkingDaysBetween(values.startDate, values.endDate, this.state.schedule, this.state.holidays),
-      status: 'submitted', reason: values.reason, requestedAt: new Date().toISOString(),
-      amendmentType: kind, amendmentTargetId: original.id,
-    };
-    await sariDB.save('leaveRequests', amendment);
-    await this.notifyHr('leave', this.t('leaveAmendmentTitle', 'Demande de modification de congé'), `${original.employeeName} — ${this.amendmentLabel(kind)} (${i18n.formatDate(original.startDate)} → ${i18n.formatDate(original.endDate)})`);
-    app.showToast(this.t('amendmentSubmitted', 'Demande de modification transmise au service RH pour validation.'), 'success');
-    await this.render();
+  async notifyLeave(record, title) {
+    await sariDB.save('notifications', { id: `notif-${crypto.randomUUID()}`, type: 'leave', targetUserId: null, title, titleI18n: { fr: title, ar: title, en: title }, message: `${record.employeeName} — ${i18n.formatDate(record.startDate)} → ${i18n.formatDate(record.endDate)}${record.changeReason ? ` • ${record.changeReason}` : ''}`, isRead: false, createdAt: new Date().toISOString() });
   },
 
-  /* ──────────────────── 321 — work certificates (employee side) ──────────────────── */
+  /* ───────────────────────────── Work certificates (321) ───────────────────────────── */
   certificatesHtml() {
-    const certificates = this.state.certificates.filter((record) => record.employeeId === this.state.employee.id).sort((a, b) => String(b.issueDate).localeCompare(String(a.issueDate)));
-    const statusLabels = { requested: this.t('certificateRequested', 'Demandée'), draft: this.t('draftStatus', 'Brouillon'), generated: this.t('certificateGenerated', 'Générée'), signed: this.t('certificateSigned', 'Signée'), archived: this.t('archivedStatus', 'Archivée') };
-    return `<section class="sari-tile p-5"><div class="flex justify-between items-center mb-3"><h3 class="font-extrabold flex gap-2"><i data-lucide="file-badge" class="text-sari-blue"></i>${this.t('myCertificates', 'Mes attestations de travail')}</h3>
-      <button onclick="EmployeePortalModule.requestCertificate()" class="doc-action text-sari-blue font-bold"><i data-lucide="plus"></i>${this.t('requestCertificate', 'Demander une attestation')}</button></div>
-      <div class="space-y-2">${certificates.map((record) => `<div class="p-3 rounded-lg border flex justify-between gap-2 items-center">
-        <div class="min-w-0"><b class="text-xs">${SariUtils.escapeHtml(OptionCatalog.label('workCertificateType', record.typeId))}</b>
-        <small class="block font-mono-tech text-[10px]">${record.referenceCode || record.id} • ${i18n.formatDate(record.issueDate)}</small></div>
-        <div class="flex items-center gap-2 shrink-0"><span class="sari-badge text-[9px] ${record.status === 'signed' ? 'text-green-600' : ''}">${SariUtils.escapeHtml(statusLabels[record.status] || record.status)}</span>
-        <button onclick="EmployeePortalModule.viewMyCertificate('${record.id}')" class="doc-action" title="${this.t('viewLeave', 'Consulter')}"><i data-lucide="eye" class="w-3.5 h-3.5"></i></button>
-        ${record.status === 'signed' ? `<button onclick="EmployeePortalModule.downloadMyCertificate('${record.id}')" class="doc-action" title="${this.t('downloadPdf', 'Télécharger le PDF')}"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>` : ''}</div></div>`).join('') || `<p class="text-xs text-slate-400">${this.t('noCertificate', 'Aucune attestation de travail.')}</p>`}</div></section>`;
+    const rows=this.state.workCertificates.filter(item=>item.employeeId===this.state.employee.id),employeeDocs=this.state.documents.filter(doc=>(doc.links||[]).some(link=>link.recordType==='employee'&&link.recordId===this.state.employee.id)&&!rows.some(row=>row.generatedDocumentId===doc.id));
+    const actions=docId=>`<div class="flex flex-wrap gap-1"><button onclick="DocumentManager.preview('${docId}')" class="doc-action"><i data-lucide="eye"></i>${this.t('view','Consulter')}</button><button onclick="EmployeePortalModule.printCertificate('${docId}')" class="doc-action"><i data-lucide="printer"></i>${this.t('print','Imprimer')}</button><button onclick="DocumentManager.download('${docId}')" class="doc-action"><i data-lucide="download"></i>${this.t('download','Télécharger')}</button></div>`;
+    return `<div class="space-y-4"><section class="sari-tile p-5"><div class="flex justify-between"><div><h3 class="font-extrabold flex gap-2"><i data-lucide="file-badge-2" class="text-sari-blue"></i>${this.t('myWorkCertificates','Mes attestations de travail')}</h3><p class="text-xs text-slate-500">${this.t('certificateConsultHelp','Consultez la version mise en page, imprimez-la ou téléchargez le PDF signé.')}</p></div><button onclick="EmployeePortalModule.requestCertificate()" class="doc-action text-sari-blue"><i data-lucide="file-plus-2"></i>${this.t('request','Demander')}</button></div><div class="grid md:grid-cols-2 gap-3 mt-4">${rows.map(row=>`<article class="p-4 border rounded-xl bg-gradient-to-br from-white to-teal-50 dark:from-slate-900 dark:to-slate-800"><div class="flex gap-3"><span class="w-11 h-11 rounded-xl bg-teal-600 text-white grid place-items-center"><i data-lucide="file-check-2"></i></span><div><b>${SariUtils.escapeHtml(row.title||this.t('workCertificate','Attestation de travail'))}</b><small class="block text-slate-500">${i18n.formatDate(row.requestedAt)} • ${SariUtils.escapeHtml(row.status)}</small></div></div>${row.generatedDocumentId?`<div class="mt-4"><button onclick="EmployeePortalModule.viewMyCertificate('${row.id}')" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs"><i data-lucide="panel-top-open"></i>${this.t('styledConsultation','Consultation stylée')}</button><div class="mt-2">${actions(row.generatedDocumentId)}</div></div>`:'<p class="text-xs text-sari-amber mt-3">Document signé en attente.</p>'}</article>`).join('')||`<p class="text-xs text-slate-400">${this.t('noCertificate','Aucune attestation demandée.')}</p>`}</div></section><section class="sari-tile p-5"><h3 class="font-extrabold flex gap-2"><i data-lucide="folder-open" class="text-sari-blue"></i>${this.t('myOtherDocuments','Mes autres documents')}</h3><div class="space-y-2 mt-3">${employeeDocs.map(doc=>`<article class="p-3 border rounded-xl flex flex-col md:flex-row justify-between gap-2"><div><b>${SariUtils.escapeHtml(doc.name)}</b><small class="block text-slate-500">${SariUtils.escapeHtml(doc.documentType||'Document')} • ${i18n.formatDate(doc.createdAt)}</small></div>${actions(doc.id)}</article>`).join('')||`<p class="text-xs text-slate-400">${this.t('noOtherDocument','Aucun autre document.')}</p>`}</div></section></div>`;
   },
-  jobFunctionsForPortal(position = '') {
-    const normalized = String(position).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-    return this.state.jobFunctions.find((item) => String(item.position?.fr || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() === normalized) || null;
-  },
-  companyInfo() {
-    const settings = this.state.companySettings || {};
-    return { companyName: settings.companyName || 'SARI SYSTÈME', legalName: settings.legalName || settings.companyName || 'SARI SYSTÈME', address: settings.address || 'Algérie', nif: settings.nif || '', rc: settings.rc || '', nai: settings.nai || settings.ai || '', ai: settings.ai || '', nis: settings.nis || '', documentLogo: settings.documentLogo || '' };
-  },
+  async viewMyCertificate(id){const row=this.state.workCertificates.find(item=>item.id===id&&item.employeeId===this.state.employee?.id);if(!row)return app.showToast(this.t('accessDenied','Accès interdit.'),'error');try{await window.SariModuleLoader?.load('contracts');await ContractsModule.load();await ContractsModule.viewCertificate(id);}catch(error){console.error('[Portal certificate]',error);if(row.generatedDocumentId)await DocumentManager.preview(row.generatedDocumentId);}},
+  async printCertificate(documentId){const doc=await sariDB.getById('documents',documentId);if(!doc?.data)return app.showToast('Document indisponible.','warning');const url=await DocumentManager.createObjectUrl(doc),win=window.open(url,'_blank');if(!win)return app.showToast('Autorisez les fenêtres contextuelles.','warning');setTimeout(()=>{try{win.print()}catch(_){}},900);setTimeout(()=>URL.revokeObjectURL(url),60000);},
   async requestCertificate() {
-    const types = OptionCatalog.options('workCertificateType');
-    if (!types.length) return app.showToast(this.t('noCertificateType', 'Aucun type d’attestation configuré.'), 'warning');
-    const values = await DialogManager.form(this.t('requestCertificate', 'Demander une attestation de travail'), [
-      { name: 'typeId', label: this.t('certificateType', 'Type d’attestation'), type: 'select', options: types.map((type) => ({ value: type.value, label: type.name?.[i18n.currentLang] || type.name?.fr || type.value })) },
-      { name: 'notes', label: this.t('requestNotes', 'Commentaire (optionnel)'), type: 'textarea' },
-    ], { message: this.t('certificateRequestHelp', 'Votre demande sera transmise au service RH. Selon la configuration, l’attestation est générée automatiquement ou manuellement, puis signée par le responsable habilité.') });
-    if (!values) return;
-    const autoGenerate = Boolean(this.state.certificateConfig?.autoGenerate);
-    const record = {
-      id: `wct-${crypto.randomUUID()}`, employeeId: this.state.employee.id,
-      employeeName: `${this.state.employee.firstName} ${this.state.employee.lastName}`,
-      position: this.state.employee.position || '', department: this.state.employee.department || '',
-      hireDate: this.state.employee.hireDate || '', typeId: values.typeId,
-      issueDate: new Date().toISOString().slice(0, 10),
-      includeSalary: values.typeId !== 'withoutSalary', includeTasks: values.typeId === 'withTasks',
-      salary: this.state.employee.salary || 0, notesHtml: values.notes || '',
-      status: 'requested', requestedByUserId: auth.currentUser.id, requestedAt: new Date().toISOString(),
-    };
-    if (autoGenerate) {
-      record.status = 'generated';
-      record.contentHtml = window.SariCore.contracts.renderWorkCertificate({ certificate: record, employee: this.state.employee, company: this.companyInfo(), jobTasks: this.jobFunctionsForPortal(record.position), lang: i18n.currentLang });
-      record.generatedAt = new Date().toISOString();
-    }
-    await sariDB.save('workCertificates', record);
-    await this.notifyHr('certificate', this.t('certificateRequestedTitle', 'Demande d’attestation de travail'), `${this.state.employee.firstName} ${this.state.employee.lastName} — ${OptionCatalog.label('workCertificateType', values.typeId)}`);
-    app.showToast(this.t('certificateRequested', 'Demande d’attestation transmise au service RH.'), 'success');
-    await this.render();
-  },
-  async viewMyCertificate(id) {
-    const record = this.state.certificates.find((item) => item.id === id) || await sariDB.getById('workCertificates', id);
-    if (!record) return;
-    const html = record.contentHtml || window.SariCore.contracts.renderWorkCertificate({ certificate: record, employee: this.state.employee, company: this.companyInfo(), jobTasks: this.jobFunctionsForPortal(record.position), lang: i18n.currentLang });
-    const modal = document.getElementById('portal-modal');
-    modal.innerHTML = `<div class="fixed inset-0 z-[120] sari-modal-backdrop grid place-items-center p-3"><article class="sari-tile w-full max-w-3xl max-h-[94vh] overflow-y-auto p-6" id="wct-portal-print-${record.id}">
-      <header class="no-print flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${record.referenceCode || record.id}</span>
-        <h3 class="text-xl font-extrabold mt-2">${this.t('workCertificate', 'Attestation de travail')}</h3></div>
-        <button onclick="EmployeePortalModule.closeWizard()"><i data-lucide="x"></i></button></header>
-      <div class="mt-4 bg-white text-slate-900 border rounded-xl p-5">${html}</div>
-      <footer class="no-print flex justify-end gap-2 mt-4">${record.status === 'signed' ? `<button onclick="EmployeePortalModule.downloadMyCertificate('${record.id}')" class="sari-btn px-4 bg-sari-lime text-slate-900"><i data-lucide="download"></i>PDF</button>` : ''}<button onclick="SariUtils.printElement('wct-portal-print-${record.id}','Attestation de travail')" class="sari-btn px-4 bg-slate-800 text-white"><i data-lucide="printer"></i>${this.t('print', 'Imprimer')}</button></footer></article></div>`;
-    window.SariIcons?.hydrate();
-  },
-  async downloadMyCertificate(id) {
-    const record = await sariDB.getById('workCertificates', id);
-    if (!record) return;
-    if (record.generatedDocumentId) {
-      const document = await sariDB.getById('documents', record.generatedDocumentId);
-      if (document?.data) return DocumentManager.download(record.generatedDocumentId);
-    }
-    window.SariModuleLoader?.load('contracts').then(() => ContractsModule.downloadCertificatePDF(id)).catch(() => app.showToast(this.t('pdfUnavailable', 'Génération PDF indisponible.'), 'warning'));
+    const templates = this.state.certificateTemplates.filter((item) => item.isActive !== false);
+    const values = await DialogManager.form('Demander une attestation de travail', [{ name: 'templateId', label: 'Type d’attestation', type: 'select', options: templates.map((x) => ({ value: x.id, label: x.name?.[i18n.currentLang] || x.name?.fr || x.name || x.id })) }, { name: 'reason', label: 'Motif de la demande', type: 'textarea', required: true }]); if (!values) return;
+    const automatic = this.state.portalSettings.certificateAutoGeneration === true;
+    const record = { id: `cert-${crypto.randomUUID()}`, employeeId: this.state.employee.id, employeeName: `${this.state.employee.firstName} ${this.state.employee.lastName}`, templateId: values.templateId, title: 'Attestation de travail', reason: values.reason, status: automatic ? 'generated' : 'requested', requestedAt: new Date().toISOString(), generationMode: automatic ? 'automatic' : 'manual' };
+    await sariDB.save('workCertificates', record); await this.notifyLeave({ ...record, startDate: record.requestedAt, endDate: record.requestedAt }, 'Nouvelle demande d’attestation de travail');
+    app.showToast(automatic ? 'Attestation générée automatiquement; signature du responsable en attente.' : 'Demande d’attestation transmise.', 'success'); await this.render();
   },
 
   /* ──────────────────────────────── Profile / HR / messaging ──────────────────────────────── */

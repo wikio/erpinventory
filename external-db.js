@@ -36,7 +36,8 @@ const STORE_TABLES = Object.freeze({
   employmentContracts: 'employment_contracts', ruleAcceptances: 'rule_acceptances',
   conflictDeclarations: 'conflict_declarations', workRules: 'work_rules',
   occasionalWorkers: 'occasional_workers', workerAssignments: 'worker_assignments', onboardingStates: 'onboarding_states',
-  jobFunctions: 'job_functions', workCertificates: 'work_certificates'
+  positionFunctions: 'position_functions', workCertificates: 'work_certificates', certificateTemplates: 'certificate_templates',
+  contractTemplates: 'contract_templates', conflictDeclarationTemplates: 'conflict_declaration_templates', jobPositions: 'job_positions'
 });
 
 const FOREIGN_TABLES = Object.freeze({
@@ -69,7 +70,6 @@ const SOURCE_ALIASES = Object.freeze({
   blocked_modules_json: ['blockedModules'], exempt_roles_json: ['exemptRoles'],
   leave_adjustments_json: ['leaveAdjustments'], worked_holidays_json: ['workedHolidays'], signature_json: ['signature'],
   payment_type_id: ['paymentTypeId'], rc_id: ['rcId'],
-  position_json: ['position'], tasks_json: ['tasks'], signatures_json: ['signatures'],
   declaration_uid: ['declarationId'], pv_type: ['pvType'], request_type: ['requestType'],
   template_html: ['templateHtml'], template_html_i18n_json: ['templateHtmlI18n'], document_template_id: ['templateId'],
   type: ['type','documentType'], file_name: ['fileName','name'], file_size: ['fileSize','size'], expires_at: ['expiresAt','expirationDate']
@@ -160,9 +160,9 @@ function connectionError(error, config = {}) {
 }
 
 class ExternalDatabaseManager {
-  constructor(root) {
+  constructor(root, runtimeRoot = path.join(root, '.runtime')) {
     this.root = root;
-    this.runtime = path.join(root, '.runtime');
+    this.runtime = runtimeRoot;
     this.configFile = path.join(this.runtime, 'external-db.json');
     this.config = this.load();
     this.mysqlPools = new Map();
@@ -225,22 +225,24 @@ class ExternalDatabaseManager {
     };
     if (!config.host || !config.database) throw Error('Database host and name are required');
     if (config.active && !config.password && (type !== 'mongodb' || config.username)) {
-      throw Error('Un mot de passe est requis pour activer cette connexion. Saisissez-le ou définissez SARI_DB_PASSWORD; il ne sera jamais écrit dans .runtime.');
+      const error=Error('Un mot de passe est requis pour activer cette connexion. Saisissez-le ou définissez SARI_DB_PASSWORD; il ne sera jamais écrit dans .runtime.');
+      error.code='DB_SECRET_REQUIRED';throw error;
     }
     return config;
   }
 
   publicConfig() {
-    const c = this.config || {};
+    const c = this.config || {},type=c.type || process.env.SARI_DB_TYPE || 'indexeddb',username=c.username || process.env.SARI_DB_USER || '',hasPassword=Boolean(process.env.SARI_DB_PASSWORD || this.sessionSecrets.get(type)),requestedActive=Boolean(c.active || process.env.SARI_DB_ACTIVE === 'true'),credentialsRequired=type!=='mongodb'||Boolean(username),credentialsReady=!credentialsRequired||hasPassword;
     return {
       configured: Boolean((c.host || process.env.SARI_DB_HOST) && (c.database || process.env.SARI_DB_NAME)),
-      type: c.type || process.env.SARI_DB_TYPE || 'indexeddb',
+      type,
       host: c.host || process.env.SARI_DB_HOST || '', port: c.port || process.env.SARI_DB_PORT || '',
-      database: c.database || process.env.SARI_DB_NAME || '', username: c.username || process.env.SARI_DB_USER || '',
+      database: c.database || process.env.SARI_DB_NAME || '', username,
       ssl: Boolean(c.ssl || process.env.SARI_DB_SSL === 'true'), poolSize: Number(c.poolSize || process.env.SARI_DB_POOL_SIZE || 10),
-      active: Boolean(c.active || process.env.SARI_DB_ACTIVE === 'true'),
-      hasPassword: Boolean(process.env.SARI_DB_PASSWORD || this.sessionSecrets.get(c.type)),
-      secretsSource: process.env.SARI_DB_PASSWORD ? 'environment' : this.sessionSecrets.get(c.type) ? 'server-memory' : 'none',
+      active: requestedActive&&credentialsReady,requestedActive,credentialsReady,
+      hasPassword,
+      credentialError:requestedActive&&!credentialsReady?'DB_SECRET_REQUIRED':'',
+      secretsSource: process.env.SARI_DB_PASSWORD ? 'environment' : this.sessionSecrets.get(type) ? 'server-memory' : 'none',
       pooled: true, normalized: true,
       readReplicaConfigured: Boolean(process.env.SARI_DB_REPLICA_HOST), updatedAt: c.updatedAt || null
     };

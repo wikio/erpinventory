@@ -4,6 +4,8 @@
  * 19% TVA calculation, and printable Facture / Bon de Livraison (BL) generator.
  */
 
+import '../signature-pad.js';
+
 const SalesModule = {
   state: {
     orders: [],
@@ -21,9 +23,9 @@ const SalesModule = {
     currency: 'DZD',
     documentType: 'invoice',
     documentOrder: 0,
+    documentDate: '',
     documentNote: '',
     shippingFee: 0,
-    qrContent: 'https://sarisysteme.dz/verify',
     hideBLAmounts: true,
     selectedTemplateId: 'doc-tpl-classic',
     documentTemplates: [],
@@ -61,7 +63,11 @@ const SalesModule = {
     this.renderView(container);
   },
 
-  documentTypeOptions(){const definitions=[['invoice','FAV'],['quote','DVV'],['purchase_order','BCV'],['delivery_note','LIV']];return definitions.map(([value,code])=>{const definition=this.state.documentCodes.find(item=>item.code===code);return{value,code,label:definition?.designationI18n?.[i18n.currentLang]||definition?.designation||({invoice:'Facture vente',quote:'Devis vente',purchase_order:'Commande vente',delivery_note:'Bon de livraison'}[value])};});},
+  today(){const d=new Date(),pad=value=>String(value).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;},
+  recordDate(record={}){return String(record.documentDate||record.createdAt||this.today()).slice(0,10);},
+  canUseRouteInvoice(){return auth.currentRole==='admin'&&auth.can('fictitiousInvoices','view');},
+  nextTypeOrder(type){const values=this.state.orders.filter(order=>this.normalizeDocumentType(order)===type).map(order=>Number(type==='route_invoice'?order.farOrder:order.order)||0);return Math.max(0,...values)+1;},
+  documentTypeOptions(){const definitions=[['invoice','FAV'],['quote','DVV'],['purchase_order','BCV'],['delivery_note','LIV'],...(this.canUseRouteInvoice()?[['route_invoice','FAR']]:[])];return definitions.map(([value,code])=>{const definition=this.state.documentCodes.find(item=>item.code===code);return{value,code,label:definition?.designationI18n?.[i18n.currentLang]||definition?.designation||({invoice:'Facture vente',quote:'Devis vente',purchase_order:'Commande vente',delivery_note:'Bon de livraison',route_invoice:'Facture de route (FAR)'}[value])};});},
   currencyCodes(){const rows=OptionCatalog.options('currency');return rows.length?rows.map(row=>row.value):Object.keys(SARI_CONFIG.CURRENCIES);},
   normalizeDocumentType(order){return window.SariCore.commerce.normalizeSalesDocumentType(order);},
   documentTypeLabel(type){return this.documentTypeOptions().find(option=>option.value===type)?.label||type;},
@@ -73,7 +79,7 @@ const SalesModule = {
 
   renderView(container) {
     const canWrite = window.auth && window.auth.canWrite('sales');
-    const historyFiltered=this.state.orders.filter(o=>(this.state.historyStatus==='all'||o.status===this.state.historyStatus)&&(this.state.historyType==='all'||this.normalizeDocumentType(o)===this.state.historyType)&&(this.state.historyCustomer==='all'||o.customerId===this.state.historyCustomer)&&(!this.state.historyFrom||new Date(o.createdAt)>=new Date(this.state.historyFrom))&&(!this.state.historyTo||new Date(o.createdAt)<=new Date(this.state.historyTo+'T23:59:59')));
+    const historyFiltered=this.state.orders.filter(o=>(this.canUseRouteInvoice()||this.normalizeDocumentType(o)!=='route_invoice')&&(this.state.historyStatus==='all'||o.status===this.state.historyStatus)&&(this.state.historyType==='all'||this.normalizeDocumentType(o)===this.state.historyType)&&(this.state.historyCustomer==='all'||o.customerId===this.state.historyCustomer)&&(!this.state.historyFrom||this.recordDate(o)>=this.state.historyFrom)&&(!this.state.historyTo||this.recordDate(o)<=this.state.historyTo));
     TableSort.ensure('salesHistory','order');const historySorted=TableSort.apply('salesHistory',historyFiltered,'order');
     const historyPages=Math.max(1,Math.ceil(historySorted.length/this.state.historyPageSize));this.state.historyPage=Math.min(this.state.historyPage,historyPages);const historyOrders=historySorted.slice((this.state.historyPage-1)*this.state.historyPageSize,this.state.historyPage*this.state.historyPageSize);
 
@@ -239,8 +245,9 @@ const SalesModule = {
 
               <!-- Commercial document configuration -->
               <div class="grid grid-cols-2 gap-2 mb-3 text-xs p-3 rounded-lg border bg-sari-blue/5">
-                <div><label class="block font-bold mb-1">ID technique</label><input readonly value="${this.state.editingOrderId?(this.state.orders.find(order=>order.id===this.state.editingOrderId)?.numericId||'—'):i18n.t('assignedToRecord','Attribué à l’enregistrement')}" class="w-full px-2 py-1.5 border rounded bg-slate-100"></div><div><label class="block font-bold mb-1">Ordre / séquence</label><input type="number" min="1" value="${this.state.documentOrder||this.state.orders.length+1}" onchange="SalesModule.setDocumentField('documentOrder',Number(this.value))" class="w-full px-2 py-1.5 border rounded"></div>
-                <div><label class="block font-bold mb-1">${i18n.t('documentTypeFilter','Type de document')}</label><select onchange="SalesModule.setDocumentField('documentType',this.value)" class="w-full px-2 py-1.5 border rounded bg-white dark:bg-slate-800">${this.documentTypeOptions().map(option=>`<option value="${option.value}" ${this.state.documentType===option.value?'selected':''}>${SariUtils.escapeHtml(option.label)} (${option.code})</option>`).join('')}</select></div>
+                <div><label class="block font-bold mb-1">ID technique</label><input readonly value="${this.state.editingOrderId?(this.state.orders.find(order=>order.id===this.state.editingOrderId)?.numericId||'—'):i18n.t('assignedToRecord','Attribué à l’enregistrement')}" class="w-full px-2 py-1.5 border rounded bg-slate-100"></div><div><label class="block font-bold mb-1">Ordre / séquence ${this.state.documentType==='route_invoice'?'FAR':'document'}</label><input type="number" min="1" value="${this.state.documentOrder||this.nextTypeOrder(this.state.documentType)}" onchange="SalesModule.setDocumentField('documentOrder',Number(this.value))" class="w-full px-2 py-1.5 border rounded"></div>
+                <div><label class="block font-bold mb-1">Date du document</label><input type="date" value="${this.state.documentDate||this.today()}" onchange="SalesModule.setDocumentField('documentDate',this.value)" class="w-full px-2 py-1.5 border rounded" required><small class="text-[9px] text-slate-400">Par défaut : date d’ajout. Modifiable à la création et à l’édition.</small></div>
+                <div><label class="block font-bold mb-1">${i18n.t('documentTypeFilter','Type de document')}</label><select onchange="SalesModule.changeDocumentType(this.value)" class="w-full px-2 py-1.5 border rounded bg-white dark:bg-slate-800">${this.documentTypeOptions().map(option=>`<option value="${option.value}" ${this.state.documentType===option.value?'selected':''}>${SariUtils.escapeHtml(option.label)} (${option.code})</option>`).join('')}</select></div>
                 <div><label class="block font-bold mb-1">Devise</label><select onchange="SalesModule.setDocumentField('currency',this.value)" class="w-full px-2 py-1.5 border rounded bg-white dark:bg-slate-800">${this.currencyCodes().map(c=>`<option ${c===this.state.currency?'selected':''}>${c}</option>`).join('')}</select></div>
                 <div><label class="block font-bold mb-1">Frais livraison</label><input type="number" value="${this.state.shippingFee}" onchange="SalesModule.setDocumentField('shippingFee',Number(this.value))" class="w-full px-2 py-1.5 border rounded"></div>
                 <div><label class="block font-bold mb-1">TVA globale optionnelle</label><select onchange="SalesModule.setDocumentField('globalVatRateId',this.value)" class="w-full px-2 py-1.5 border rounded bg-white dark:bg-slate-800"><option value="">Taux par produit</option>${this.state.vatRates.map(rate=>`<option value="${rate.id}" ${rate.id===this.state.globalVatRateId?'selected':''}>${rate.name?.[i18n.currentLang]||rate.label}</option>`).join('')}</select></div>
@@ -251,7 +258,7 @@ const SalesModule = {
                 <div class="col-span-2"><label class="block font-bold mb-1">Coupon</label><div class="flex gap-1"><div class="relative flex-1"><input id="sales-coupon" value="${this.state.couponCode}" class="w-full px-2 py-1.5 pr-8 border rounded ${this.state.couponFeedback?.type==='error'?'border-red-500':appliedCoupon?'border-green-500':''}" placeholder="SARI10">${appliedCoupon?'<i data-lucide="circle-check" class="absolute right-2 top-2 w-4 h-4 text-green-600"></i>':''}</div><button onclick="SalesModule.applyCoupon()" type="button" class="px-3 rounded bg-sari-blue text-white">Appliquer</button>${appliedCoupon?`<button onclick="SalesModule.removeCoupon()" type="button" class="px-3 rounded bg-red-100 text-red-700">Retirer</button>`:''}<button onclick="SalesModule.linkManualDiscountAsCoupon()" type="button" class="px-3 rounded bg-sari-lime text-slate-900">Lier remise manuelle</button></div>${appliedCoupon?`<p class="text-xs text-green-700 mt-1 flex items-center gap-1"><i data-lucide="check" class="w-3 h-3"></i>${appliedCoupon.name?.[i18n.currentLang]||appliedCoupon.label||appliedCoupon.code} • -${i18n.formatCurrency(couponDiscountAmount)}</p>`:this.state.couponFeedback?`<p class="text-xs text-red-600 mt-1">${SariUtils.escapeHtml(this.state.couponFeedback.message)}</p>`:''}</div>
                 <div class="col-span-2"><label class="block font-bold mb-1">Documents achat liés</label><div class="flex flex-wrap gap-1">${this.state.linkedPurchaseDocumentIds.map(id=>{const d=this.state.purchaseDocuments.find(x=>x.id===id);return `<span class="sari-badge">${d?.referenceCode||id}</span>`}).join('')}</div><button type="button" onclick="SalesModule.pickPurchaseLinks()" class="sari-btn px-3 py-2 mt-2 bg-slate-800 text-white text-xs">Rechercher et lier</button></div>
                 <div class="col-span-2"><label class="block font-bold mb-1">Note document</label><input value="${SariUtils.escapeHtml(this.state.documentNote)}" onchange="SalesModule.setDocumentField('documentNote',this.value)" class="w-full px-2 py-1.5 border rounded" placeholder="Conditions, instructions…"></div>
-                <div class="col-span-2"><label class="block font-bold mb-1">Contenu QR</label><input value="${SariUtils.escapeHtml(this.state.qrContent)}" onchange="SalesModule.setDocumentField('qrContent',this.value)" class="w-full px-2 py-1.5 border rounded" placeholder="URL de vérification ou paiement"></div>
+                <div class="col-span-2 p-2 rounded border bg-white dark:bg-slate-800"><b class="block">Contenu QR centralisé</b><small class="text-slate-500">Le QR est généré automatiquement avec le format configuré dans Paramètres → Étiquette code-barres. Aucun lien fixe n’est enregistré dans le formulaire.</small></div>
                 <label class="col-span-2 flex items-center gap-2"><input type="checkbox" ${this.state.hideBLAmounts?'checked':''} onchange="SalesModule.setDocumentField('hideBLAmounts',this.checked)"> Masquer les montants sur le BL</label>
               </div>
 
@@ -371,7 +378,7 @@ const SalesModule = {
 
                   return `
                     <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td class="p-3 font-mono-tech font-bold text-sari-blue">${o.order||'—'}</td>
+                      <td class="p-3 font-mono-tech font-bold text-sari-blue">${this.normalizeDocumentType(o)==='route_invoice'?(o.farOrder||'—'):(o.order||'—')}</td>
                       <td class="p-3 font-mono-tech font-bold text-sari-blue">
                         ${o.referenceCode || o.id}
                         <div class="text-[9px] text-slate-400">${SariUtils.escapeHtml(this.documentTypeLabel(this.normalizeDocumentType(o)))} • ${o.id}</div>
@@ -384,7 +391,7 @@ const SalesModule = {
                         ${wh ? wh.name : 'Dépôt Central Alger'}
                       </td>
                       <td class="p-3 font-mono-tech text-slate-600 dark:text-slate-300">
-                        ${i18n.formatDate(o.createdAt)}
+                        ${i18n.formatDate(o.documentDate||o.createdAt)}
                       </td>
                       <td class="p-3 font-mono-tech font-extrabold text-slate-900 dark:text-white">
                         ${i18n.formatCurrency(o.total, o.currency || 'DZD')}
@@ -489,6 +496,7 @@ const SalesModule = {
   },
 
   pickPurchaseLinks(){DocumentLinkPicker.open({title:'Lier des documents d’achat',items:this.state.purchaseDocuments.map(d=>({id:d.id,referenceCode:d.referenceCode,partnerName:d.supplierName,status:d.status,documentType:d.documentType})),selected:this.state.linkedPurchaseDocumentIds,onSave:ids=>{this.state.linkedPurchaseDocumentIds=ids;this.render();}});},
+  changeDocumentType(value){if(value==='route_invoice'&&!this.canUseRouteInvoice())return app.showToast('Le type FAR est réservé aux administrateurs autorisés.','error');this.state.documentType=value;this.state.documentOrder=this.nextTypeOrder(value);this.render();},
   setDocumentField(field, value) { this.state[field] = value; this.render(); },
   getVatRate(item) { const selected=this.state.vatRates.find(rate=>rate.id===this.state.globalVatRateId); return selected ? selected.percentage/100 : Number(item.vatRate ?? .19); },
   updateLineDiscount(productId, value) { const item=this.state.cart.find(x=>x.productId===productId); if(item){item.discountExpression=String(value||'0');const discount=SariUtils.parseDiscount(item.discountExpression,item.qty*item.unitPrice);item.discountAmount=discount.amount;item.discountPercent=discount.percentage;item.total=Math.round(item.qty*item.unitPrice-discount.amount);this.render();} },
@@ -536,6 +544,7 @@ const SalesModule = {
     this.state.cart = [];
     this.state.editingOrderId = '';
     this.state.documentOrder = 0;
+    this.state.documentDate = this.today();
     this.state.linkedPurchaseDocumentIds = [];
     this.state.linkedTenderId = '';
     this.render();
@@ -543,6 +552,7 @@ const SalesModule = {
 
   async confirmOrder() {
     if (!auth.can('sales','create')) return window.app.showToast('Action non autorisée', 'error');
+    if(this.state.documentType==='route_invoice'&&!this.canUseRouteInvoice())return window.app.showToast('Le type FAR est réservé aux administrateurs autorisés.','error');
     if (this.state.cart.length === 0) return;
     const customer = this.state.customers.find(c => c.id === this.state.selectedCustomerId) || { name: 'Client Algérie' };
 
@@ -558,7 +568,7 @@ const SalesModule = {
     const taxAmount = Math.round(this.state.cart.reduce((sum, item) => sum + Number(item.total) * (subtotal ? (subtotal-discountAmount)/subtotal : 1) * this.getVatRate(item), 0) + Number(this.state.shippingFee || 0) * this.getVatRate({ vatRate: .19 }));
     const grandTotal = taxableAmount + taxAmount;
 
-    const referenceType = ({ invoice:'FAV', quote:'DVV', purchase_order:'BCV', delivery_note:'LIV' })[this.state.documentType] || 'FAV';
+    const referenceType = ({ invoice:'FAV', quote:'DVV', purchase_order:'BCV', delivery_note:'LIV',route_invoice:'FAR' })[this.state.documentType] || 'FAV';
     const existingOrder = this.state.editingOrderId ? await sariDB.getById('orders', this.state.editingOrderId) : null;
     if (existingOrder?.status === 'closed' && !auth.can('sales','finalize')) return app.showToast('Facture clôturée : modification interdite.','warning');
     const referenceCode = existingOrder?.referenceCode || await ReferenceCodeManager.generate(referenceType);
@@ -568,7 +578,9 @@ const SalesModule = {
       ...(existingOrder || {}),
       id: existingOrder?.id || `ORD-${Date.now()}`,
       referenceCode,
-      order: Number(this.state.documentOrder)||Number(existingOrder?.order)||this.state.orders.length+1,
+      order: this.state.documentType==='route_invoice'?Number(existingOrder?.order||this.state.orders.length+1):Number(this.state.documentOrder)||Number(existingOrder?.order)||this.nextTypeOrder(this.state.documentType),
+      farOrder: this.state.documentType==='route_invoice'?(Number(this.state.documentOrder)||Number(existingOrder?.farOrder)||this.nextTypeOrder('route_invoice')):existingOrder?.farOrder,
+      documentDate: this.state.documentDate||existingOrder?.documentDate||this.today(),
       customerId: customer.id,
       customerName: customer.name,
       warehouseId: this.state.selectedWarehouseId,
@@ -585,7 +597,6 @@ const SalesModule = {
       currency: this.state.currency,
       documentType: this.state.documentType,
       documentNote: this.state.documentNote,
-      qrContent: this.state.qrContent,
       hideBLAmounts: this.state.hideBLAmounts,
       documentTemplateId: this.state.selectedTemplateId,
       linkedTenderId: this.state.linkedTenderId,
@@ -627,10 +638,10 @@ const SalesModule = {
     }, 400);
   },
 
-  async editOrder(id){const o=await sariDB.getById('orders',id);if(!o||o.status==='closed'&&!auth.can('sales','finalize'))return app.showToast('Document clôturé.','warning');this.state.editingOrderId=id;this.state.cart=SariUtils.deepClone(o.items||[]);this.state.selectedCustomerId=o.customerId;this.state.currency=o.currency||'DZD';this.state.documentType=o.documentType||'invoice';this.state.documentOrder=Number(o.order)||0;this.state.documentNote=o.documentNote||'';this.state.shippingFee=o.shippingFee||0;this.state.discountPercent=o.discountPercent||0;this.state.discountExpression=o.discountExpression||(o.discountPercent?o.discountPercent+'%':'0');this.state.linkedTenderId=o.linkedTenderId||'';this.state.linkedPurchaseDocumentIds=o.linkedPurchaseDocumentIds||[];this.state.bankAccountId=o.bankAccountId||'';this.state.referralId=o.referralId||'';this.state.couponCode=o.couponCode||'';await this.render();window.scrollTo({top:0,behavior:'smooth'});},
+  async editOrder(id){const o=await sariDB.getById('orders',id);if(!o||o.status==='closed'&&!auth.can('sales','finalize'))return app.showToast('Document clôturé.','warning');if(this.normalizeDocumentType(o)==='route_invoice'&&!this.canUseRouteInvoice())return app.showToast('Accès FAR non autorisé.','error');this.state.editingOrderId=id;this.state.cart=SariUtils.deepClone(o.items||[]);this.state.selectedCustomerId=o.customerId;this.state.currency=o.currency||'DZD';this.state.documentType=o.documentType||'invoice';this.state.documentOrder=Number(o.documentType==='route_invoice'?o.farOrder:o.order)||0;this.state.documentDate=this.recordDate(o);this.state.documentNote=o.documentNote||'';this.state.shippingFee=o.shippingFee||0;this.state.discountPercent=o.discountPercent||0;this.state.discountExpression=o.discountExpression||(o.discountPercent?o.discountPercent+'%':'0');this.state.linkedTenderId=o.linkedTenderId||'';this.state.linkedPurchaseDocumentIds=o.linkedPurchaseDocumentIds||[];this.state.bankAccountId=o.bankAccountId||'';this.state.referralId=o.referralId||'';this.state.couponCode=o.couponCode||'';await this.render();window.scrollTo({top:0,behavior:'smooth'});},
   async changeOrderStatus(id,status){const o=await sariDB.getById('orders',id);if(!o)return;if(o.status==='closed'&&!auth.can('sales','finalize'))return app.showToast('Document clôturé.','warning');const fromStatus=o.status;if(fromStatus===status)return;o.status=status;o.updatedAt=new Date().toISOString();await sariDB.save('orders',o);await DocumentLifecycle.record('order',o,'STATUS_CHANGED',{fromStatus,toStatus:status,description:`${o.referenceCode||id}: ${fromStatus} → ${status}`});for(const link of (await sariDB.getAll('documentLinks')).filter(l=>l.sourceId===id||l.targetId===id)){link.statusFlag=`sales:${status}`;await sariDB.save('documentLinks',link);}this.render();},
   async convertOrder(id){const o=await sariDB.getById('orders',id);const v=await DialogManager.form('Convertir le document',[{name:'target',label:'Document cible',type:'select',options:[{value:'sales_invoice',label:'Facture vente'},{value:'purchase_invoice',label:'Facture achat'}]}]);if(!v)return;await DocumentLifecycle.record('order',o,'DOCUMENT_CONVERTED',{description:`${o.referenceCode||o.id} → ${v.target}`});if(v.target==='purchase_invoice')return PurchasesModule.createFromSales(o);await this.createFromDocument(o);},
-  async createFromDocument(source){this.state.editingOrderId='';this.state.cart=SariUtils.deepClone(source.items||[]);this.state.selectedCustomerId=source.customerId||this.state.customers[0]?.id;this.state.currency=source.currency||'DZD';this.state.documentType='invoice';this.state.documentNote=`Conversion de ${source.referenceCode||source.id}`;this.state.shippingFee=source.shippingFee||0;this.state.discountPercent=source.discountPercent||0;this.state.discountExpression=source.discountExpression||(source.discountPercent?source.discountPercent+'%':'0');this.state.linkedTenderId=source.linkedTenderId||'';await app.navigate('sales');await this.render();window.scrollTo({top:0});},
+  async createFromDocument(source){this.state.editingOrderId='';this.state.cart=SariUtils.deepClone(source.items||[]);this.state.selectedCustomerId=source.customerId||this.state.customers[0]?.id;this.state.currency=source.currency||'DZD';this.state.documentType='invoice';this.state.documentDate=this.today();this.state.documentNote=`Conversion de ${source.referenceCode||source.id}`;this.state.shippingFee=source.shippingFee||0;this.state.discountPercent=source.discountPercent||0;this.state.discountExpression=source.discountExpression||(source.discountPercent?source.discountPercent+'%':'0');this.state.linkedTenderId=source.linkedTenderId||'';await app.navigate('sales');await this.render();window.scrollTo({top:0});},
 
   async deleteOrder(id) {
     if (!auth.can('sales','delete')) return window.app.showToast('Action non autorisée', 'error');
@@ -694,6 +705,17 @@ const SalesModule = {
     if (modalEl) modalEl.innerHTML = '';
   },
 
+  commercialSignature(order,type){return order?.commercialSignatures?.[type]||null;},
+  commercialSignatureHtml(signature){if(!signature?.drawing)return '<div class="h-10 text-slate-300 text-xs italic pt-3">Signature électronique optionnelle</div>';const drawing=String(signature.drawing).startsWith('data:image/png;base64,')?signature.drawing:'',wording=String(signature.wording||'').trim();return `<div class="text-center">${wording?`<p class="text-[10px] font-semibold mb-1">${SariUtils.escapeHtml(wording)}</p>`:''}${drawing?`<img src="${drawing}" alt="Signature électronique" class="max-h-20 max-w-48 mx-auto object-contain">`:''}<b class="block text-xs">${SariUtils.escapeHtml(signature.fullName||signature.name||'')}</b><small class="block text-[9px] text-slate-500">${SariUtils.escapeHtml(signature.role||'')} • ${SariUtils.escapeHtml(signature.place||'')}<br>${signature.signedAt?new Date(signature.signedAt).toLocaleString():''}</small></div>`;},
+  async openCommercialSigning(orderId,type='invoice'){
+    const order=await sariDB.getById('orders',orderId);if(!order)return;if(!auth.can('sales','edit')&&!auth.can('sales','finalize'))return app.showToast('Signature non autorisée.','error');if(type==='route_invoice'&&!this.canUseRouteInvoice())return app.showToast('Accès FAR non autorisé.','error');
+    const allowed=['invoice','route_invoice','delivery_note'];if(!allowed.includes(type))return app.showToast('Ce type de document ne prend pas en charge la signature.','warning');const existing=this.commercialSignature(order,type),root=document.getElementById('sales-signature-modal')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'sales-signature-modal'})),typeLabel={invoice:'Facture commerciale',route_invoice:'Facture commerciale FAR',delivery_note:'Bon de livraison'}[type];
+    root.innerHTML=`<div class="fixed inset-0 z-[9999] sari-modal-backdrop grid place-items-center p-3" role="dialog" aria-modal="true" aria-label="Signature électronique"><form onsubmit="SalesModule.saveCommercialSignature(event,'${orderId}','${type}')" class="sari-tile p-6 w-full max-w-3xl max-h-[94vh] overflow-y-auto"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge">Signature optionnelle</span><h3 class="text-xl font-extrabold mt-2">Signer — ${typeLabel}</h3><p class="text-xs text-slate-500">${SariUtils.escapeHtml(order.referenceCode||order.id)}</p></div><button type="button" onclick="SalesModule.closeCommercialSigning()" aria-label="Fermer la signature"><i data-lucide="x"></i></button></header><div class="grid md:grid-cols-2 gap-3 mt-4"><label class="doc-label">Nom complet<input id="commercial-sign-name" class="doc-input" value="${SariUtils.escapeHtml(existing?.fullName||auth.currentUser?.name||'')}" required></label><label class="doc-label">Qualité / fonction<input id="commercial-sign-role" class="doc-input" value="${SariUtils.escapeHtml(existing?.role||'Représentant habilité')}" required></label><label class="doc-label">Lieu<input id="commercial-sign-place" class="doc-input" value="${SariUtils.escapeHtml(existing?.place||'Alger')}" required></label><label class="doc-label">Horodatage<input class="doc-input" value="${new Date().toLocaleString()}" disabled></label><label class="doc-label md:col-span-2">Formulation de la signature électronique<input id="commercial-sign-wording" class="doc-input" value="${SariUtils.escapeHtml(existing?.wording||'Lu et approuvé — Signature électronique')}" placeholder="Ex. Lu et approuvé — Signature électronique"><small class="field-helper">Optionnel : laissez vide pour ne rien afficher au-dessus de la signature.</small></label>${SariSignaturePad.field('commercial-sign-pad','Signature électronique',existing?.drawing||'')}</div><footer class="flex justify-between gap-2 mt-5 pt-4 border-t">${existing?`<button type="button" onclick="SalesModule.removeCommercialSignature('${orderId}','${type}')" class="sari-btn px-4 bg-red-100 text-red-700">Retirer la signature</button>`:'<span></span>'}<button class="sari-btn px-5 bg-sari-blue text-white"><i data-lucide="badge-check"></i>Enregistrer la signature</button></footer></form></div>`;window.SariIcons?.hydrate();setTimeout(()=>SariSignaturePad.mount('commercial-sign-pad',existing?.drawing||''),0);
+  },
+  closeCommercialSigning(){const root=document.getElementById('sales-signature-modal');if(root)root.remove();},
+  async saveCommercialSignature(event,orderId,type){event.preventDefault();if(!auth.can('sales','edit')&&!auth.can('sales','finalize'))return app.showToast('Signature non autorisée.','error');if(type==='route_invoice'&&!this.canUseRouteInvoice())return app.showToast('Accès FAR non autorisé.','error');const drawing=SariSignaturePad.value('commercial-sign-pad');if(!drawing)return app.showToast('Dessinez la signature avant de l’enregistrer.','warning');const order=await sariDB.getById('orders',orderId);if(!order)return;const signature={fullName:document.getElementById('commercial-sign-name').value.trim(),name:document.getElementById('commercial-sign-name').value.trim(),role:document.getElementById('commercial-sign-role').value.trim(),place:document.getElementById('commercial-sign-place').value.trim(),wording:document.getElementById('commercial-sign-wording').value.trim(),signedAt:new Date().toISOString(),drawing,userId:auth.currentUser?.id||''};order.commercialSignatures={...(order.commercialSignatures||{}),[type]:signature};order.updatedAt=new Date().toISOString();await sariDB.save('orders',order);await DocumentLifecycle.record('order',order,'DOCUMENT_SIGNED',{description:`${order.referenceCode||order.id} • signature ${type}`});this.closeCommercialSigning();app.showToast('Signature électronique enregistrée.','success');await this.openPrintModal(orderId,type==='delivery_note'?'bl':type==='route_invoice'?'far':'facture');},
+  async removeCommercialSignature(orderId,type){if(!auth.can('sales','edit')&&!auth.can('sales','finalize'))return app.showToast('Signature non autorisée.','error');if(type==='route_invoice'&&!this.canUseRouteInvoice())return app.showToast('Accès FAR non autorisé.','error');if(!await DialogManager.confirm('Retirer la signature électronique de ce document ?'))return;const order=await sariDB.getById('orders',orderId);if(!order)return;order.commercialSignatures={...(order.commercialSignatures||{})};delete order.commercialSignatures[type];order.updatedAt=new Date().toISOString();await sariDB.save('orders',order);await DocumentLifecycle.record('order',order,'DOCUMENT_SIGNATURE_REMOVED',{description:`${order.referenceCode||order.id} • signature retirée ${type}`});this.closeCommercialSigning();app.showToast('Signature retirée.','info');await this.openPrintModal(orderId,type==='delivery_note'?'bl':type==='route_invoice'?'far':'facture');},
+
   async viewOrder(orderId) {
     const order=await sariDB.getById('orders',orderId);if(!order)return;
     const customer=this.state.customers.find(item=>item.id===order.customerId)||{},warehouse=this.state.warehouses.find(item=>item.id===order.warehouseId)||{};
@@ -709,8 +731,9 @@ const SalesModule = {
     const originalOrder = await window.sariDB.getById('orders', orderId);
     if (!originalOrder) return;
     const o = await DocumentTranslationManager.translateRecord(originalOrder,'order',languageOverride);
-    const requestedType = ({ facture:'invoice', quote:'quote', purchase_order:'purchase_order', bl:'delivery_note' })[docType] || 'invoice';
-    const configuredCode = ({ invoice:'FAV', quote:'DVV', purchase_order:'BCV', delivery_note:'LIV' })[requestedType];
+    const requestedType = originalOrder.documentType==='route_invoice'&&docType==='facture'?'route_invoice':(({ facture:'invoice', quote:'quote', purchase_order:'purchase_order', bl:'delivery_note',far:'route_invoice' })[docType] || 'invoice');
+    if(requestedType==='route_invoice'&&!this.canUseRouteInvoice())return app.showToast('Accès FAR non autorisé.','error');
+    const configuredCode = ({ invoice:'FAV', quote:'DVV', purchase_order:'BCV', delivery_note:'LIV',route_invoice:'FAR' })[requestedType];
     originalOrder.referenceCodes ||= {};
     if (!originalOrder.referenceCodes[requestedType]) {
       const definition=await sariDB.getById('documentCodes',configuredCode);originalOrder.referenceCodes[requestedType]=originalOrder.documentType===requestedType&&originalOrder.referenceCode?originalOrder.referenceCode:definition?ReferenceCodeManager.render(definition,originalOrder.numericId||1,{}):originalOrder.referenceCode;
@@ -721,13 +744,18 @@ const SalesModule = {
     const printHash = await DocumentSecurity.hash(printReference);
     const printVerificationUrl = await DocumentSecurity.url(printReference, printHash);
     const companySettings = await window.sariDB.getById('settings', 'app-settings') || {};
+    const companyName=SariUtils.escapeHtml(companySettings.companyName||'Entreprise'),companySubtitle=SariUtils.escapeHtml(companySettings.companySubtitle||''),companyAddress=SariUtils.escapeHtml(companySettings.address||'');
+    const companyContacts=[companySettings.phone&&`Tél: ${companySettings.phone}`,companySettings.mobile&&`Mobile: ${companySettings.mobile}`,companySettings.fax&&`Fax: ${companySettings.fax}`,companySettings.email&&`Email: ${companySettings.email}`,companySettings.website&&`Web: ${companySettings.website}`].filter(Boolean).map(value=>SariUtils.escapeHtml(value)).join(' • ');
+    const companyFiscal=[companySettings.nif&&`NIF: ${companySettings.nif}`,companySettings.rc&&`RC: ${companySettings.rc}`,companySettings.ai&&`AI: ${companySettings.ai}`,companySettings.nis&&`NIS: ${companySettings.nis}`].filter(Boolean).map(value=>SariUtils.escapeHtml(value)).join(' | ');
+    const companyBank=SariUtils.escapeHtml(companySettings.bankRib||'');
+    const commercialSignature=this.commercialSignature(originalOrder,requestedType),commercialSignatureHtml=this.commercialSignatureHtml(commercialSignature);
 
     let modalEl = document.getElementById('sales-print-modal');
     if (!modalEl) { modalEl=document.createElement('div');modalEl.id='sales-print-modal';modalEl.dataset.globalPrintRoot='true';document.body.appendChild(modalEl); }
 
     const customer = this.state.customers.find(c => c.id === o.customerId) || { name: o.customerName, wilaya: '16', taxId: 'NIF: 00001600000' };
     const docTitles = { facture: 'FACTURE COMMERCIALE', quote: 'DEVIS / OFFRE DE PRIX', purchase_order: 'BON DE COMMANDE', bl: 'BON DE LIVRAISON (BL)' };
-    const docTitle = docTitles[docType] || docTitles.facture;
+    const docTitle = requestedType==='route_invoice'?docTitles.facture:(docTitles[docType] || docTitles.facture);
     const docCode = printReference;
     const currency = o.currency || 'DZD';
     const hideAmounts = docType === 'bl' && (o.hideBLAmounts !== false);
@@ -741,10 +769,11 @@ const SalesModule = {
 
     modalEl.innerHTML = `
       <div class="fixed inset-0 z-50 flex items-center justify-center p-4 sari-modal-backdrop">
-        <div id="print-doc-area" data-reference="${docCode}" data-total="${o.total}" data-currency="${currency}" data-company="${SARI_CONFIG.COMPANY_NAME}" class="sari-tile w-full max-w-3xl bg-white dark:bg-slate-900 p-8 shadow-2xl relative max-h-[95vh] overflow-y-auto text-slate-900">
+        <div id="print-doc-area" data-reference="${docCode}" data-total="${o.total}" data-currency="${currency}" data-company="${companyName}" class="sari-tile w-full max-w-3xl bg-white dark:bg-slate-900 p-8 shadow-2xl relative max-h-[95vh] overflow-y-auto text-slate-900">
           <div class="flex justify-between items-center border-b pb-3 mb-6 no-print">
             <span class="text-sm font-bold text-sari-blue">Aperçu Avant Impression • SARI Système Algérie</span>
             <div class="flex gap-2">
+              ${(auth.can('sales','edit')||auth.can('sales','finalize'))&&['invoice','route_invoice','delivery_note'].includes(requestedType)?`<button type="button" onclick="SalesModule.openCommercialSigning('${orderId}','${requestedType}')" class="sari-btn px-3 py-1.5 bg-violet-600 text-white text-xs"><i data-lucide="file-pen-line" class="w-4 h-4"></i>${commercialSignature?'Modifier signature':'Signer'}</button>`:''}
               <button onclick="SalesModule.closePrintModal()" class="sari-btn px-3 py-1.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs">
                 Fermer
               </button>
@@ -756,19 +785,18 @@ const SalesModule = {
           </div>
 
           <!-- Printable SARI Système Template -->
-          ${htmlTemplate ? `<div class="html-document-template bg-white text-slate-900">${htmlTemplate}</div>` : template.elements?.length ? this.renderDesignerOutput(template, { ...o, verificationUrl: printVerificationUrl }, customer, docCode, formatMoney, amountWords, vatBreakdown, companySettings) : ''}
+          ${htmlTemplate ? `<div class="html-document-template bg-white text-slate-900">${htmlTemplate}</div>` : template.elements?.length ? this.renderDesignerOutput(template, { ...o, verificationUrl: printVerificationUrl, commercialSignature }, customer, docCode, formatMoney, amountWords, vatBreakdown, companySettings) : ''}
+          ${(htmlTemplate||template.elements?.length)&&commercialSignature?`<section class="mt-4 ml-auto w-64 border-t p-3 text-center bg-white">${commercialSignatureHtml}</section>`:''}
           <div class="${htmlTemplate || template.elements?.length ? 'hidden' : ''} bg-white text-slate-900 p-4 border border-slate-300" style="border-top:8px solid ${template.accent}">
             <!-- Header -->
             <div class="document-print-header flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-6">
               <div class="flex items-start gap-3">
                 ${companySettings.documentLogo?`<img src="${companySettings.documentLogo}" class="w-16 h-16 object-contain" alt="Logo document">`:''}
-                <div><h1 class="text-2xl font-black text-sari-blue tracking-tight">SARI SYSTÈME</h1>
-                <p class="text-xs font-bold uppercase mt-0.5">Distribution & Import Équipements Médicaux</p>
-                <p class="text-xs text-slate-600 mt-1">${SARI_CONFIG.COMPANY_ADDRESS}</p>
-                <p class="text-xs text-slate-600">Tél: ${SARI_CONFIG.COMPANY_PHONE}</p>
-                <p class="text-xs text-slate-600 font-mono-tech mt-1">
-                  <strong>NIF:</strong> ${SARI_CONFIG.COMPANY_NIF} | <strong>RC:</strong> ${SARI_CONFIG.COMPANY_RC}
-                </p>
+                <div><h1 class="text-2xl font-black text-sari-blue tracking-tight">${companyName}</h1>
+                ${companySubtitle?`<p class="text-xs font-bold uppercase mt-0.5">${companySubtitle}</p>`:''}
+                ${companyAddress?`<p class="text-xs text-slate-600 mt-1">${companyAddress}</p>`:''}
+                ${companyContacts?`<p class="text-xs text-slate-600">${companyContacts}</p>`:''}
+                ${companyFiscal?`<p class="text-xs text-slate-600 font-mono-tech mt-1">${companyFiscal}</p>`:''}
                 </div>
               </div>
               <div class="text-right">
@@ -776,7 +804,7 @@ const SalesModule = {
                   ${docTitle}
                 </span>
                 <p class="text-base font-mono-tech font-bold text-sari-blue">${docCode}</p>
-                <p class="text-xs text-slate-600">Date d'émission: <strong>${i18n.formatDate(o.createdAt)}</strong></p>
+                <p class="text-xs text-slate-600">Date d'émission: <strong>${i18n.formatDate(o.documentDate||o.createdAt)}</strong></p>
                 <p class="text-xs text-slate-600">Dépôt: <strong>Alger Central</strong></p>
               </div>
             </div>
@@ -792,7 +820,7 @@ const SalesModule = {
             <!-- Items Table -->
             <table class="w-full text-left border-collapse border border-slate-300 text-xs mb-6">
               <thead class="bg-slate-100 font-bold uppercase text-slate-700 border-b-2 border-slate-300">
-                <tr class="document-continuation-header"><th colspan="6" class="p-2 text-left text-[9px] text-slate-500">${SariUtils.escapeHtml(o.printHeader||`SARI SYSTÈME — Total: ${formatMoney(o.total)} — ${docCode}`)} — <span class="print-page-counter"></span></th></tr>
+                <tr class="document-continuation-header"><th colspan="6" class="p-2 text-left text-[9px] text-slate-500">${SariUtils.escapeHtml(o.printHeader||`${companySettings.companyName||'Entreprise'} — Total: ${formatMoney(o.total)} — ${docCode}`)} — <span class="print-page-counter"></span></th></tr>
                 <tr>
                   <th class="p-2.5 border-r border-slate-300">N°</th>
                   <th class="p-2.5 border-r border-slate-300">Désignation Dispositif Médical</th>
@@ -814,7 +842,7 @@ const SalesModule = {
 
             <!-- Summary, VAT breakdown, QR & signature -->
             <div class="grid ${hideAmounts ? 'grid-cols-1' : 'grid-cols-2'} gap-8 items-start">
-              <div><p class="text-xs text-slate-600"><strong>Mode de Règlement :</strong> ${this.paymentMethodLabel(o.paymentMethod || 'bank_transfer')}<br/><strong>Compte Bancaire SARI :</strong> BNA Agence 001 - RIB 00100161609876543209</p>${o.documentNote?`<div class="mt-3 p-2 border rounded text-xs"><strong>Note :</strong> <span ${DynamicI18n.attributes('orders',o.id,'documentNote',o.documentNote)}>${SariUtils.escapeHtml(DynamicI18n.get('orders',o.id,'documentNote',o.documentNote))}</span></div>`:''}<div class="flex items-end gap-4 mt-4"><div><canvas id="commercial-qr" width="88" height="88" class="border"></canvas><p class="text-[8px] text-slate-400 max-w-28 break-all">${SariUtils.escapeHtml(printVerificationUrl)}</p><canvas id="commercial-barcode" width="180" height="55" class="mt-2 border"></canvas></div><div class="pt-2 border-t border-slate-300 text-center w-48"><p class="text-xs font-bold">Cachet & Signature</p><div class="h-10 text-slate-300 text-xs italic pt-3">(Approuvé & Certifié)</div></div></div></div>
+              <div><p class="text-xs text-slate-600"><strong>Mode de Règlement :</strong> ${this.paymentMethodLabel(o.paymentMethod || 'bank_transfer')}<br/><strong>Compte bancaire :</strong> ${companyBank||'Non renseigné'}</p>${o.documentNote?`<div class="mt-3 p-2 border rounded text-xs"><strong>Note :</strong> <span ${DynamicI18n.attributes('orders',o.id,'documentNote',o.documentNote)}>${SariUtils.escapeHtml(DynamicI18n.get('orders',o.id,'documentNote',o.documentNote))}</span></div>`:''}<div class="flex items-end gap-4 mt-4"><div><canvas id="commercial-qr" width="88" height="88" class="border"></canvas><p class="text-[8px] text-slate-400 max-w-28 break-all">${SariUtils.escapeHtml(printVerificationUrl)}</p><canvas id="commercial-barcode" width="180" height="55" class="mt-2 border"></canvas></div><div class="pt-2 border-t border-slate-300 text-center w-48"><p class="text-xs font-bold">Cachet & Signature</p>${commercialSignatureHtml}</div></div></div>
               ${hideAmounts ? '' : `<div class="space-y-3"><div class="border rounded p-3 bg-slate-50 space-y-1.5 text-xs"><div class="flex justify-between"><span>Sous-total HT :</span><b>${formatMoney(o.subtotal)}</b></div>${o.discountAmount>0?`<div class="flex justify-between text-amber-700"><span>Remise globale (${SariUtils.escapeHtml(o.discountExpression || o.discountPercent+'%')}) :</span><b>-${formatMoney(o.discountAmount)}</b></div>`:''}${o.shippingFee?`<div class="flex justify-between"><span>Livraison / transport :</span><b>${formatMoney(o.shippingFee)}</b></div>`:''}<div class="flex justify-between"><span>Total TVA :</span><b>${formatMoney(o.taxAmount)}</b></div><div class="flex justify-between pt-2 border-t-2 font-black text-sm"><span>NET TTC :</span><span style="color:${template.accent}">${formatMoney(o.total)}</span></div></div><table class="w-full text-[10px] border"><thead><tr class="bg-slate-100"><th class="p-1">Taux TVA</th><th>Base taxable</th><th>Taxe</th></tr></thead><tbody>${vatBreakdown.map(v=>`<tr class="text-center border-t"><td class="p-1">${Math.round(v.rate*100)}%</td><td>${formatMoney(v.base)}</td><td>${formatMoney(v.tax)}</td></tr>`).join('')}</tbody></table><p class="text-xs p-2 border-l-4" style="border-color:${template.accent}"><strong>Arrêté à la somme de :</strong><br>${amountWords}</p></div>`}
             </div>
           </div>
@@ -828,9 +856,10 @@ const SalesModule = {
     const lineColumns=template.lineItemsColumns&&template.lineItemsColumns.length?template.lineItemsColumns:['index','designation','qty','price','ht'];
     const values = {
       customerName: SariUtils.escapeHtml(customer.name || order.customerName), documentNumber: docCode,
-      documentDate: i18n.formatDate(order.createdAt), totals: `TOTAL TTC : ${formatMoney(order.total)}`,
-      amountInWords: SariUtils.escapeHtml(amountWords), documentLogo: companySettings.documentLogo ? `<img src="${companySettings.documentLogo}" style="max-width:100%;max-height:100%">` : '<b>SARI SYSTÈME</b>',
-      qrCode: `<img src="${SariUtils.qrImageDataUrl(order.verificationUrl || docCode, 88)}" alt="QR" style="width:88px;height:88px">`,barcode:`<img src="${SariUtils.barcodeImageDataUrl(docCode, 180, 55)}" alt="Barcode" style="max-width:180px;height:55px">`,discount:`Remise: ${SariUtils.escapeHtml(order.discountExpression||order.discountPercent+'%')}`,shippingFee:`Livraison: ${formatMoney(order.shippingFee||0)}`,coupon:`Coupon: ${SariUtils.escapeHtml(order.couponCode||'—')}`,customerAddress:SariUtils.escapeHtml(customer.contactInfo||''),customerPhone:SariUtils.escapeHtml(customer.phone||customer.contactInfo||''),customerNif:SariUtils.escapeHtml(customer.taxId||''),customerNai:SariUtils.escapeHtml(customer.nai||''),customerNis:SariUtils.escapeHtml(customer.nis||''),supplierName:'',supplierAddress:'',supplierPhone:'',supplierNif:'',supplierNai:'',supplierNis:'',
+      documentDate: i18n.formatDate(order.documentDate||order.createdAt), totals: `TOTAL TTC : ${formatMoney(order.total)}`,
+      amountInWords: SariUtils.escapeHtml(amountWords), documentLogo: companySettings.documentLogo ? `<img src="${companySettings.documentLogo}" style="max-width:100%;max-height:100%">` : `<b>${SariUtils.escapeHtml(companySettings.companyName||'Entreprise')}</b>`,
+      companyName:SariUtils.escapeHtml(companySettings.companyName||''),companySubtitle:SariUtils.escapeHtml(companySettings.companySubtitle||''),companyAddress:SariUtils.escapeHtml(companySettings.address||''),companyPhone:SariUtils.escapeHtml(companySettings.phone||''),companyMobile:SariUtils.escapeHtml(companySettings.mobile||''),companyEmail:SariUtils.escapeHtml(companySettings.email||''),companyWebsite:SariUtils.escapeHtml(companySettings.website||''),companyNif:SariUtils.escapeHtml(companySettings.nif||''),companyRc:SariUtils.escapeHtml(companySettings.rc||''),companyAi:SariUtils.escapeHtml(companySettings.ai||''),companyNis:SariUtils.escapeHtml(companySettings.nis||''),companyBank:SariUtils.escapeHtml(companySettings.bankRib||''),
+      qrCode: `<img src="${SariUtils.qrImageDataUrl(order.verificationUrl || docCode, 88)}" alt="QR" style="width:88px;height:88px">`,signature:this.commercialSignatureHtml(order.commercialSignature),barcode:`<img src="${SariUtils.barcodeImageDataUrl(docCode, 180, 55)}" alt="Barcode" style="max-width:180px;height:55px">`,discount:`Remise: ${SariUtils.escapeHtml(order.discountExpression||order.discountPercent+'%')}`,shippingFee:`Livraison: ${formatMoney(order.shippingFee||0)}`,coupon:`Coupon: ${SariUtils.escapeHtml(order.couponCode||'—')}`,customerAddress:SariUtils.escapeHtml(customer.contactInfo||''),customerPhone:SariUtils.escapeHtml(customer.phone||customer.contactInfo||''),customerNif:SariUtils.escapeHtml(customer.taxId||''),customerNai:SariUtils.escapeHtml(customer.nai||''),customerNis:SariUtils.escapeHtml(customer.nis||''),supplierName:'',supplierAddress:'',supplierPhone:'',supplierNif:'',supplierNai:'',supplierNis:'',
       lineItems: TemplateEngine.lineItemsTableHtml(order.items,['designation','qty','total'],formatMoney),
       lineItemsConfigurable: TemplateEngine.lineItemsTableHtml(order.items,lineColumns,formatMoney),
       vatBreakdown: `<table class="w-full text-[10px]">${vatBreakdown.map(v=>`<tr><td>TVA ${v.rate*100}%</td><td>${formatMoney(v.tax)}</td></tr>`).join('')}</table>`

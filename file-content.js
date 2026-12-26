@@ -7,8 +7,12 @@ const crypto = require('crypto');
 const KINDS = Object.freeze({ config: ['.json'], templates: ['.json', '.html'], translations: ['.json'], holidays: ['.json', '.csv'] });
 
 class FileContentRepository {
-  constructor(root) {
-    this.base = path.resolve(process.env.SARI_CONTENT_DIR || path.join(root, 'content'));
+  constructor(root, contentRoot = process.env.SARI_CONTENT_DIR || path.join(root, 'content')) {
+    this.setBase(contentRoot);
+  }
+
+  setBase(contentRoot) {
+    this.base = path.resolve(contentRoot);
     for (const kind of Object.keys(KINDS)) fs.mkdirSync(path.join(this.base, kind), { recursive: true });
   }
 

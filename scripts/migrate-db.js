@@ -1,5 +1,7 @@
 'use strict';
 
+require('../load-env').loadLocalEnvironment();
+
 const fs = require('fs');
 const path = require('path');
 const mysql = require('mysql2/promise');

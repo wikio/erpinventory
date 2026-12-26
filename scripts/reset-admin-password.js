@@ -1,10 +1,12 @@
 'use strict';
 
+require('../load-env').loadLocalEnvironment();
+
 const path = require('path');
 const { AuthVault, securePassword } = require('../auth-vault');
 
-function resetAdministrator(root, requestedPassword = '') {
-  const vault = new AuthVault(root);
+function resetAdministrator(root, requestedPassword = '', runtimeRoot = process.env.SARI_RUNTIME_DIR || (process.env.SARI_DATA_ROOT ? path.join(process.env.SARI_DATA_ROOT, 'runtime') : path.join(root, '.runtime'))) {
+  const vault = new AuthVault(root, path.resolve(runtimeRoot));
   const administrator = vault.find('admin') || vault.data.users.find(user => user.role === 'admin');
   if (!administrator) throw Error('Aucun compte Administrateur n’a été trouvé dans le coffre privé.');
   const supplied = String(requestedPassword || '').trim();

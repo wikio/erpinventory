@@ -1,3 +1,6 @@
+const { loadLocalEnvironment } = require('./load-env');
+loadLocalEnvironment();
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -8,6 +11,7 @@ const { FileContentRepository } = require('./file-content');
 const { AuthVault, securePassword } = require('./auth-vault');
 const { SmtpService } = require('./smtp-service');
 const { EmailTemplateService, sanitizeHtml } = require('./email-template-service');
+const { StoragePathManager } = require('./storage-paths');
 const QRCode = require('qrcode');
 
 const PORT = process.env.PORT || 3000;
@@ -24,7 +28,7 @@ const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
-  '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff',
+  '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff': 'font/woff',
   '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.eot': 'application/vnd.ms-fontobject',
   '.webmanifest': 'application/manifest+json'
 };
@@ -33,22 +37,37 @@ const MIME_TYPES = {
 const sessions = new Map();
 const captchas = new Map();
 const loginAttempts = new Map();
+const publicRequestLimits = new Map();
 const integrationTokens = new Map();
 const integrationData = new Map(['products','customers','suppliers','sales','purchases'].map(name => [name, []]));
 const integrationEndpointAliases = new Map(['products','customers','suppliers','sales','purchases'].map(name => [name,name]));
 let integrationBasePath = '/api/v1';
-const externalDB = new ExternalDatabaseManager(__dirname);
-const fileContent = new FileContentRepository(__dirname);
-const authVault = new AuthVault(__dirname);
-const smtpService = new SmtpService(__dirname);
-const emailTemplates = new EmailTemplateService(__dirname);
+const storagePaths = new StoragePathManager(__dirname);
+const externalDB = new ExternalDatabaseManager(__dirname, storagePaths.runtimeRoot);
+const fileContent = new FileContentRepository(__dirname, storagePaths.get('content'));
+const authVault = new AuthVault(__dirname, storagePaths.runtimeRoot);
+const smtpService = new SmtpService(__dirname, storagePaths.runtimeRoot);
+const emailTemplates = new EmailTemplateService(__dirname, storagePaths.runtimeRoot);
 
-const TOKEN_FILE = path.join(__dirname,'.runtime','api-tokens.json');
+const TOKEN_FILE = path.join(storagePaths.runtimeRoot,'api-tokens.json');
 try { for (const item of JSON.parse(fs.readFileSync(TOKEN_FILE,'utf8'))) integrationTokens.set(item.id,item); } catch (_) { /* first run */ }
 function persistApiTokens(){try{fs.mkdirSync(path.dirname(TOKEN_FILE),{recursive:true});fs.writeFileSync(TOKEN_FILE,JSON.stringify([...integrationTokens.values()],null,2));}catch(error){console.warn('[API] Could not persist token metadata:',error.message);}}
 function hashApiToken(token) { return crypto.createHash('sha256').update(String(token)).digest('hex'); }
 function requireAdmin(req) { const auth=getSession(req); return auth?.session?.user?.role === 'admin' ? auth : null; }
+function requireDataWriter(req) { const auth=getSession(req); return auth && auth.session.user?.role !== 'readonly' ? auth : null; }
 function bearerToken(req) { const value=req.headers.authorization||''; return value.startsWith('Bearer ') ? value.slice(7).trim() : ''; }
+function requestIp(req) { return String(req.socket.remoteAddress || 'unknown'); }
+function withinPublicRateLimit(req, bucket, limit, windowMs) {
+  const key=`${bucket}:${requestIp(req)}`,now=Date.now(),current=publicRequestLimits.get(key);
+  if(!current||current.resetAt<=now){publicRequestLimits.set(key,{count:1,resetAt:now+windowMs});return true;}
+  current.count+=1;return current.count<=limit;
+}
+function isTrustedBrowserRequest(req) {
+  if (String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'cross-site') return false;
+  const origin=req.headers.origin;if(!origin)return true;
+  try { const parsed=new URL(origin),host=String(req.headers.host||'').toLowerCase();return ['http:','https:'].includes(parsed.protocol)&&parsed.host.toLowerCase()===host; }
+  catch (_) { return false; }
+}
 function validApiToken(req) { const hash=hashApiToken(bearerToken(req)); return [...integrationTokens.values()].find(item => !item.revokedAt && item.tokenHash === hash); }
 function revokeUserSessions(userId){for(const[token,session]of sessions)if(session.user?.id===userId)sessions.delete(token);}
 
@@ -135,7 +154,37 @@ function clearSessionCookie(req, res) {
   res.setHeader('Set-Cookie', `sari_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
 }
 
+function gedRoot(){return storagePaths.get('ged');}
+function safeGedPart(value='file'){const clean=String(value).normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/g,'_').replace(/^[_ .]+|[_ .]+$/g,'').slice(0,140);return clean||'file';}
+function gedFileFromUrl(storagePath=''){const parsed=new URL(String(storagePath),'http://localhost'),parts=parsed.pathname.split('/').filter(Boolean);if(parts[0]!=='api'||parts[1]!=='ged'||parts[2]!=='file'||parts.length!==5)throw Error('Invalid GED storage path');const folder=safeGedPart(decodeURIComponent(parts[3])),file=safeGedPart(decodeURIComponent(parts[4])),root=gedRoot(),target=path.resolve(root,folder,file);if(!target.startsWith(path.resolve(root)+path.sep))throw Error('Invalid GED path');return{folder,file,target};}
+function gedTarget({documentType='autre',name='document',id='',fileCode=''}){const folder=safeGedPart(documentType),original=safeGedPart(name),extension=path.extname(original),base=path.basename(original,extension),code=safeGedPart(fileCode||base||'GED').toUpperCase(),suffix=safeGedPart(id||crypto.randomUUID()),file=`${code}-${suffix}${extension}`,root=gedRoot(),directory=path.join(root,folder),target=path.resolve(directory,file);if(!target.startsWith(path.resolve(root)+path.sep))throw Error('Invalid GED target');return{folder,file,directory,target};}
+
+function verificationHash(code=''){const bytes=new TextEncoder().encode(String(code||''));let h1=0xdeadbeef^bytes.length,h2=0x41c6ce57^bytes.length;for(const value of bytes){h1=Math.imul(h1^value,2654435761);h2=Math.imul(h2^value,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return `${(h2>>>0).toString(16).padStart(8,'0')}${(h1>>>0).toString(16).padStart(8,'0')}`.toUpperCase();}
+function verificationDocumentType(code=''){const prefix=String(code).toUpperCase();if(prefix.includes('PAY'))return'Fiche de paie';if(prefix.includes('CTT'))return'Contrat de travail';if(prefix.includes('FAC'))return'Facture';if(prefix.includes('DV'))return'Devis';if(prefix.includes('LIV'))return'Bon de livraison';if(prefix.includes('REC'))return'Bon de réception';return'Document SARI';}
+
 async function handleApi(req, res, pathname) {
+  if(pathname==='/api/admin/storage'&&req.method==='GET'){
+    if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});
+    return json(res,200,storagePaths.describe());
+  }
+  if(pathname==='/api/admin/storage'&&req.method==='PUT'){
+    if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});
+    try{const body=await readJson(req),result=storagePaths.update(body.paths||{},{migrate:body.migrate!==false});fileContent.setBase(storagePaths.get('content'));return json(res,200,result);}catch(error){return json(res,400,{error:error.message,code:'STORAGE_PATH_INVALID'});}
+  }
+  if(pathname==='/api/verification'&&req.method==='GET'){const params=new URL(req.url,'http://localhost').searchParams,code=String(params.get('code')||''),hash=String(params.get('hash')||'').toUpperCase(),expected=verificationHash(code);if(!code||!hash)return json(res,400,{valid:false,reason:'Code ou hash manquant'});if(hash!==expected)return json(res,200,{valid:false,code,reason:'Hash invalide : document altéré ou QR inconnu'});return json(res,200,{valid:true,code,hash,documentType:verificationDocumentType(code),company:'SARI Système',verifiedAt:new Date().toISOString(),reason:'Code et signature de vérification valides'});}
+  if(pathname==='/api/ged/files'&&req.method==='POST'){
+    if(!requireDataWriter(req))return json(res,403,{error:'Write access required'});
+    try{const body=await readJson(req,20*1024*1024),match=String(body.data||'').match(/^data:([^;,]+)?(?:;base64)?,(.*)$/s);if(!match)throw Error('Invalid GED data');const {folder,file,directory,target}=gedTarget(body),buffer=Buffer.from(match[2],String(body.data).includes(';base64,')?'base64':'utf8');fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(target,buffer);return json(res,201,{storagePath:`/api/ged/file/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`,diskPath:`ged/${folder}/${file}`,fileName:file,fileCode:safeGedPart(body.fileCode||path.basename(body.name||'document',path.extname(body.name||''))).toUpperCase(),size:buffer.length});}catch(error){return json(res,400,{error:error.message});}
+  }
+  if(pathname==='/api/ged/files'&&req.method==='PATCH'){
+    if(!requireDataWriter(req))return json(res,403,{error:'Write access required'});try{const body=await readJson(req),current=gedFileFromUrl(body.storagePath),next=gedTarget(body);fs.mkdirSync(next.directory,{recursive:true});if(current.target!==next.target&&fs.existsSync(current.target))fs.renameSync(current.target,next.target);return json(res,200,{storagePath:`/api/ged/file/${encodeURIComponent(next.folder)}/${encodeURIComponent(next.file)}`,diskPath:`ged/${next.folder}/${next.file}`,fileName:next.file,fileCode:safeGedPart(body.fileCode||path.basename(body.name||'document',path.extname(body.name||''))).toUpperCase()});}catch(error){return json(res,400,{error:error.message});}
+  }
+  if(pathname==='/api/ged/files'&&req.method==='DELETE'){
+    if(!requireDataWriter(req))return json(res,403,{error:'Write access required'});try{const body=await readJson(req),file=gedFileFromUrl(body.storagePath);if(fs.existsSync(file.target))fs.unlinkSync(file.target);return json(res,200,{deleted:true});}catch(error){return json(res,400,{error:error.message});}
+  }
+  if(pathname.startsWith('/api/ged/file/')&&req.method==='GET'){
+    if(!getSession(req))return json(res,401,{error:'Authentication required'});try{const file=gedFileFromUrl(pathname);if(!fs.existsSync(file.target))return json(res,404,{error:'GED file not found'});const content=fs.readFileSync(file.target),type=MIME_TYPES[path.extname(file.target).toLowerCase()]||'application/octet-stream';res.writeHead(200,{'Content-Type':type,'Content-Length':content.length,'Cache-Control':'private, max-age=300','Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:",'Content-Disposition':`inline; filename="${file.file.replace(/"/g,'')}"`});return res.end(content);}catch(error){return json(res,400,{error:error.message});}
+  }
   if (pathname === '/api/content/reload' && req.method === 'POST') {
     if (!requireAdmin(req)) return json(res, 403, { error: 'Administrator access required' });
     try { return json(res, 200, { reloadedAt: new Date().toISOString(), content: fileContent.snapshot() }); }
@@ -163,8 +212,8 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/db/status' && req.method === 'GET') { if(!getSession(req))return json(res,401,{error:'Authentication required'});const config=externalDB.publicConfig();return json(res,200,{active:config.active,type:config.type,configured:config.configured}); }
   if (pathname === '/api/db/test' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,await externalDB.test(await readJson(req)));}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
   if (pathname === '/api/db/config' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,await externalDB.configure(await readJson(req)));}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
-  if (pathname === '/api/db/migrate-batch' && req.method === 'POST') { if(!getSession(req))return json(res,401,{error:'Authentication required'});try{const body=await readJson(req);return json(res,200,await externalDB.migrateBatch(body.storeName,body.records||[]));}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
-  if (pathname === '/api/db/delete-record' && req.method === 'POST') { if(!getSession(req))return json(res,401,{error:'Authentication required'});try{const body=await readJson(req);return json(res,200,await externalDB.deleteRecord(body.storeName,body.numericId));}catch(error){return json(res,400,{success:false,error:error.message});} }
+  if (pathname === '/api/db/migrate-batch' && req.method === 'POST') { if(!requireDataWriter(req))return json(res,403,{error:'Write access required'});try{const body=await readJson(req);return json(res,200,await externalDB.migrateBatch(body.storeName,body.records||[]));}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
+  if (pathname === '/api/db/delete-record' && req.method === 'POST') { if(!requireDataWriter(req))return json(res,403,{error:'Write access required'});try{const body=await readJson(req);return json(res,200,await externalDB.deleteRecord(body.storeName,body.numericId));}catch(error){return json(res,400,{success:false,error:error.message});} }
   if (pathname === '/api/integration/tokens' && req.method === 'GET') {
     if (!requireAdmin(req)) return json(res, 403, { error: 'Administrator access required' });
     return json(res, 200, { tokens: [...integrationTokens.values()].map(({tokenHash,...item}) => item) });
@@ -191,9 +240,9 @@ async function handleApi(req, res, pathname) {
     return json(res,405,{error:'Method not allowed'});
   }
   if (pathname === '/api/auth/public-settings' && req.method === 'GET') return json(res,200,authVault.settings());
-  if (pathname === '/api/auth/password-reset-requests' && req.method === 'POST') { try{const body=await readJson(req);const result=authVault.requestReset(body.identifier||body.username||body.email,{ip:req.socket.remoteAddress||''});return json(res,202,{...result,message:'La demande a été ajoutée à la file Administrateur.'});}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/auth/token/validate' && req.method === 'POST') { try{const body=await readJson(req);return json(res,200,authVault.validateToken(body.token));}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/auth/token/consume' && req.method === 'POST') { try{const body=await readJson(req);if(String(body.password||'').length<10)return json(res,400,{error:'Le mot de passe doit contenir au moins 10 caractères.'});return json(res,200,{success:true,user:authVault.consumeToken(body.token,body.password)});}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/auth/password-reset-requests' && req.method === 'POST') { if(!withinPublicRateLimit(req,'password-reset',5,15*60*1000))return json(res,429,{error:'Trop de demandes. Réessayez plus tard.'});try{const body=await readJson(req);const result=authVault.requestReset(body.identifier||body.username||body.email,{ip:requestIp(req)});return json(res,202,{...result,message:'La demande a été ajoutée à la file Administrateur.'});}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/auth/token/validate' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-validate',30,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);return json(res,200,authVault.validateToken(body.token));}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/auth/token/consume' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-consume',10,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);if(String(body.password||'').length<10)return json(res,400,{error:'Le mot de passe doit contenir au moins 10 caractères.'});return json(res,200,{success:true,user:authVault.consumeToken(body.token,body.password)});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/auth/change-password' && req.method === 'POST') { const session=getSession(req);if(!session)return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});try{const body=await readJson(req);if(body.newPassword!==body.confirmation)return json(res,400,{error:'Password confirmation does not match',code:'PASSWORD_MISMATCH'});const user=authVault.changePassword(session.session.user.id,body.currentPassword,body.newPassword);session.session.user=authVault.find(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
   if (pathname === '/api/admin/email-templates' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{templates:emailTemplates.list()}); }
   if (pathname === '/api/admin/email-templates' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,201,{template:emailTemplates.create(await readJson(req))});}catch(error){return json(res,400,{error:error.message});} }
@@ -250,6 +299,7 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/admin/smtp' && req.method === 'PUT') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,smtpService.save(await readJson(req)));}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/admin/smtp/test' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,{success:true,result:await smtpService.test()});}catch(error){return json(res,400,{success:false,error:error.message,code:error.code||'SMTP_TEST_FAILED',hasPassword:smtpService.public().hasPassword});} }
   if (pathname === '/api/auth/captcha' && req.method === 'GET') {
+    if(!withinPublicRateLimit(req,'captcha',40,5*60*1000)){console.warn('[Auth API] CAPTCHA refusé par la limite de débit',{activeChallenges:captchas.size});return json(res,429,{error:'Trop de demandes CAPTCHA.'});}
     const left = crypto.randomInt(2, 10);
     const right = crypto.randomInt(1, 10);
     const operation = crypto.randomInt(0, 2) ? '+' : '−';
@@ -258,6 +308,7 @@ async function handleApi(req, res, pathname) {
     const displayRight = operation === '−' ? Math.min(left, right) : right;
     const id = crypto.randomUUID();
     captchas.set(id, { answer: String(answer), expiresAt: Date.now() + CAPTCHA_TTL_MS });
+    console.info('[Auth API] CAPTCHA généré',{activeChallenges:captchas.size,expiresInSeconds:CAPTCHA_TTL_MS/1000});
     return json(res, 200, { id, prompt: `${displayLeft} ${operation} ${displayRight} = ?`, expiresIn: CAPTCHA_TTL_MS / 1000 });
   }
 
@@ -280,6 +331,7 @@ async function handleApi(req, res, pathname) {
     const captcha = captchas.get(String(body.captchaId || ''));
     captchas.delete(String(body.captchaId || '')); // CAPTCHA is always single-use.
     if (!captcha || captcha.expiresAt <= Date.now() || String(body.captchaAnswer || '').trim() !== captcha.answer) {
+      console.warn('[Auth API] Connexion refusée',{reason:!captcha?'captcha-missing':captcha.expiresAt<=Date.now()?'captcha-expired':'captcha-incorrect'});
       return json(res, 400, { error: 'Le code CAPTCHA est incorrect ou a expiré.', code: 'CAPTCHA_INVALID' });
     }
 
@@ -287,6 +339,7 @@ async function handleApi(req, res, pathname) {
     if (!user) {
       const failures = (attempt && attempt.failures || 0) + 1;
       loginAttempts.set(attemptKey, { failures, lockedUntil: failures >= MAX_LOGIN_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0 });
+      console.warn('[Auth API] Connexion refusée',{reason:'credentials-invalid',failures,locked:failures>=MAX_LOGIN_ATTEMPTS});
       return json(res, 401, { error: 'Identifiant ou mot de passe incorrect.', attemptsRemaining: Math.max(0, MAX_LOGIN_ATTEMPTS - failures) });
     }
 
@@ -295,6 +348,7 @@ async function handleApi(req, res, pathname) {
     sessions.set(token, { user, expiresAt: Date.now() + SESSION_TTL_MS });
     authVault.touchLogin(user.id);
     setSessionCookie(req, res, token);
+    console.info('[Auth API] Connexion acceptée',{role:user.role,activeSessions:sessions.size});
     return json(res, 200, { authenticated: true, user: publicUser(user) });
   }
 
@@ -308,11 +362,21 @@ async function handleApi(req, res, pathname) {
   return json(res, 404, { error: 'API endpoint not found' });
 }
 
+function servePublicMedia(req,res,pathname){
+  if(!['GET','HEAD'].includes(req.method))return json(res,405,{error:'Method not allowed'});
+  const match=pathname.match(/^\/media\/public\/(images|files)\/(.+)$/);if(!match)return json(res,404,{error:'Media not found'});
+  const area=match[1]==='images'?'publicImages':'publicFiles',allowed=area==='publicImages'?new Set(['.png','.jpg','.jpeg','.webp','.gif','.ico']):new Set(['.pdf','.txt','.csv','.doc','.docx','.xls','.xlsx','.zip','.png','.jpg','.jpeg','.webp']);
+  try{const target=storagePaths.safeFile(area,match[2]),extension=path.extname(target).toLowerCase();if(!allowed.has(extension))return json(res,415,{error:'Unsupported public media type'});if(!fs.existsSync(target)||!fs.statSync(target).isFile())return json(res,404,{error:'Media not found'});const rootReal=fs.realpathSync(storagePaths.get(area)),targetReal=fs.realpathSync(target);if(targetReal!==rootReal&&!targetReal.startsWith(`${rootReal}${path.sep}`))return json(res,403,{error:'Invalid media path'});const content=fs.readFileSync(targetReal),type=MIME_TYPES[extension]||'application/octet-stream',disposition=area==='publicFiles'?`attachment; filename="${path.basename(target).replace(/"/g,'')}"`:'inline';res.writeHead(200,{'Content-Type':type,'Content-Length':content.length,'Cache-Control':'public, max-age=3600, stale-while-revalidate=86400','Content-Disposition':disposition,'X-Content-Type-Options':'nosniff'});return res.end(req.method==='HEAD'?undefined:content);}catch(_){return json(res,400,{error:'Invalid media path'});}
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self' blob:");
 
   let pathname;
   try {
@@ -321,12 +385,16 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(400, { 'Content-Type': 'text/plain' });
     return res.end('400 Bad Request');
   }
+  if(pathname.startsWith('/media/public/'))return servePublicMedia(req,res,pathname);
   if (pathname.startsWith(integrationBasePath + '/') || pathname === '/api/integration/endpoints') {
     res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, DELETE, OPTIONS');
     if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
   }
+  const stateChanging=!['GET','HEAD','OPTIONS'].includes(req.method||'GET');
+  if(pathname.startsWith('/api/')&&stateChanging&&!bearerToken(req)&&!isTrustedBrowserRequest(req))return json(res,403,{error:'Cross-site request rejected',code:'CSRF_REJECTED'});
   if (pathname.startsWith('/api/')) return handleApi(req, res, pathname);
-  if (/^\/(?:\.runtime|auth-vault\.js|smtp-service\.js|email-template-service\.js|server\.js|external-db\.js|file-content\.js|scripts\/|sql\/|secure\/)/i.test(pathname)) { res.writeHead(404,{'Content-Type':'text/plain'});return res.end('404 File Not Found'); }
+  const sensitiveStaticPath=/^\/(?:\.|GED(?:\/|$)|content(?:\/|$)|secure(?:\/|$)|scripts(?:\/|$)|sql(?:\/|$)|tests?(?:\/|$)|e2e(?:\/|$)|docs(?:\/|$)|node_modules(?:\/|$)|auth-vault\.js$|smtp-service\.js$|email-template-service\.js$|server\.js$|external-db\.js$|file-content\.js$|storage-paths\.js$|package(?:-lock)?\.json$|.*\.(?:config\.[cm]?[jt]s|env|log|sql)$)/i;
+  if (sensitiveStaticPath.test(pathname)) { res.writeHead(404,{'Content-Type':'text/plain'});return res.end('404 File Not Found'); }
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405, { Allow: 'GET, HEAD' });
     return res.end();
@@ -386,6 +454,7 @@ setInterval(() => {
   for (const [key, value] of sessions) if (value.expiresAt <= now) sessions.delete(key);
   for (const [key, value] of captchas) if (value.expiresAt <= now) captchas.delete(key);
   for (const [key, value] of loginAttempts) if (value.lockedUntil && value.lockedUntil <= now) loginAttempts.delete(key);
+  for (const [key, value] of publicRequestLimits) if (value.resetAt <= now) publicRequestLimits.delete(key);
 }, 60 * 1000).unref();
 
 server.listen(PORT, HOST, () => {

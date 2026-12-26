@@ -45,7 +45,7 @@ describe('normalized external repository', () => {
   });
 
   it('covers every external IndexedDB entity mapping', () => {
-    expect(Object.keys(STORE_TABLES)).toHaveLength(92);
+    expect(Object.keys(STORE_TABLES)).toHaveLength(96);
     expect(new Set(Object.values(STORE_TABLES)).size).toBeGreaterThan(60);
   });
 
@@ -73,6 +73,10 @@ describe('normalized external repository', () => {
     expect(repository.diagnosticLog(0)[0]).toMatchObject({event:'connection.attempt',message:'Testing'});
     expect(repository.publicConfig()).toMatchObject({hasPassword:true,secretsSource:'server-memory'});
   });
+
+  it('suspends a persisted active backend after restart when its secret is unavailable',()=>{const root=mkdtempSync(join(tmpdir(),'sari-db-'));temporaryRoots.push(root);const previous=process.env.SARI_DB_PASSWORD;delete process.env.SARI_DB_PASSWORD;try{const repository=new ExternalDatabaseManager(root);repository.config={type:'mysql',host:'db',database:'sari',username:'erp',active:true};expect(repository.publicConfig()).toMatchObject({requestedActive:true,active:false,credentialsReady:false,credentialError:'DB_SECRET_REQUIRED'});expect(()=>repository.effectiveConfig()).toThrow(/mot de passe/);}finally{if(previous===undefined)delete process.env.SARI_DB_PASSWORD;else process.env.SARI_DB_PASSWORD=previous;}});
+
+  it('pauses queued external-only mutations instead of hammering migrate-batch without a backend',()=>{const sync=readFileSync(join(process.cwd(),'js','sync.js'),'utf8');expect(sync).toContain("if(window.dbAdapter?.currentDriver==='indexeddb'");expect(sync).toContain("err?.code==='DB_SECRET_REQUIRED'");expect(sync).toContain('Queue pass completed:');});
 
   it('never persists passwords in runtime metadata', () => {
     const root = mkdtempSync(join(tmpdir(), 'sari-db-'));

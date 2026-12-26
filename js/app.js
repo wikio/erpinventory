@@ -35,7 +35,7 @@ class SariApp {
     return `<div class="sari-grid-loader-wrap" role="status" aria-live="polite"><div class="sari-grid-loader" aria-hidden="true">${Array.from({length:9},(_,index)=>`<span style="--grid-index:${index}"></span>`).join('')}</div><p>${SariUtils.escapeHtml(message)}…</p></div>`;
   }
 
-  showBootLoader() {
+  showBootLoader(reason='unspecified') {
     let loader = document.getElementById('sari-boot-loader');
     if (!loader) {
       loader = document.createElement('div');
@@ -45,47 +45,79 @@ class SariApp {
     }
     loader.innerHTML = this.loadingMarkup(i18n?.t?.('loadingModule', 'Ouverture de votre espace SARI') || 'Ouverture de votre espace SARI');
     loader.classList.remove('hidden');
+    loader.dataset.reason=reason;
+    console.info('[SARI Startup] Écran de chargement affiché', {reason});
   }
 
-  hideBootLoader() { document.getElementById('sari-boot-loader')?.classList.add('hidden'); }
+  hideBootLoader(reason='workspace-ready') {
+    const loader=document.getElementById('sari-boot-loader');
+    loader?.classList.add('hidden');
+    console.info('[SARI Startup] Écran de chargement masqué', {reason,wasPresent:Boolean(loader),previousReason:loader?.dataset.reason||''});
+  }
+
+  async startupStage(name,task,{timeoutMs=12000,critical=true}={}) {
+    const startedAt=performance.now(),diagnostic={name,status:'running',startedAt:new Date().toISOString()};
+    window.SariStartupDiagnostics=window.SariStartupDiagnostics||[];
+    window.SariStartupDiagnostics.push(diagnostic);
+    console.info(`[SARI Startup] ▶ ${name}`, {timeoutMs,critical});
+    let timer;
+    try {
+      const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{const error=new Error(`Étape « ${name} » expirée après ${timeoutMs} ms`);error.code='STARTUP_TIMEOUT';reject(error);},timeoutMs);});
+      const result=await Promise.race([Promise.resolve().then(task),timeout]);
+      diagnostic.status='ok';diagnostic.durationMs=Math.round(performance.now()-startedAt);
+      console.info(`[SARI Startup] ✓ ${name}`, {durationMs:diagnostic.durationMs});
+      return result;
+    } catch(error) {
+      diagnostic.status=error?.code==='STARTUP_TIMEOUT'?'timeout':'error';diagnostic.durationMs=Math.round(performance.now()-startedAt);diagnostic.message=error?.message||String(error);
+      console.error(`[SARI Startup] ✗ ${name}`, {status:diagnostic.status,durationMs:diagnostic.durationMs,message:diagnostic.message,error});
+      if(critical)throw error;
+      return undefined;
+    } finally { clearTimeout(timer); }
+  }
 
   async continueAfterAuthentication() {
     window.auth?.hideLogin();
-    this.showBootLoader();
+    this.showBootLoader('login-success');
     return this.initializeWorkspace();
   }
 
   async initializeWorkspace() {
-    if (this.workspaceReady) return true;
-    if (this.workspacePromise) return this.workspacePromise;
-    this.showBootLoader();
+    if (this.workspaceReady) { console.info('[SARI Startup] Espace déjà initialisé');this.hideBootLoader('already-ready');return true; }
+    if (this.workspacePromise) { console.info('[SARI Startup] Réutilisation de l’initialisation en cours');return this.workspacePromise; }
+    this.showBootLoader('workspace-initialization');
+    window.SariStartupDiagnostics=[];
+    const workspaceStarted=performance.now();
+    console.groupCollapsed('[SARI Startup] Initialisation de l’espace de travail');
     this.workspacePromise = (async () => {
       try {
-        if (window.dbAdapter) await window.dbAdapter.init();
-        else if (window.sariDB) await window.sariDB.init();
+        await this.startupStage('base-locale',()=>window.dbAdapter?window.dbAdapter.init():window.sariDB?.init(),{timeoutMs:15000,critical:true});
       } catch (error) {
         console.error('[SARI Système] IndexedDB startup failed:', error);
-        this.hideBootLoader();
+        this.hideBootLoader('indexeddb-error');
         window.auth?.showLogin('La base locale ne peut pas être ouverte. Fermez les autres onglets SARI, puis actualisez la page.');
         return false;
       }
 
-      if (window.i18n) await window.i18n.init();
-      await window.UICopy?.persistCatalog();
-      await window.DynamicI18n?.init();
-      await window.OptionCatalog?.init();
-      window.TranslationOverlay?.init();
-      const brandingSettings = await window.sariDB?.getById('settings', 'app-settings');
-      let portableSettings = {};
-      try {
-        const response = await fetch('/api/content/config/site.json', { credentials: 'same-origin' });
-        if (response.ok) portableSettings = (await response.json()).content || {};
-      } catch (_) { /* offline: IndexedDB settings remain authoritative */ }
-      this.applyBranding({ ...(brandingSettings || {}), ...portableSettings });
+      await this.startupStage('migration-ged',()=>window.sariDB?.migrateGedDocumentsToDisk?.(),{timeoutMs:12000,critical:false});
 
-      if (window.auth?.loadPermissions) await window.auth.loadPermissions();
+      if (window.i18n) await this.startupStage('traductions-principales',()=>window.i18n.init(),{timeoutMs:10000,critical:false});
+      await this.startupStage('catalogue-interface',()=>window.UICopy?.persistCatalog(),{timeoutMs:8000,critical:false});
+      await this.startupStage('traductions-dynamiques',()=>window.DynamicI18n?.init(),{timeoutMs:8000,critical:false});
+      await this.startupStage('options-configurables',()=>window.OptionCatalog?.init(),{timeoutMs:8000,critical:false});
+      window.TranslationOverlay?.init();
+      const brandingSettings = await this.startupStage('identité-locale',()=>window.sariDB?.getById('settings','app-settings'),{timeoutMs:8000,critical:false});
+      let portableSettings = {};
+      await this.startupStage('identité-serveur',async()=>{const response=await fetch('/api/content/config/site.json',{credentials:'same-origin'});if(response.ok)portableSettings=(await response.json()).content||{};},{timeoutMs:8000,critical:false});
+      // The value saved by “Raison sociale / nom de société” is authoritative.
+      // Portable defaults may fill missing fields but must never overwrite local Company settings.
+      this.applyBranding({ ...portableSettings, ...(brandingSettings || {}) });
+
+      if (window.auth?.loadPermissions) await this.startupStage('permissions',()=>window.auth.loadPermissions(),{timeoutMs:10000,critical:false});
+      this.configureAdaptiveLayer();
+      await this.startupStage('scanner',()=>window.SariScanner?.init?.(),{timeoutMs:5000,critical:false});
+      this.renderMobileBottomNav();
       window.auth?.hideLogin();
-      if (window.syncController) await window.syncController.init();
+      if (window.syncController) await this.startupStage('synchronisation',()=>window.syncController.init(),{timeoutMs:10000,critical:false});
 
       this.setNativeTheme(localStorage.getItem('sari_native_theme') || 'classic', false);
       this.registerServiceWorker();
@@ -96,37 +128,33 @@ class SariApp {
       this.applySidebarPreference();
 
       const hash = window.location.hash.replace('#', '');
-      await this.navigate(Object.prototype.hasOwnProperty.call(this.modules, hash) ? hash : 'dashboard');
-      await this.updateNotificationsBadge();
+      await this.startupStage('module-initial',()=>this.navigate(Object.prototype.hasOwnProperty.call(this.modules,hash)?hash:'dashboard'),{timeoutMs:20000,critical:true});
+      await this.startupStage('notifications',()=>this.updateNotificationsBadge(),{timeoutMs:8000,critical:false});
       window.DocumentRegression?.run().catch(error => console.warn('[Print regression]', error));
       this.workspaceReady = true;
-      this.hideBootLoader();
+      this.hideBootLoader('workspace-ready');
       window.SariIcons?.hydrate();
-      console.log('[SARI Système] Application ready in offline-first PWA mode!');
+      console.log('[SARI Système] Application ready in offline-first PWA mode!',{durationMs:Math.round(performance.now()-workspaceStarted),stages:window.SariStartupDiagnostics});
       return true;
-    })().catch(error=>{console.error('[SARI Système] Workspace initialization failed:',error);this.hideBootLoader();window.auth?.showLogin(`Initialisation de l’application impossible : ${error?.message||'erreur inconnue'}.`);return false;}).finally(() => { this.workspacePromise = null; });
+    })().catch(error=>{console.error('[SARI Système] Workspace initialization failed:',{message:error?.message||String(error),code:error?.code||'',error,stages:window.SariStartupDiagnostics});this.hideBootLoader('workspace-error');window.auth?.showLogin(`Initialisation de l’application impossible : ${error?.message||'erreur inconnue'}. Consultez la console avec F12.`);return false;}).finally(() => { console.groupEnd();this.workspacePromise = null; });
     return this.workspacePromise;
   }
 
+  cachedBranding(){try{return JSON.parse(localStorage.getItem('sari_branding_identity')||'{}')||{};}catch(_){return{};}}
+  applyCachedBranding(){this.applyBranding(this.cachedBranding());}
+
   applyBranding(settings = {}) {
-    const img = document.getElementById('sari-site-logo');
-    const fallback = document.getElementById('sari-default-logo');
-    if (img) {
-      img.src = settings.siteLogo || '';
-      img.classList.toggle('hidden', !settings.siteLogo);
-    }
-    if (fallback) fallback.classList.toggle('hidden', Boolean(settings.siteLogo));
-    const values = {
-      'sidebar-company-name': settings.companyName,
-      'footer-company-name': settings.companyName,
-      'sidebar-company-nif': settings.nif,
-      'sidebar-company-address': settings.address,
-      'footer-company-address': settings.address
-    };
-    for (const [id, value] of Object.entries(values)) {
-      const element = document.getElementById(id);
-      if (element && value) element.textContent = value;
-    }
+    const cached=this.cachedBranding(),has=(key)=>Object.prototype.hasOwnProperty.call(settings,key),logo=has('siteLogo')?settings.siteLogo:(cached.siteLogo||localStorage.getItem('sari_site_logo')||''),companyName=has('companyName')&&settings.companyName?settings.companyName:(cached.companyName||'SARI SYSTÈME'),companySubtitle=has('companySubtitle')&&settings.companySubtitle?settings.companySubtitle:(cached.companySubtitle||'Distribution Matériel Médical & Consommables');
+    document.querySelectorAll('[data-sari-site-logo]').forEach(img=>{img.src=logo;img.classList.toggle('hidden',!logo);});
+    document.querySelectorAll('[data-sari-default-logo]').forEach(fallback=>fallback.classList.toggle('hidden',Boolean(logo)));
+    const favicon=document.getElementById('sari-favicon'),apple=document.getElementById('sari-apple-touch-icon'),defaultIcon='/assets/icon-192.svg';
+    if(favicon){favicon.href=logo||defaultIcon;favicon.type=logo.startsWith('data:image/png')?'image/png':logo.startsWith('data:image/jpeg')?'image/jpeg':logo.startsWith('data:image/webp')?'image/webp':'image/svg+xml';}
+    if(apple)apple.href=logo||defaultIcon;
+    if(logo)localStorage.setItem('sari_site_logo',logo);else localStorage.removeItem('sari_site_logo');
+    localStorage.setItem('sari_branding_identity',JSON.stringify({siteLogo:logo,companyName,companySubtitle,updatedAt:Date.now()}));
+    const values = {'login-company-name':companyName,'login-company-subtitle':companySubtitle,'header-company-name':companyName,'header-company-subtitle':companySubtitle,'sidebar-company-name':companyName,'footer-company-name':companyName,'sidebar-company-nif':settings.nif,'sidebar-company-address':settings.address,'footer-company-address':settings.address};
+    for (const [id,value] of Object.entries(values)){const element=document.getElementById(id);if(element&&value){element.textContent=value;if(['login-company-name','login-company-subtitle','header-company-name','header-company-subtitle'].includes(id))element.title=String(value);}}
+    document.title=`${companyName} — ${companySubtitle}`;
   }
 
   registerServiceWorker() {
@@ -285,6 +313,13 @@ class SariApp {
     });
   }
 
+  toggleTopbarOverflow(event){event?.stopPropagation?.();const menu=document.getElementById('topbar-overflow-menu'),trigger=document.getElementById('topbar-overflow-trigger');if(!menu)return;const open=menu.classList.contains('hidden');menu.classList.toggle('hidden',!open);trigger?.setAttribute('aria-expanded',String(open));if(open&&!this._topbarOverflowBound){this._topbarOverflowBound=true;document.addEventListener('click',click=>{if(!click.target.closest('.topbar-overflow-wrap'))this.closeTopbarOverflow();});document.addEventListener('keydown',key=>{if(key.key==='Escape')this.closeTopbarOverflow();});}}
+  closeTopbarOverflow(){document.getElementById('topbar-overflow-menu')?.classList.add('hidden');document.getElementById('topbar-overflow-trigger')?.setAttribute('aria-expanded','false');}
+
+  configureAdaptiveLayer(){const apply=()=>{const width=window.innerWidth,form=width<=640?'mobile':width<=1023?'tablet':'desktop';document.body.dataset.formFactor=form;const sidebar=document.getElementById('mobile-sidebar'),topbar=document.querySelector('.sari-topbar');if(topbar)document.documentElement.style.setProperty('--sari-topbar-height',`${Math.ceil(topbar.getBoundingClientRect().height)}px`);if(form==='tablet')sidebar?.classList.add('sidebar-collapsed');else if(form==='desktop'&&localStorage.getItem('sari_sidebar_collapsed')!=='true')sidebar?.classList.remove('sidebar-collapsed');this.enhanceResponsiveTables();this.renderMobileBottomNav();};apply();if(!this._adaptiveBound){this._adaptiveBound=true;window.addEventListener('resize',SariUtils.debounce?SariUtils.debounce(apply,150):apply);const topbar=document.querySelector('.sari-topbar');if(topbar&&globalThis.ResizeObserver){this._topbarObserver=new ResizeObserver(apply);this._topbarObserver.observe(topbar);}}}
+  mobileShortcutCandidates(){return[['dashboard','layout-dashboard','dashboard','Tableau'],['inventory','package','inventory','Stock'],['sales','shopping-cart','sales','Ventes'],['purchases','receipt-text','purchases','Achats'],['tasks','square-kanban','tasks','Tâches'],['portal','contact-round','portal','Mon espace']];}
+  renderMobileBottomNav(){const nav=document.getElementById('sari-mobile-bottom-nav');if(!nav)return;const permitted=this.mobileShortcutCandidates().filter(([, ,permission])=>!window.auth||window.auth.can(this.permissionForModule(permission),'view')),preferred=permitted.filter(([module])=>module==='dashboard'||module===this.activeModule||!['tasks','portal'].includes(module)),items=[...new Map([...preferred,...permitted].map(item=>[item[0],item])).values()].slice(0,window.SariScanner?.available?4:5);nav.innerHTML=items.map(([module,icon,,fallback])=>`<button type="button" data-mobile-nav="${module}" class="${this.activeModule===module?'active':''}" onclick="app.navigate('${module}')" title="${SariUtils.escapeHtml(i18n?.t?.(module,fallback)||fallback)}"><i data-lucide="${icon}"></i><span>${i18n?.t?.(module,fallback)||fallback}</span></button>`).join('')+(window.SariScanner?.available?`<button type="button" class="mobile-scan-action" onclick="SariScanner.open()"><i data-lucide="scan-line"></i><span>${i18n?.t?.('scan','Scanner')||'Scanner'}</span></button>`:'');window.SariIcons?.hydrate();}
+
   async navigate(moduleName, updateHash = true) {
     if (!(moduleName in this.modules)) moduleName = 'dashboard';
 
@@ -301,6 +336,7 @@ class SariApp {
     if (window.auth && await this.isOnboardingBlocked(moduleName)) return;
 
     this.activeModule = moduleName;
+    this.renderMobileBottomNav();
     if (updateHash && window.location.hash !== `#${moduleName}`) {
       window.location.hash = `#${moduleName}`;
     }
@@ -348,15 +384,18 @@ class SariApp {
   }
 
   enhanceResponsiveTables() {
-    document.querySelectorAll('table.sari-table').forEach(table => {
-      const labels = [...table.querySelectorAll('thead th')].map(cell => cell.textContent.trim());
-      table.querySelectorAll('tbody tr').forEach(row => {
-        [...row.children].forEach((cell, index) => {
-          if (!cell.dataset.label) cell.dataset.label = labels[index] || '';
-        });
-      });
+    const width=window.innerWidth,isTablet=width>640&&width<=1023;
+    document.querySelectorAll('table.sari-table').forEach(table=>{
+      const labels=[...table.querySelectorAll('thead th')].map(cell=>cell.textContent.trim());
+      table.querySelectorAll('tbody tr').forEach(row=>[...row.children].forEach((cell,index)=>{if(!cell.dataset.label)cell.dataset.label=labels[index]||'';}));
+      const container=table.parentElement,available=Math.min(container?.clientWidth||width,width),overflowing=table.scrollWidth>available+2;
+      table.classList.toggle('responsive-card-table',isTablet&&overflowing);
+      container?.classList.toggle('responsive-card-container',isTablet&&overflowing);
     });
+    this.enhanceInternalSubmenus();
   }
+  enhanceInternalSubmenus(){const view=document.getElementById('sari-main-view');if(!view)return;view.querySelectorAll('nav').forEach(nav=>nav.classList.add('sticky-section-tabs'));view.querySelectorAll('.sari-tile').forEach(tile=>{const directButtons=[...tile.children].filter(child=>child.tagName==='BUTTON'),tabButtons=[...tile.querySelectorAll(':scope > button[onclick*="setTab"],:scope > button[onclick*="state.tab"]')];if(directButtons.length>=2&&tabButtons.length>=2)tile.classList.add('sticky-section-tabs');});}
+
 
   enhanceSearchInputs() {
     document.querySelectorAll('input[onkeydown*="searchKeyHandler"]').forEach(input => {
@@ -715,6 +754,7 @@ class SariApp {
 const app = new SariApp();
 if (typeof window !== 'undefined') {
   window.app = app;
+  app.applyCachedBranding();
   window.addEventListener('DOMContentLoaded', () => app.init());
 }
 

@@ -25,8 +25,8 @@ function normalizeLocalized(value, fallback = '') {
 }
 
 class EmailTemplateService {
-  constructor(root) {
-    this.file = path.join(root, '.runtime', 'email-templates.json');
+  constructor(root, runtimeRoot = path.join(root, '.runtime')) {
+    this.file = path.join(runtimeRoot, 'email-templates.json');
     this.data = this.load();
   }
   defaults() {
