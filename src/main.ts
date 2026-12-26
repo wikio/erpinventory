@@ -32,6 +32,7 @@ import '../js/managed-autocomplete.js';
 import '../js/mobile-autocomplete.js';
 import '../js/scanner.js';
 import '../js/image-dropzone.js';
+import '../js/signature-pad.js';
 import '../js/rich-editor.js';
 import '../js/template-engine.js';
 import '../js/template-designer.js';
