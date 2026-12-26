@@ -274,4 +274,52 @@ describe('application wiring', () => {
     expect(moduleSource).toContain('generateReport');
     expect(moduleSource).toContain('fiscalYearReports');
   });
+
+  it('translates the fiscalYears title in the runtime dictionary (FR/AR/EN)', () => {
+    const config = source('js/config.js');
+    expect(config).toContain('"fiscalYears": "Exercices & clôtures"');
+    expect(config).toContain('"fiscalYears": "Fiscal years & closings"');
+    expect(config).toContain('"fiscalYears": "السنوات المالية والإقفالات"');
+    // Empty DB translation rows must not overwrite the bundled label with ''.
+    expect(source('js/i18n.js')).toContain('if(row.value)TRANSLATIONS[row.language][row.translationKey]=row.value;');
+    for (const lang of ['fr', 'en', 'ar']) {
+      const pack = JSON.parse(source(`content/translations/${lang}.json`)) as Record<string, string>;
+      expect(pack.fiscalYears).toBeTruthy();
+      expect(pack.completeBalanceSheet).toBeTruthy();
+      expect(pack.deleteAnnualReport).toBeTruthy();
+      expect(pack.deleteFiscalYear).toBeTruthy();
+    }
+  });
+
+  it('deletes a generated annual report and guards fiscal-year deletion', () => {
+    const moduleSource = source('js/modules/fiscal-years.js');
+    expect(moduleSource).toContain('deleteReport');
+    expect(moduleSource).toContain("sariDB.delete('fiscalYearReports'");
+    expect(moduleSource).toContain('deleteAnnualReportConfirm');
+    expect(moduleSource).toContain('deleteFiscalYear');
+    expect(moduleSource).toContain('fiscalYearDeleteBlocked');
+    expect(moduleSource).toContain("sariDB.delete('fiscalYears'");
+    // The linked balance sheet is mounted inside the annual file tab too.
+    expect(moduleSource).toContain("['records', 'reports'].includes(this.state.tab)");
+  });
+
+  it('generates the complete Algerian balance sheet in PDF and Word', () => {
+    const moduleSource = source('js/modules/fiscal-years.js');
+    expect(moduleSource).toContain('openBalanceSheet');
+    expect(moduleSource).toContain('balanceSheetHtml');
+    expect(moduleSource).toContain('downloadBalancePdf');
+    expect(moduleSource).toContain('downloadBalanceWord');
+    expect(moduleSource).toContain('application/msword');
+    expect(moduleSource).toContain('BILAN_LINES');
+    expect(moduleSource).toContain('algerianRepublic');
+    expect(moduleSource).toContain('indicativeIncomeStatement');
+  });
+
+  it('gives form actions generous padding with icons', () => {
+    const css = source('css/styles.css');
+    expect(css).toContain('padding: 0.7rem 1.35rem');
+    expect(css).toContain('.sari-btn-primary');
+    expect(source('js/dialogs.js')).toContain('data-lucide="x"');
+    expect(source('js/modules/fiscal-years.js')).toContain('data-lucide="save"');
+  });
 });
