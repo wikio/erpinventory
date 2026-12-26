@@ -1,0 +1,17 @@
+node_modules/
+.runtime/
+
+# Private server configuration and secrets. Commit only the safe template.
+.env
+.env.*
+!.env.example
+
+dist/
+server-dist/
+GED/
+*.tsbuildinfo
+android/
+ios/
+src-tauri/target/
+test-results/
+playwright-report/

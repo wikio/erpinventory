@@ -58,12 +58,37 @@ class SyncController {
     window.dispatchEvent(new CustomEvent('sari-network-status-changed', { detail: { online: actualStatus } }));
   }
 
+  async enqueueExternalOnly(storeName, action, payload) {
+    if(!window.sariDB||['syncQueue','recordSequences'].includes(storeName))return;
+    const item={id:`sync-ext-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,storeName,action,payload,externalOnly:true,createdAt:new Date().toISOString(),status:'pending'};await window.sariDB.save('syncQueue',item);await this.updateSyncBadge();if(this.getOnlineStatus())setTimeout(()=>this.processSyncQueue(),100);
+  }
+
   async enqueueMutation(storeName, action, payload) {
+    const before = payload?.id && window.sariDB ? await window.sariDB.getById(storeName,payload.id) : null;
+    const after = action === 'save' ? payload : null;
+    const keys = [...new Set([...Object.keys(before||{}),...Object.keys(after||{})])].filter(key=>!['data','photo','logo'].includes(key));
+    const changes = keys.filter(key=>JSON.stringify(before?.[key])!==JSON.stringify(after?.[key])).map(key=>({field:key,before:before?.[key],after:after?.[key]}));
+    if(window.sariDB && window.auth?.currentUser && !['auditLogs','syncQueue'].includes(storeName)) await window.sariDB.save('auditLogs',{id:`audit-${crypto.randomUUID()}`,user:window.auth.currentUser.name,role:window.auth.currentRole,actingUserId:window.auth.currentUser.id,action:action==='delete'?'DELETE_RECORD':before?'UPDATE_RECORD':'CREATE_RECORD',module:storeName,affectedRecordId:payload?.id||'',recordType:storeName,changes,beforeSummary:before?JSON.stringify(before).slice(0,500):'',afterSummary:after?JSON.stringify(after).slice(0,500):'',description:`${action} ${storeName} ${payload?.id||''} • ${changes.length} champ(s) modifié(s)`,timestamp:new Date().toISOString()});
+
+    // Apply the mutation to local IndexedDB immediately so list views refresh right after a save
+    // (without a page reload); the queue entry below still drives the external DB migration / offline replay.
+    let appliedPayload = payload;
+    if (typeof window !== 'undefined' && window.sariDB && !['auditLogs','syncQueue','recordSequences'].includes(storeName)) {
+      this.suppressBridge = true;
+      try {
+        if (action === 'save') appliedPayload = await window.sariDB.save(storeName, payload);
+        else if (action === 'delete') await window.sariDB.delete(storeName, payload.id);
+      } finally {
+        this.suppressBridge = false;
+      }
+    }
+
     const item = {
       id: `sync-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       storeName,
       action, // 'save' | 'delete'
-      payload,
+      payload: appliedPayload,
+      numericId: before?.numericId ?? appliedPayload?.numericId,
       createdAt: new Date().toISOString(),
       status: 'pending'
     };
@@ -96,26 +121,33 @@ class SyncController {
       }
 
       console.log(`[Sync] Processing ${queueItems.length} items from offline IndexedDB queue...`);
+      let processed=0,failed=0,paused=0;
 
       for (const item of queueItems) {
         try {
-          // Simulate server synchronization / conflict resolution
-          if (item.action === 'save') {
-            await window.sariDB.save(item.storeName, item.payload);
+          if(item.externalOnly){
+            if(window.dbAdapter?.currentDriver==='indexeddb'||!window.dbAdapter?.driverConfig?.serverManaged){paused++;continue;}
+            const {endpoint,body}=window.SariCore.sync.externalMutationRequest(item),response=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),result=await response.json();if(!response.ok){const error=Error(result.error||'External sync failed');error.code=result.code;throw error;}
+          } else if (item.action === 'save') {
+            this.suppressBridge=true;try{await window.sariDB.save(item.storeName,item.payload);}finally{this.suppressBridge=false;}
+            if(window.dbAdapter?.currentDriver!=='indexeddb'&&window.dbAdapter?.driverConfig?.serverManaged){const response=await fetch('/api/db/migrate-batch',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName:item.storeName,records:[item.payload]})}),result=await response.json();if(!response.ok){const error=Error(result.error||'External sync failed');error.code=result.code;throw error;}}
           } else if (item.action === 'delete') {
-            await window.sariDB.delete(item.storeName, item.payload.id);
+            const existing=await window.sariDB.getById(item.storeName,item.payload.id);
+            const numericId=item.numericId ?? existing?.numericId;
+            if(numericId&&window.dbAdapter?.currentDriver!=='indexeddb'&&window.dbAdapter?.driverConfig?.serverManaged){const response=await fetch('/api/db/delete-record',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName:item.storeName,numericId})}),result=await response.json();if(!response.ok){const error=Error(result.error||'External delete failed');error.code=result.code;throw error;}}
+            this.suppressBridge=true;try{await window.sariDB.delete(item.storeName,item.payload.id);}finally{this.suppressBridge=false;}
           }
-          await window.sariDB.delete('syncQueue', item.id);
+          await window.sariDB.delete('syncQueue', item.id);processed++;
         } catch (err) {
-          console.warn('[Sync] Error processing queue item:', item.id, err);
+          failed++;console.warn('[Sync] Error processing queue item:', item.id, err);
+          if(err?.code==='DB_SECRET_REQUIRED'){await window.dbAdapter?.setDriver('indexeddb');paused+=Math.max(1,queueItems.length-processed-failed);break;}
         }
       }
 
-      console.log('[Sync] Synchronization queue completed successfully.');
-      
-      // Notify UI
+      console.log(`[Sync] Queue pass completed: ${processed} processed, ${paused} paused, ${failed} failed.`);
       if (typeof window !== 'undefined' && window.app) {
-        window.app.showToast(i18n ? i18n.t('syncSuccessMessage') : 'Offline queue synced successfully!', 'success');
+        if(processed)window.app.showToast(i18n ? i18n.t('syncSuccessMessage') : 'Offline queue synced successfully!', 'success');
+        if(paused&&!this.pauseNoticeShown){this.pauseNoticeShown=true;window.app.showToast(i18n?.t('externalSyncPaused','Synchronisation externe suspendue : configurez le mot de passe de la base de données.')||'External synchronization paused.','warning');}
       }
     } catch (e) {
       console.error('[Sync] Fatal queue processing error:', e);
@@ -149,6 +181,5 @@ const syncController = new SyncController();
 if (typeof window !== 'undefined') {
   window.syncController = syncController;
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SyncController, syncController };
-}
+
+export {};

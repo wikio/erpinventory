@@ -58,22 +58,24 @@ const TranslationsModule = {
             </div>
             <h2 class="text-xl md:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
               <i data-lucide="languages" class="w-6 h-6 text-sari-blue"></i>
-              Gestionnaire des Traductions & Langues
+              ${i18n.t('translationManager','Gestionnaire des Traductions & Langues')}
             </h2>
             <p class="text-xs md:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-              Édition en temps réel du dictionnaire trilingue, ajout de clés personnalisées et export des packs de langues.
+              ${i18n.t('translationManagerDescription','Édition en temps réel du dictionnaire trilingue, ajout de clés personnalisées et export des packs de langues.')}
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button onclick="TranslationCoverageReport.open()" class="sari-btn px-4 py-2 bg-slate-800 text-white text-sm"><i data-lucide="scan-search" class="w-4 h-4"></i> ${i18n.t('coverageAudit','Audit de couverture')}</button>
+            <button onclick="ReferenceTranslations.open()" class="sari-btn px-4 py-2 bg-sari-lime text-slate-900 text-sm"><i data-lucide="list-tree" class="w-4 h-4"></i> ${i18n.t('configurableLists','Listes configurables')}</button>
             ${canWrite ? `
               <button onclick="TranslationsModule.openAddKeyModal()" class="sari-btn px-4 py-2 bg-sari-blue hover:bg-sari-blue/90 text-white shadow-sm text-sm">
                 <i data-lucide="plus" class="w-4 h-4"></i>
-                <span>+ Nouvelle Clé de Traduction</span>
+                <span>+ ${i18n.t('newTranslationKey','Nouvelle clé de traduction')}</span>
               </button>
             ` : ''}
             <button onclick="TranslationsModule.exportJSON()" class="sari-btn px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-sm">
               <i data-lucide="download" class="w-4 h-4"></i>
-              <span>Exporter JSON</span>
+              <span>${i18n.t('exportJson','Exporter JSON')}</span>
             </button>
             <button onclick="TranslationsModule.importJSON()" class="sari-btn px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-sm">
               <i data-lucide="upload" class="w-4 h-4"></i>
@@ -90,7 +92,7 @@ const TranslationsModule = {
               <input 
                 type="text" 
                 value="${this.state.searchQuery}"
-                oninput="TranslationsModule.handleSearch(this.value)"
+                oninput="TranslationsModule.state.searchQuery=this.value" onkeydown="SariUtils.searchKeyHandler(event,()=>TranslationsModule.render())"
                 placeholder="Ex: appName, stock, Facture, الجزائر, Tender..."
                 class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue"
               />
@@ -100,7 +102,7 @@ const TranslationsModule = {
           <div class="flex items-end">
             <div class="w-full text-xs bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded border flex justify-between items-center">
               <span><strong>Clés actives :</strong> <span class="font-mono-tech font-bold text-sari-blue">${allKeys.length}</span></span>
-              <span><strong>Surcharge custom :</strong> <span class="font-mono-tech font-bold text-sari-lime-dark">${Object.keys(this.state.customTranslations).length}</span></span>
+              <span><strong>${i18n.t('customOverride','Surcharge personnalisée :')}</strong> <span class="font-mono-tech font-bold text-sari-lime-dark">${Object.keys(this.state.customTranslations).length}</span></span>
             </div>
           </div>
         </div>
@@ -110,7 +112,7 @@ const TranslationsModule = {
           <table class="w-full text-left border-collapse sari-table text-sm">
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                <th class="p-3 w-48">Clé Identifiant (Key)</th>
+                <th class="p-3 w-48">${i18n.t('keyIdentifier','Clé Identifiant (Key)')}</th>
                 <th class="p-3">Français (FR - LTR)</th>
                 <th class="p-3">العربية (AR - RTL)</th>
                 <th class="p-3">English (EN - LTR)</th>
@@ -262,8 +264,9 @@ const TranslationsModule = {
     TRANSLATIONS.ar[key] = arVal;
     TRANSLATIONS.en[key] = enVal;
 
-    // Save override to customTranslations in IndexedDB
+    // Persist every language in the database; settings override is retained for backward-compatible backups.
     this.state.customTranslations[key] = { fr: frVal, ar: arVal, en: enVal };
+    for(const [language,value] of Object.entries(this.state.customTranslations[key]))await sariDB.save('translationTexts',{id:`ui:${key}:${language}`,scope:'ui',translationKey:key,sourceText:frVal,language,value,updatedAt:new Date().toISOString(),updatedBy:auth.currentUser?.id});
 
     try {
       const s = await window.sariDB.getById('settings', 'app-settings') || { id: 'app-settings' };
@@ -284,7 +287,7 @@ const TranslationsModule = {
   },
 
   async resetKey(key) {
-    if (!confirm(`Réinitialiser la clé [${key}] aux valeurs officielles par défaut ?`)) return;
+    if (!await DialogManager.confirm(`Réinitialiser la clé [${key}] aux valeurs officielles par défaut ?`)) return;
 
     delete this.state.customTranslations[key];
     try {
@@ -384,6 +387,7 @@ const TranslationsModule = {
     TRANSLATIONS.en[key] = enVal;
 
     this.state.customTranslations[key] = { fr: frVal, ar: arVal, en: enVal };
+    for(const [language,value] of Object.entries(this.state.customTranslations[key]))await sariDB.save('translationTexts',{id:`ui:${key}:${language}`,scope:'ui',translationKey:key,sourceText:frVal,language,value,updatedAt:new Date().toISOString(),updatedBy:auth.currentUser?.id});
 
     try {
       const s = await window.sariDB.getById('settings', 'app-settings') || { id: 'app-settings' };
@@ -398,11 +402,16 @@ const TranslationsModule = {
     await this.render();
   },
 
-  exportJSON() {
+  openAudit(){const staticMissing={fr:[],ar:[],en:[]};const keys=new Set(Object.keys(TRANSLATIONS.fr));for(const lang of ['fr','ar','en'])for(const key of keys)if(!TRANSLATIONS[lang]?.[key])staticMissing[lang].push(key);const runtime=window.UICopy?.audit(document.getElementById('sari-main-view'))||[],root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[92vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge">i18n QA</span><h3 class="text-xl font-extrabold mt-2">Rapport de couverture des traductions</h3></div><button onclick="app.closeModalRoot()">×</button></header><div class="grid md:grid-cols-3 gap-3 my-4">${['fr','ar','en'].map(lang=>`<div class="p-4 border rounded-xl"><b>${lang.toUpperCase()}</b><p class="text-2xl font-black ${staticMissing[lang].length?'text-red-600':'text-green-600'}">${staticMissing[lang].length}</p><small>clés statiques manquantes</small></div>`).join('')}</div><h4 class="font-extrabold">Textes dynamiques/non marqués détectés (${runtime.length})</h4><p class="text-xs text-slate-500">Cette liste prévient les régressions : ajoutez les expressions légitimes au dictionnaire ou à UICopy.</p><table class="w-full text-xs mt-3"><thead><tr><th class="text-left">Texte source</th><th>Occurrences</th><th>Couverture auto</th></tr></thead><tbody>${runtime.slice(0,300).map(row=>`<tr class="border-t"><td class="p-2">${SariUtils.escapeHtml(row.text)}</td><td>${row.count}</td><td>${UICopy.phrases[row.text]?'Oui':'À traduire'}</td></tr>`).join('')}</tbody></table></div></div>`;},
+
+  async exportJSON() {
     const pack = {
       exportedAt: new Date().toISOString(),
-      appName: 'SARI Système - Trilingual Language Pack',
-      defaultTranslations: TRANSLATIONS,
+      formatVersion: 2,
+      appName: 'SARI Système - Database Language Pack',
+      translations: TRANSLATIONS,
+      translationTexts: await sariDB.getAll('translationTexts'),
+      entityTranslations: await sariDB.getAll('entityTranslations'),
       customOverrides: this.state.customTranslations
     };
     const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' });
@@ -427,18 +436,12 @@ const TranslationsModule = {
       const reader = new FileReader();
       reader.onload = async (evt) => {
         try {
-          const pack = JSON.parse(evt.target.result);
-          if (pack.customOverrides) {
-            this.state.customTranslations = { ...this.state.customTranslations, ...pack.customOverrides };
-            Object.keys(pack.customOverrides).forEach(k => {
-              TRANSLATIONS.fr[k] = pack.customOverrides[k].fr;
-              TRANSLATIONS.ar[k] = pack.customOverrides[k].ar;
-              TRANSLATIONS.en[k] = pack.customOverrides[k].en;
-            });
-            const s = await window.sariDB.getById('settings', 'app-settings') || { id: 'app-settings' };
-            s.customTranslations = this.state.customTranslations;
-            await window.sariDB.save('settings', s);
-          }
+          const pack = JSON.parse(evt.target.result),dictionary=pack.translations||pack.defaultTranslations||{};
+          for(const [language,values] of Object.entries(dictionary))for(const [key,value] of Object.entries(values)){TRANSLATIONS[language]??={};TRANSLATIONS[language][key]=value;await sariDB.save('translationTexts',{id:`ui:${key}:${language}`,scope:'ui',translationKey:key,sourceText:dictionary.fr?.[key]||value,language,value,updatedAt:new Date().toISOString(),updatedBy:auth.currentUser?.id});}
+          for(const row of pack.translationTexts||[])await sariDB.save('translationTexts',row);
+          for(const row of pack.entityTranslations||[])await sariDB.save('entityTranslations',row);
+          if(pack.customOverrides){this.state.customTranslations={...this.state.customTranslations,...pack.customOverrides};for(const [key,values] of Object.entries(pack.customOverrides))for(const [language,value] of Object.entries(values)){TRANSLATIONS[language]??={};TRANSLATIONS[language][key]=value;await sariDB.save('translationTexts',{id:`ui:${key}:${language}`,scope:'ui',translationKey:key,sourceText:values.fr||value,language,value,updatedAt:new Date().toISOString()});}const settings=await sariDB.getById('settings','app-settings')||{id:'app-settings'};settings.customTranslations=this.state.customTranslations;await sariDB.save('settings',settings);}
+          await DynamicI18n.init();
           window.app.showToast('Traductions importées et appliquées !', 'success');
           if (window.i18n) window.i18n.translateDOM();
           await this.render();
@@ -455,6 +458,5 @@ const TranslationsModule = {
 if (typeof window !== 'undefined') {
   window.TranslationsModule = TranslationsModule;
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = TranslationsModule;
-}
+
+export {};
