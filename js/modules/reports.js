@@ -24,6 +24,11 @@ const ReportsModule = {
     this.state.tenders = await window.sariDB.getAll('tenders');
     this.state.customers = await window.sariDB.getAll('customers');
     [this.state.suppliers,this.state.purchaseDocuments,this.state.documents,this.state.missions,this.state.annotations]=await Promise.all(['suppliers','purchaseDocuments','documents','missions','reportAnnotations'].map(s=>sariDB.getAll(s)));
+    await window.FiscalYearManager?.init?.().catch(() => []);
+    if (window.FiscalYearManager && !window.FiscalYearManager.isAll) {
+      this.state.orders = window.FiscalYearManager.filter(this.state.orders, 'orders');
+      this.state.purchaseDocuments = window.FiscalYearManager.filter(this.state.purchaseDocuments, 'purchaseDocuments');
+    }
     const appSettings=await sariDB.getById('settings','app-settings')||{};
     this.state.reportHeaderHtml=appSettings.reportHeaderHtml||'';
     this.state.reportRowHtml=appSettings.reportRowHtml||'';

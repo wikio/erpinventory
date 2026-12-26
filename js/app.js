@@ -126,6 +126,7 @@ class SariApp {
       this.initializeSidebarMenus();
       this.updateNavigationPermissions();
       this.applySidebarPreference();
+      await this.startupStage('exercices-fiscaux',()=>window.FiscalYearManager?.mountSelector?.(),{timeoutMs:8000,critical:false});
 
       const hash = window.location.hash.replace('#', '');
       await this.startupStage('module-initial',()=>this.navigate(Object.prototype.hasOwnProperty.call(this.modules,hash)?hash:'dashboard'),{timeoutMs:20000,critical:true});
@@ -229,7 +230,7 @@ class SariApp {
       {id:'operations',key:'menuOperations',label:i18n.t('menuOperations'),icon:'blocks',items:['inventory','inventoryOps','importExport','tenders']},
       {id:'commerce',key:'menuCommerce',label:i18n.t('menuCommerce'),icon:'shopping-bag',items:['sales','purchases','customers','suppliers']},
       {id:'people',key:'menuPeople',label:i18n.t('menuPeople'),icon:'users-round',items:['hr','payslips','leaves','contracts','occasionalWorkers','tasks','portal']},
-      {id:'analysis',key:'menuAnalytics',label:i18n.t('menuAnalytics'),icon:'chart-no-axes-combined',items:['reports','ged','taxes','cnas','casnos']},
+      {id:'analysis',key:'menuAnalytics',label:i18n.t('menuAnalytics'),icon:'chart-no-axes-combined',items:['reports','fiscalYears','ged','taxes','cnas','casnos']},
       {id:'admin',key:'menuAdministration',label:i18n.t('menuAdministration'),icon:'settings-2',items:['bulkImport','api','users','commerceDirection','companyMinutes','masterData','translations','auditLogs','settings']}
     ];
     const saved=JSON.parse(localStorage.getItem('sari_submenus')||'{}');

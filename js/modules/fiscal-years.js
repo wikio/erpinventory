@@ -1,0 +1,619 @@
+/**
+ * FiscalYearsModule — Exercices fiscaux & clôtures annuelles.
+ *
+ * Vue d'ensemble des exercices, fiche annuelle (ventes, achats, stock,
+ * trésorerie, paie, fiscalité, bilan lié), contrôles de clôture, clôture
+ * provisoire/définitive, réouverture motivée, rapports annuels horodatés
+ * et comparaison N / N-1. Voir docs/fiscal-years.md.
+ */
+const FiscalYearsModule = {
+  state: {
+    tab: 'overview',
+    selectedYearId: '',
+    compareYearId: '',
+    comparePreviousId: '',
+    data: {},
+    reports: []
+  },
+
+  core() { return window.SariCore?.fiscal; },
+  manager() { return window.FiscalYearManager; },
+  can(action) { try { return Boolean(window.auth?.can('fiscalYears', action)); } catch (error) { return false; } },
+
+  async loadData() {
+    const manager = this.manager();
+    if (manager) await manager.init().catch(() => []);
+    const stores = ['orders', 'purchaseDocuments', 'stockMovements', 'inventoryCounts', 'paymentTransactions', 'taxRecords', 'payslips', 'documents', 'fiscalYearReports'];
+    const rows = await Promise.all(stores.map(store => window.sariDB.getAll(store).catch(() => [])));
+    this.state.data = Object.fromEntries(stores.map((store, index) => [store, rows[index] || []]));
+    this.state.reports = this.state.data.fiscalYearReports || [];
+    const years = manager?.years || [];
+    if (!this.state.selectedYearId || !years.some(year => year.id === this.state.selectedYearId)) {
+      this.state.selectedYearId = (!manager?.isAll && manager?.activeYear?.id) || years[0]?.id || '';
+    }
+    if (!this.state.compareYearId && this.state.selectedYearId) this.state.compareYearId = this.state.selectedYearId;
+  },
+
+  summaryFor(selection) {
+    return this.core().summarizeFiscalYear(this.state.data, this.manager()?.years || [], selection || 'all');
+  },
+
+  yearById(id) { return (this.manager()?.years || []).find(year => year.id === id) || null; },
+
+  linkedBilan(year) {
+    if (!year) return null;
+    const records = this.state.data.taxRecords || [];
+    return records.find(record => record.type === 'BILAN' && (record.fiscalYearId === year.id || String(record.period || '').startsWith(String(year.code)))) || null;
+  },
+
+  async render(containerId = 'sari-main-view') {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    await this.loadData();
+    const manager = this.manager();
+    const tabs = [
+      ['overview', i18n.t('fiscalOverview', 'Vue d’ensemble')],
+      ['records', i18n.t('fiscalAnnualFile', 'Fiche annuelle')],
+      ['closing', i18n.t('fiscalClosingControls', 'Contrôles & clôture')],
+      ['reports', i18n.t('annualReports', 'Rapports annuels')],
+      ['compare', i18n.t('fiscalComparison', 'Comparaison N / N-1')]
+    ];
+    container.innerHTML = `<div class="space-y-5" id="fiscal-years-root">
+      <section class="sari-tile p-5 sari-grid-pattern flex flex-col xl:flex-row justify-between gap-4">
+        <div>
+          <span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('menuAnalytics', 'Analyse & fiscalité')}</span>
+          <h2 class="text-2xl font-extrabold mt-2">${i18n.t('fiscalYears', 'Exercices fiscaux')}</h2>
+          <p class="text-sm text-slate-500">${i18n.t('fiscalYearsDescription', 'Séparation logique des pièces par exercice (base unique), clôture annuelle et bilan relié aux justificatifs.')}</p>
+          <p class="text-xs text-slate-400 mt-1"><span id="fiscal-years-selection-label">${SariUtils.escapeHtml(manager?.selectionLabel() || '')}</span></p>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          ${manager ? manager.selectorHtml('FiscalYearsModule.onGlobalSelection(this.value)') : ''}
+          ${this.can('create') ? `<button onclick="FiscalYearsModule.openEditor()" class="sari-btn px-4 py-2 bg-sari-blue text-white"><i data-lucide="calendar-plus"></i>${i18n.t('newFiscalYear', 'Nouvel exercice')}</button>` : ''}
+        </div>
+      </section>
+      <nav class="sari-tile p-2 flex flex-wrap gap-2">${tabs.map(([id, label]) => `<button onclick="FiscalYearsModule.state.tab='${id}';FiscalYearsModule.render()" class="sari-btn px-4 py-2 ${this.state.tab === id ? 'bg-sari-blue text-white' : ''}">${label}</button>`).join('')}</nav>
+      <div id="fiscal-years-tab-body">${this.renderTab()}</div>
+    </div>`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    if (this.state.tab === 'reports') this.mountLinkedBilan();
+  },
+
+  async onGlobalSelection(value) {
+    const manager = this.manager();
+    if (manager) {
+      manager.selection = value || 'all';
+      if (!manager.isAll) this.state.selectedYearId = manager.selection;
+      try { localStorage.setItem('sari_active_fiscal_year', manager.selection); } catch (error) { /* ignore */ }
+      manager.refreshSelectorUi();
+    }
+    await this.render();
+  },
+
+  renderTab() {
+    return { overview: () => this.overviewHtml(), records: () => this.recordsHtml(), closing: () => this.closingHtml(), reports: () => this.reportsHtml(), compare: () => this.compareHtml() }[this.state.tab]?.() || '';
+  },
+
+  money(value) { return i18n.formatCurrency(Number(value || 0)); },
+  qty(value) { return Number(value || 0).toLocaleString(i18n.currentLang === 'ar' ? 'ar-DZ' : i18n.currentLang === 'en' ? 'en-GB' : 'fr-DZ'); },
+
+  /* ---------------- Vue d'ensemble (tous les exercices) ---------------- */
+  overviewHtml() {
+    const manager = this.manager();
+    const years = manager?.years || [];
+    const consolidated = this.summaryFor('all');
+    const cards = [
+      [i18n.t('consolidatedRevenueHt', 'CA HT consolidé (tous exercices)'), this.money(consolidated.sales.ht)],
+      [i18n.t('consolidatedPurchasesHt', 'Achats HT consolidés'), this.money(consolidated.purchases.ht)],
+      [i18n.t('consolidatedGrossMargin', 'Marge brute indicative consolidée'), this.money(consolidated.grossMargin)],
+      [`${i18n.t('fiscalYears', 'Exercices')}`, years.length]
+    ];
+    const rows = years.map(year => {
+      const summary = this.summaryFor(year.id);
+      const pieces = Object.values(summary.documentCounts).reduce((sum, value) => sum + value, 0);
+      return `<tr class="border-t hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer" onclick="FiscalYearsModule.openYear('${year.id}')">
+        <td class="p-3 font-mono-tech font-bold text-sari-blue">${SariUtils.escapeHtml(year.code)}</td>
+        <td>${i18n.formatDate(year.startDate)} → ${i18n.formatDate(year.endDate)}</td>
+        <td><span class="sari-badge ${manager.statusBadgeClass(year.status)}">${SariUtils.escapeHtml(manager.statusLabel(year.status))}</span></td>
+        <td class="text-right">${this.money(summary.sales.ht)}</td>
+        <td class="text-right">${this.money(summary.purchases.ht)}</td>
+        <td class="text-right font-bold">${this.money(summary.grossMargin)}</td>
+        <td class="text-center">${this.qty(pieces)}</td>
+        <td class="text-right"><button class="doc-action" onclick="event.stopPropagation();FiscalYearsModule.openYear('${year.id}')">${i18n.t('consult', 'Consulter')}</button></td>
+      </tr>`;
+    }).join('');
+    return `<div class="space-y-5">
+      <section class="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">${cards.map(([label, value]) => `<article class="sari-tile p-4"><small class="text-slate-500 font-bold">${label}</small><b class="block text-xl mt-1">${value}</b></article>`).join('')}</section>
+      <section class="sari-tile overflow-x-auto"><table class="w-full sari-table text-sm min-w-[900px]">
+        <thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-3">${i18n.t('fiscalYear', 'Exercice')}</th><th>${i18n.t('period', 'Période')}</th><th>${i18n.t('status', 'Statut')}</th><th class="text-right">CA HT</th><th class="text-right">Achats HT</th><th class="text-right">${i18n.t('grossMargin', 'Marge brute')}</th><th class="text-center">${i18n.t('piecesCount', 'Pièces')}</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="8" class="p-8 text-center text-slate-400">${i18n.t('noFiscalYear', 'Aucun exercice fiscal. Créez le premier exercice ou enregistrez une pièce : l’année sera ouverte automatiquement.')}</td></tr>`}</tbody>
+      </table></section>
+    </div>`;
+  },
+
+  openYear(id) { this.state.selectedYearId = id; this.state.tab = 'records'; this.render(); },
+
+  yearSelectorHtml(field, onchange) {
+    const years = this.manager()?.years || [];
+    return `<select class="doc-input" onchange="${onchange}">${years.map(year => `<option value="${year.id}" ${this.state[field] === year.id ? 'selected' : ''}>${SariUtils.escapeHtml(year.code)} — ${SariUtils.escapeHtml(year.name || '')}</option>`).join('')}</select>`;
+  },
+
+  /* ---------------- Fiche annuelle ---------------- */
+  recordsHtml() {
+    const year = this.yearById(this.state.selectedYearId);
+    if (!year) return `<section class="sari-tile p-8 text-center text-slate-400">${i18n.t('noFiscalYearSelected', 'Sélectionnez d’abord un exercice dans la vue d’ensemble.')}</section>`;
+    const summary = this.summaryFor(year.id);
+    const bilan = this.linkedBilan(year);
+    const manager = this.manager();
+    const sectionCard = (title, icon, rows, drillKey) => `<section class="sari-tile p-5">
+      <h3 class="font-extrabold flex items-center gap-2"><i data-lucide="${icon}" class="w-4 h-4 text-sari-blue"></i>${title}</h3>
+      <div class="mt-3 space-y-2">${rows.map(([label, value]) => `<div class="flex justify-between gap-3 text-sm border-b border-dashed pb-1"><span class="text-slate-500">${label}</span><b>${value}</b></div>`).join('')}</div>
+      ${drillKey ? `<button onclick="FiscalYearsModule.openDrill('${drillKey}')" class="sari-btn px-3 py-1.5 bg-sari-blue/10 text-sari-blue text-xs font-bold mt-3"><i data-lucide="paperclip"></i>${i18n.t('viewSupportingPieces', 'Justificatifs')}</button>` : ''}
+    </section>`;
+    return `<div class="space-y-5">
+      <section class="sari-tile p-5 flex flex-col md:flex-row justify-between gap-4">
+        <div>
+          <span class="sari-badge ${manager.statusBadgeClass(year.status)}">${SariUtils.escapeHtml(manager.statusLabel(year.status))}</span>
+          <h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(year.name || `Exercice ${year.code}`)}</h3>
+          <p class="text-sm text-slate-500">${i18n.formatDate(year.startDate)} → ${i18n.formatDate(year.endDate)} • ${SariUtils.escapeHtml(year.currency || 'DZD')}${year.previousFiscalYearId ? ` • ${i18n.t('previousFiscalYear', 'Exercice précédent')} : ${SariUtils.escapeHtml(this.yearById(year.previousFiscalYearId)?.code || '—')}` : ''}</p>
+          ${year.closedAt ? `<p class="text-xs text-slate-400 mt-1">${i18n.t('closedAt', 'Clôturé le')} ${i18n.formatDate(year.closedAt)} ${year.closedBy ? `• ${SariUtils.escapeHtml(year.closedBy)}` : ''}</p>` : ''}
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="doc-label">${i18n.t('fiscalYear', 'Exercice')}${this.yearSelectorHtml('selectedYearId', "FiscalYearsModule.state.selectedYearId=this.value;FiscalYearsModule.render()")}</label>
+          ${this.can('edit') ? `<button onclick="FiscalYearsModule.openEditor('${year.id}')" class="sari-btn px-4 py-2 bg-slate-800 text-white"><i data-lucide="pencil"></i>${i18n.t('edit', 'Modifier')}</button>` : ''}
+          <button onclick="FiscalYearsModule.state.tab='closing';FiscalYearsModule.render()" class="sari-btn px-4 py-2 bg-sari-amber text-slate-900"><i data-lucide="lock"></i>${i18n.t('closingProcess', 'Clôture')}</button>
+        </div>
+      </section>
+      <div class="grid xl:grid-cols-2 gap-4">
+        ${sectionCard(i18n.t('salesSection', 'Ventes'), 'shopping-bag', [
+          ['Chiffre d’affaires HT', this.money(summary.sales.ht)],
+          ['TVA collectée (factures)', this.money(summary.sales.tva)],
+          ['Chiffre d’affaires TTC', this.money(summary.sales.ttc)],
+          [`${i18n.t('invoicesCount', 'Factures commerciales')}`, this.qty(summary.sales.count)],
+          [`${i18n.t('creditNotes', 'Avoirs clients')}`, `${this.qty(summary.creditNotes.count)} • ${this.money(summary.creditNotes.ttc)}`],
+          [`FAR (exclus des résultats)`, `${this.qty(summary.far.count)} • ${this.money(summary.far.ttc)}`]
+        ], 'sales')}
+        ${sectionCard(i18n.t('purchasesSection', 'Achats'), 'receipt-text', [
+          ['Achats HT', this.money(summary.purchases.ht)],
+          ['TVA déductible (factures)', this.money(summary.purchases.tva)],
+          ['Achats TTC', this.money(summary.purchases.ttc)],
+          [`${i18n.t('purchaseInvoicesCount', 'Factures fournisseurs')}`, this.qty(summary.purchases.count)],
+          [`${i18n.t('goodsReceipts', 'Bons de réception')}`, this.qty(summary.purchaseCountsByType.goods_receipt || 0)],
+          [`${i18n.t('purchaseOrders', 'Commandes d’achat')}`, this.qty(summary.purchaseCountsByType.purchase_order || 0)]
+        ], 'purchases')}
+        ${sectionCard(i18n.t('stockSection', 'Stocks'), 'package', [
+          [`${i18n.t('stockEntries', 'Entrées (quantités)')}`, this.qty(summary.stock.inQuantity)],
+          [`${i18n.t('stockExits', 'Sorties (quantités)')}`, this.qty(summary.stock.outQuantity)],
+          [`${i18n.t('movements', 'Mouvements')}`, this.qty(summary.stock.movementCount)],
+          [`${i18n.t('physicalInventories', 'Inventaires physiques')}`, this.qty(summary.stock.inventoryCount)]
+        ], 'stock')}
+        ${sectionCard(i18n.t('treasurySection', 'Trésorerie'), 'landmark', [
+          [`${i18n.t('collections', 'Encaissements')}`, this.money(summary.treasury.collected)],
+          [`${i18n.t('disbursements', 'Décaissements')}`, this.money(summary.treasury.disbursed)],
+          [`${i18n.t('customerReceivables', 'Créances clients (indicatif)')}`, this.money(summary.treasury.customerReceivables)],
+          [`${i18n.t('supplierPayables', 'Dettes fournisseurs (indicatif)')}`, this.money(summary.treasury.supplierPayables)],
+          [`${i18n.t('grossMargin', 'Marge brute indicative')}`, this.money(summary.grossMargin)]
+        ], 'treasury')}
+        ${sectionCard(i18n.t('payrollSection', 'Paie & charges sociales'), 'users-round', [
+          [`${i18n.t('grossSalaries', 'Salaires bruts')}`, this.money(summary.payroll.gross)],
+          [`${i18n.t('netSalaries', 'Salaires nets')}`, this.money(summary.payroll.net)],
+          ['CNAS salarié', this.money(summary.payroll.cnasEmployee)],
+          ['CNAS employeur', this.money(summary.payroll.cnasEmployer)],
+          [`${i18n.t('payslips', 'Fiches de paie')}`, this.qty(summary.payroll.count)]
+        ], 'payroll')}
+        ${sectionCard(i18n.t('taxSection', 'Fiscalité'), 'scale', [
+          ['TVA collectée (déclarations)', this.money(summary.taxes.vatCollected)],
+          ['TVA déductible (déclarations)', this.money(summary.taxes.vatDeductible)],
+          [`${i18n.t('vatNet', 'TVA nette')}`, this.money(summary.taxes.vatNet)],
+          [`${i18n.t('totalAmountDue', 'Montants dus déclarés')}`, this.money(summary.taxes.amountDue)],
+          [`${i18n.t('declarations', 'Déclarations')}`, this.qty(summary.taxes.count)]
+        ], 'taxes')}
+      </div>
+      <section class="sari-tile p-5">
+        <div class="flex flex-wrap justify-between gap-3">
+          <h3 class="font-extrabold flex items-center gap-2"><i data-lucide="book-open-check" class="w-4 h-4 text-sari-blue"></i>${i18n.t('linkedBalanceSheet', 'Bilan annuel associé')}</h3>
+          ${bilan ? `<button onclick="FiscalYearsModule.openBilan()" class="sari-btn px-3 py-1.5 bg-sari-blue text-white text-xs font-bold">${SariUtils.escapeHtml(bilan.referenceCode || i18n.t('viewBalanceSheet', 'Voir le bilan'))}</button>` : `<span class="text-xs text-slate-400">${i18n.t('noLinkedBalanceSheet', 'Aucun bilan (taxRecords type BILAN) rattaché à cet exercice. Créez-le dans Fiscalité avec la période de l’exercice.')}</span>`}
+        </div>
+        ${bilan ? `<div id="fiscal-linked-bilan" class="mt-4"><p class="text-sm text-slate-500">${i18n.t('balanceSheetLoading', 'Chargement du bilan depuis le module Fiscalité…')}</p></div>` : ''}
+      </section>
+    </div>`;
+  },
+
+  async mountLinkedBilan() {
+    const year = this.yearById(this.state.selectedYearId);
+    const bilan = year ? this.linkedBilan(year) : null;
+    const host = document.getElementById('fiscal-linked-bilan');
+    if (!bilan || !host) return;
+    try {
+      const taxes = window.TaxesModule || await window.SariModuleLoader?.load('taxes');
+      const bilanActif = taxes?.bilanTotal?.(bilan, 'actif');
+      const bilanPassif = taxes?.bilanTotal?.(bilan, 'passif');
+      host.innerHTML = `<div class="grid sm:grid-cols-3 gap-3 text-sm">
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60"><small class="text-slate-500">${i18n.t('totalAssets', 'Total actif')}</small><b class="block">${this.money(bilanActif)}</b></div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60"><small class="text-slate-500">${i18n.t('totalLiabilities', 'Total passif')}</small><b class="block">${this.money(bilanPassif)}</b></div>
+        <div class="p-3 rounded-xl ${Math.abs(bilanActif - bilanPassif) < .01 ? 'bg-green-50 dark:bg-green-900/20' : 'bg-amber-50 dark:bg-amber-900/20'}"><small class="text-slate-500">${i18n.t('balanceGap', 'Écart actif/passif')}</small><b class="block">${this.money(bilanActif - bilanPassif)}</b></div>
+      </div>`;
+    } catch (error) {
+      host.innerHTML = `<p class="text-sm text-slate-500">${SariUtils.escapeHtml(bilan.referenceCode || bilan.id)} • ${i18n.t('period', 'Période')} ${SariUtils.escapeHtml(bilan.period || '')}</p>`;
+    }
+  },
+
+  async openBilan() {
+    const year = this.yearById(this.state.selectedYearId);
+    const bilan = year ? this.linkedBilan(year) : null;
+    if (!bilan) return;
+    await window.SariModuleLoader?.load('taxes').catch(() => null);
+    await window.TaxesModule?.viewRecord?.(bilan.id);
+  },
+
+  /* ---------------- Justificatifs drill-down ---------------- */
+  drillConfig(key) {
+    const summary = this.summaryFor(this.state.selectedYearId);
+    const map = {
+      sales: { store: 'orders', ids: summary.sales.sourceIds, title: 'Factures de vente & avoirs' },
+      purchases: { store: 'purchaseDocuments', ids: summary.purchases.sourceIds, title: 'Factures fournisseurs' },
+      stock: { store: 'stockMovements', ids: summary.stock.sourceIds, title: 'Mouvements de stock' },
+      treasury: { store: 'paymentTransactions', ids: summary.treasury.sourceIds, title: 'Transactions de trésorerie' },
+      taxes: { store: 'taxRecords', ids: summary.taxes.sourceIds, title: 'Déclarations fiscales' },
+      payroll: { store: 'payslips', ids: summary.payroll.sourceIds, title: 'Fiches de paie' }
+    };
+    return map[key] || { store: 'orders', ids: [], title: key };
+  },
+
+  sourceLabel(store, record) {
+    if (!record) return '—';
+    if (store === 'orders') return record.customerName || '—';
+    if (store === 'purchaseDocuments') return record.supplierName || '—';
+    if (store === 'paymentTransactions') return record.partnerName || record.documentReference || '—';
+    if (store === 'payslips') return record.employeeName || '—';
+    if (store === 'taxRecords') return `${record.type || ''} • ${record.period || ''}`;
+    if (store === 'stockMovements') return record.productName || record.productId || record.referenceCode || '—';
+    return record.referenceCode || record.id;
+  },
+
+  sourceAmount(store, record) {
+    if (store === 'taxRecords') return this.money(record.amountDue);
+    if (store === 'payslips') return this.money(record.netPayable);
+    if (store === 'stockMovements') return `${record.type === 'out' ? '−' : '+'}${this.qty(record.quantity)}`;
+    return record.total !== undefined ? this.money(record.total) : this.money(record.amount);
+  },
+
+  governedGedCount(record) {
+    const docs = this.state.data.documents || [];
+    return docs.filter(doc => (doc.links || []).some(link => link.recordId === record.id)).length;
+  },
+
+  openDrill(key) {
+    const config = this.drillConfig(key);
+    const byId = new Map((this.state.data[config.store] || []).map(row => [row.id, row]));
+    const rows = config.ids.map(id => byId.get(id)).filter(Boolean);
+    const root = document.getElementById('sari-modal-root');
+    root.innerHTML = `<div class="fixed inset-0 z-[115] sari-modal-backdrop flex items-center justify-center p-3"><section class="sari-tile w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6">
+      <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('supportingDocuments', 'Justificatifs')}</span><h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(config.title)}</h3><p class="text-xs text-slate-500">${rows.length} pièce(s) • exercice ${SariUtils.escapeHtml(this.yearById(this.state.selectedYearId)?.code || '')}</p></div><button onclick="app.closeModalRoot()" class="p-2"><i data-lucide="x"></i></button></header>
+      <div class="overflow-x-auto mt-4"><table class="w-full sari-table text-sm min-w-[720px]"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-2">${i18n.t('reference', 'Référence')}</th><th>${i18n.t('date', 'Date')}</th><th>${i18n.t('partner', 'Partenaire')}</th><th class="text-right">${i18n.t('amount', 'Montant')}</th><th>${i18n.t('ged', 'GED')}</th><th></th></tr></thead>
+      <tbody>${rows.map(record => `<tr class="border-t"><td class="p-2 font-mono-tech font-bold text-sari-blue">${SariUtils.escapeHtml(record.referenceCode || record.id)}</td><td>${i18n.formatDate(window.SariCore.fiscal.businessDateOf(config.store, record))}</td><td>${SariUtils.escapeHtml(this.sourceLabel(config.store, record))}</td><td class="text-right font-bold">${this.sourceAmount(config.store, record)}</td><td>${this.governedGedCount(record)}</td><td><div class="flex gap-1 justify-end"><button class="doc-action" onclick="FiscalYearsModule.openSource('${config.store}','${record.id}')">${i18n.t('consult', 'Voir')}</button><button class="doc-action" onclick="FiscalYearsModule.openGed('${config.store}','${record.id}')"><i data-lucide="paperclip"></i>GED</button></div></td></tr>`).join('') || `<tr><td colspan="6" class="p-6 text-center text-slate-400">Aucun justificatif.</td></tr>`}</tbody></table></div>
+    </section></div>`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  recordTypeFor(store) {
+    return { orders: 'order', purchaseDocuments: 'purchaseDocument', taxRecords: 'taxRecord', payslips: 'payslip', stockMovements: 'stockMovement', inventoryCounts: 'inventoryCount', paymentTransactions: 'paymentTransaction' }[store] || store;
+  },
+
+  async openSource(store, id) {
+    app.closeModalRoot();
+    const record = (this.state.data[store] || []).find(row => row.id === id);
+    if (!record) return;
+    try {
+      if (store === 'orders') return await window.DocumentLifecycle.open('order', id);
+      if (store === 'purchaseDocuments') return await window.DocumentLifecycle.open('purchaseDocument', id);
+      if (store === 'taxRecords') { await window.SariModuleLoader?.load('taxes').catch(() => null); return await window.TaxesModule?.viewRecord?.(id); }
+      if (store === 'stockMovements') { await window.SariModuleLoader?.load('inventoryOps').catch(() => null); return await window.InventoryOpsModule?.viewMovement?.(id); }
+      if (store === 'inventoryCounts') { await window.SariModuleLoader?.load('inventoryOps').catch(() => null); return await window.InventoryOpsModule?.viewCount?.(id); }
+    } catch (error) { console.warn('[FiscalYears] source opener fallback:', error); }
+    this.openGed(store, id);
+  },
+
+  openGed(store, id) {
+    const record = (this.state.data[store] || []).find(row => row.id === id);
+    window.DocumentManager?.open(this.recordTypeFor(store), id, record?.referenceCode || id);
+  },
+
+  /* ---------------- Contrôles & clôture ---------------- */
+  closingHtml() {
+    const year = this.yearById(this.state.selectedYearId);
+    if (!year) return `<section class="sari-tile p-8 text-center text-slate-400">${i18n.t('noFiscalYearSelected', 'Sélectionnez d’abord un exercice.')}</section>`;
+    const controls = this.core().runClosingControls(this.state.data, this.manager()?.years || [], year);
+    const errors = controls.filter(control => !control.ok && control.severity === 'error').length;
+    const warnings = controls.filter(control => !control.ok && control.severity === 'warning').length;
+    const manager = this.manager();
+    const transitionButtons = (this.core().FISCAL_YEAR_TRANSITIONS[year.status] || []).map(toStatus => {
+      const reopen = toStatus === 'open' && ['closed', 'closed_provisional', 'archived'].includes(year.status);
+      const allowed = reopen ? this.can('reopen') : (toStatus === 'open' ? this.can('edit') : this.can('close'));
+      const labels = { preparation: 'Passer en préparation', open: reopen ? 'Réouvrir l’exercice' : 'Ouvrir l’exercice', closing: 'Lancer la clôture', closed_provisional: 'Clôturer provisoirement', closed: 'Clôturer définitivement', archived: 'Archiver' };
+      return `<button ${allowed ? '' : 'disabled title="Permission requise"'} onclick="FiscalYearsModule.transitionYear('${year.id}','${toStatus}')" class="sari-btn px-4 py-2 ${reopen ? 'bg-red-600 text-white' : toStatus.startsWith('closed') ? 'bg-slate-800 text-white' : 'bg-sari-blue text-white'} disabled:opacity-40">${labels[toStatus] || toStatus}</button>`;
+    }).join('');
+    return `<div class="space-y-5">
+      <section class="sari-tile p-5 flex flex-col md:flex-row justify-between gap-4">
+        <div>
+          <span class="sari-badge ${manager.statusBadgeClass(year.status)}">${SariUtils.escapeHtml(manager.statusLabel(year.status))}</span>
+          <h3 class="text-xl font-extrabold mt-2">Exercice ${SariUtils.escapeHtml(year.code)} — ${i18n.t('closingProcess', 'Processus de clôture')}</h3>
+          <p class="text-sm text-slate-500">${errors} erreur(s) • ${warnings} avertissement(s) • ${controls.filter(control => control.ok).length}/${controls.length} contrôles OK</p>
+          <p class="text-xs text-slate-400 mt-1">${i18n.t('closingLockNote', 'Après clôture définitive, les pièces deviennent non modifiables et non supprimables ; les corrections passent par des avoirs, factures rectificatives ou régularisations sur l’exercice suivant.')}</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="doc-label">${i18n.t('fiscalYear', 'Exercice')}${this.yearSelectorHtml('selectedYearId', "FiscalYearsModule.state.selectedYearId=this.value;FiscalYearsModule.render()")}</label>
+          ${transitionButtons}
+          ${this.can('close') ? `<button onclick="FiscalYearsModule.openNextYear('${year.id}')" class="sari-btn px-4 py-2 bg-sari-lime text-slate-900"><i data-lucide="calendar-plus"></i>${i18n.t('openNextFiscalYear', 'Ouvrir l’exercice suivant')}</button>` : ''}
+        </div>
+      </section>
+      <section class="sari-tile p-5 space-y-2">
+        ${controls.map(control => `<div class="flex flex-wrap justify-between gap-3 p-3 rounded-xl border ${control.ok ? 'border-green-200 dark:border-green-900/50' : control.severity === 'error' ? 'border-red-300 bg-red-50 dark:bg-red-900/10' : control.severity === 'warning' ? 'border-amber-300 bg-amber-50 dark:bg-amber-900/10' : ''}">
+          <div class="flex items-center gap-2"><i data-lucide="${control.ok ? 'check-circle-2' : control.severity === 'info' ? 'info' : 'alert-triangle'}" class="w-4 h-4 ${control.ok ? 'text-green-600' : 'text-amber-600'}"></i><b class="text-sm">${SariUtils.escapeHtml(control.label)}</b></div>
+          <div class="flex items-center gap-2"><span class="sari-badge">${this.qty(control.count)}</span>${control.sourceIds.length ? `<button class="doc-action" onclick="FiscalYearsModule.openControlSources('${control.code}')">${i18n.t('viewSupportingPieces', 'Justificatifs')}</button>` : ''}</div>
+        </div>`).join('')}
+      </section>
+      ${(year.history || []).length ? `<section class="sari-tile p-5"><h3 class="font-extrabold mb-3">${i18n.t('fiscalYearHistory', 'Historique des changements de statut')}</h3>${[...year.history].reverse().map(entry => `<div class="text-sm border-b border-dashed py-2 flex flex-wrap justify-between gap-2"><span><b>${SariUtils.escapeHtml(entry.fromStatus || '—')} → ${SariUtils.escapeHtml(entry.toStatus || '')}</b> ${entry.reason ? `• ${SariUtils.escapeHtml(entry.reason)}` : ''}</span><small class="text-slate-400">${i18n.formatDate(entry.at)} • ${SariUtils.escapeHtml(entry.by || '')}</small></div>`).join('')}</section>` : ''}
+    </div>`;
+  },
+
+  openControlSources(code) {
+    const year = this.yearById(this.state.selectedYearId);
+    const controls = this.core().runClosingControls(this.state.data, this.manager()?.years || [], year);
+    const control = controls.find(item => item.code === code);
+    if (!control) return;
+    const wanted = new Set(control.sourceIds);
+    const collect = (store) => (this.state.data[store] || []).filter(row => wanted.has(row.id)).map(row => ({ store, record: row }));
+    const rows = [...collect('orders'), ...collect('purchaseDocuments'), ...collect('taxRecords'), ...collect('payslips'), ...collect('paymentTransactions'), ...collect('stockMovements')];
+    const root = document.getElementById('sari-modal-root');
+    root.innerHTML = `<div class="fixed inset-0 z-[115] sari-modal-backdrop flex items-center justify-center p-3"><section class="sari-tile w-full max-w-3xl max-h-[92vh] overflow-y-auto p-6">
+      <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-amber-100 text-amber-800">${i18n.t('closingControls', 'Contrôle de clôture')}</span><h3 class="text-lg font-extrabold mt-2">${SariUtils.escapeHtml(control.label)}</h3><p class="text-xs text-slate-500">${rows.length} pièce(s) concernée(s)</p></div><button onclick="app.closeModalRoot()" class="p-2"><i data-lucide="x"></i></button></header>
+      <div class="mt-4 space-y-2">${rows.map(({ store, record }) => `<div class="flex justify-between gap-3 p-3 border rounded-xl"><span class="text-sm"><b class="font-mono-tech text-sari-blue">${SariUtils.escapeHtml(record.referenceCode || record.id)}</b> • ${SariUtils.escapeHtml(this.sourceLabel(store, record))}</span><button class="doc-action" onclick="FiscalYearsModule.openSource('${store}','${record.id}')">${i18n.t('consult', 'Voir')}</button></div>`).join('') || '<p class="text-sm text-slate-400">Aucune pièce (contrôle par produit ou global).</p>'}</div>
+    </section></div>`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  async transitionYear(id, toStatus) {
+    const year = this.yearById(id);
+    if (!year) return;
+    const core = this.core();
+    if (!core.canTransitionFiscalYear(year.status, toStatus)) return app.showToast(i18n.t('invalidFiscalTransition', 'Transition de statut non autorisée.'), 'error');
+    const isReopen = toStatus === 'open' && ['closed', 'closed_provisional', 'archived'].includes(year.status);
+    let reason = '';
+    if (isReopen) {
+      const values = await DialogManager.form(i18n.t('reopenFiscalYear', 'Réouvrir l’exercice'), [
+        { name: 'reason', label: i18n.t('reopenReasonRequired', 'Motif obligatoire (journalisé)'), required: true }
+      ]);
+      if (!values) return;
+      reason = values.reason;
+    } else if (!await DialogManager.confirm(`${i18n.t('confirmTransition', 'Confirmer le passage')} ${year.code} → ${this.manager().statusLabel(toStatus)} ?`)) return;
+    const fromStatus = year.status;
+    const actor = window.auth?.currentUser || {};
+    year.status = toStatus;
+    year.history = [...(year.history || []), { fromStatus, toStatus, at: new Date().toISOString(), by: actor.name || actor.username || 'system', reason: reason || undefined }];
+    if (toStatus.startsWith('closed')) { year.closedAt = new Date().toISOString(); year.closedBy = actor.name || actor.username || 'system'; }
+    if (isReopen) { year.reopenReason = reason; year.closedAt = null; year.closedBy = null; }
+    if (toStatus === 'open' && !year.openedAt) { year.openedAt = new Date().toISOString(); year.openedBy = actor.id || 'system'; }
+    year.updatedAt = new Date().toISOString();
+    await window.sariDB.save('fiscalYears', year);
+    await window.sariDB.save('auditLogs', {
+      id: `audit-${crypto.randomUUID()}`, affectedRecordId: year.id, documentId: year.id,
+      documentType: 'fiscalYear', referenceCode: year.code, user: actor.name || actor.username || 'SARI Système',
+      actingUserId: actor.id || 'system', role: window.auth?.currentRole || 'system',
+      action: `FISCAL_YEAR_${toStatus.toUpperCase()}`, module: 'FiscalYears',
+      fromStatus, toStatus, description: `Exercice ${year.code} : ${fromStatus} → ${toStatus}${reason ? ` • ${reason}` : ''}`,
+      timestamp: new Date().toISOString(), changes: []
+    }).catch(() => {});
+    await this.manager().reload();
+    if (toStatus.startsWith('closed')) await this.generateReport(year.id, { silent: true });
+    app.showToast(`${i18n.t('fiscalYear', 'Exercice')} ${year.code} : ${this.manager().statusLabel(toStatus)}`, 'success');
+    await this.render();
+  },
+
+  async openNextYear(id) {
+    const year = this.yearById(id);
+    if (!year) return;
+    const nextCode = String(Number(year.code) + 1);
+    if (this.yearById(this.core().fiscalYearIdForCode(nextCode))) return app.showToast(i18n.t('nextFiscalYearExists', 'L’exercice suivant existe déjà.'), 'info');
+    const actor = window.auth?.currentUser || {};
+    const next = this.core().createFiscalYear(nextCode, {
+      previousFiscalYearId: year.id,
+      openedAt: new Date().toISOString(), openedBy: actor.id || 'system',
+      history: [{ fromStatus: null, toStatus: 'open', at: new Date().toISOString(), by: actor.name || actor.username || 'system', reason: `Ouverture après clôture de l’exercice ${year.code}. Reports : stocks, soldes clients/fournisseurs, banques et immobilisations sont repris par rattachement à la nouvelle année (voir rapport de clôture).` }]
+    });
+    await window.sariDB.save('fiscalYears', next);
+    await this.manager().reload();
+    app.showToast(`${i18n.t('fiscalYearOpened', 'Exercice ouvert')} : ${nextCode}`, 'success');
+    this.state.selectedYearId = next.id;
+    await this.render();
+  },
+
+  /* ---------------- Rapports annuels ---------------- */
+  checksum(text) {
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index++) { hash ^= text.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+    return `fnv1a-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+  },
+
+  async generateReport(yearId, { silent = false } = {}) {
+    const year = this.yearById(yearId || this.state.selectedYearId);
+    if (!year) return null;
+    const summary = this.summaryFor(year.id);
+    const controls = this.core().runClosingControls(this.state.data, this.manager()?.years || [], year);
+    const versions = this.state.reports.filter(report => report.fiscalYearId === year.id);
+    const version = versions.reduce((max, report) => Math.max(max, Number(report.version || 0)), 0) + 1;
+    const bilan = this.linkedBilan(year);
+    const actor = window.auth?.currentUser || {};
+    const payload = { summary, controls, bilanTaxRecordId: bilan?.id || null };
+    const report = {
+      id: `fiscal-report-${year.code}-v${version}-${Date.now()}`,
+      fiscalYearId: year.id, fiscalYearCode: year.code, version, kind: 'annual',
+      statusAtGeneration: year.status,
+      generatedAt: new Date().toISOString(),
+      generatedBy: actor.name || actor.username || 'system',
+      generatedById: actor.id || 'system',
+      ...payload,
+      carryForward: {
+        customerReceivables: summary.treasury.customerReceivables,
+        supplierPayables: summary.treasury.supplierPayables,
+        stockExitQuantity: summary.stock.outQuantity,
+        vatNet: summary.taxes.vatNet
+      },
+      integrityHash: this.checksum(JSON.stringify(payload))
+    };
+    await window.sariDB.save('fiscalYearReports', report);
+    this.state.reports = [report, ...this.state.reports];
+    if (!silent) app.showToast(`${i18n.t('annualReportGenerated', 'Rapport annuel généré')} v${version}`, 'success');
+    return report;
+  },
+
+  reportsHtml() {
+    const year = this.yearById(this.state.selectedYearId);
+    const reports = [...this.state.reports].sort((a, b) => String(b.generatedAt || '').localeCompare(String(a.generatedAt || '')));
+    const rows = reports.map(report => `<tr class="border-t"><td class="p-3 font-mono-tech font-bold text-sari-blue">${SariUtils.escapeHtml(report.fiscalYearCode || '')}</td><td>v${report.version || 1}</td><td>${i18n.formatDate(report.generatedAt)}</td><td>${SariUtils.escapeHtml(report.generatedBy || '')}</td><td>${SariUtils.escapeHtml(report.statusAtGeneration || '')}</td><td class="font-mono-tech text-xs">${SariUtils.escapeHtml(report.integrityHash || '—')}</td>
+      <td><div class="flex gap-1 justify-end"><button class="doc-action" onclick="FiscalYearsModule.downloadReport('${report.id}')"><i data-lucide="download"></i>JSON</button><button class="doc-action" onclick="FiscalYearsModule.exportReportCsv('${report.id}')">CSV</button></div></td></tr>`).join('');
+    return `<div class="space-y-5">
+      <section class="sari-tile p-5 flex flex-col md:flex-row justify-between gap-4">
+        <div><h3 class="font-extrabold text-lg">${i18n.t('annualReports', 'Rapports annuels')}</h3><p class="text-sm text-slate-500">${i18n.t('annualReportsDescription', 'Chaque génération fige une version horodatée du dossier annuel (synthèse, contrôles, bilan associé, empreinte d’intégrité).')}</p></div>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="doc-label">${i18n.t('fiscalYear', 'Exercice')}${this.yearSelectorHtml('selectedYearId', "FiscalYearsModule.state.selectedYearId=this.value;FiscalYearsModule.render()")}</label>
+          ${this.can('generate') ? `<button onclick="FiscalYearsModule.generateAndRender()" class="sari-btn px-4 py-2 bg-sari-blue text-white"><i data-lucide="file-text"></i>${i18n.t('generateAnnualReport', 'Générer le rapport')}</button>` : ''}
+          ${year ? `<button onclick="FiscalYearsModule.exportYearCsv()" class="sari-btn px-4 py-2 bg-slate-800 text-white"><i data-lucide="sheet"></i>${i18n.t('exportCsv', 'Export CSV')}</button>` : ''}
+        </div>
+      </section>
+      <section class="sari-tile overflow-x-auto"><table class="w-full sari-table text-sm min-w-[850px]"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-3">${i18n.t('fiscalYear', 'Exercice')}</th><th>Version</th><th>${i18n.t('generatedAt', 'Généré le')}</th><th>${i18n.t('generatedBy', 'Par')}</th><th>${i18n.t('statusAtGeneration', 'Statut à la génération')}</th><th>${i18n.t('integrityHash', 'Empreinte')}</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="7" class="p-8 text-center text-slate-400">${i18n.t('noAnnualReport', 'Aucun rapport annuel généré pour le moment.')}</td></tr>`}</tbody></table></section>
+      ${year && this.linkedBilan(year) ? `<section class="sari-tile p-5"><div class="flex justify-between gap-3"><h3 class="font-extrabold">${i18n.t('linkedBalanceSheet', 'Bilan annuel associé')}</h3><button class="doc-action" onclick="FiscalYearsModule.openBilan()">${i18n.t('consult', 'Voir dans Fiscalité')}</button></div><div id="fiscal-linked-bilan" class="mt-4"></div></section>` : ''}
+    </div>`;
+  },
+
+  async generateAndRender() { await this.generateReport(this.state.selectedYearId); await this.render(); },
+
+  downloadReport(id) {
+    const report = this.state.reports.find(item => item.id === id);
+    if (!report) return;
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `dossier-annuel-${report.fiscalYearCode}-v${report.version}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  },
+
+  summaryCsvRows(summary) {
+    return [
+      ['Section', 'Indicateur', 'Montant HT', 'TVA', 'Montant TTC', 'Nombre de pièces'],
+      ['Ventes', 'Factures commerciales (avoirs déduits)', summary.sales.ht, summary.sales.tva, summary.sales.ttc, summary.sales.count],
+      ['Ventes', 'FAR exclus des résultats', summary.far.ht, summary.far.tva, summary.far.ttc, summary.far.count],
+      ['Achats', 'Factures fournisseurs', summary.purchases.ht, summary.purchases.tva, summary.purchases.ttc, summary.purchases.count],
+      ['Trésorerie', 'Encaissements', '', '', summary.treasury.collected, summary.treasury.sourceIds.length],
+      ['Trésorerie', 'Décaissements', '', '', summary.treasury.disbursed, ''],
+      ['Trésorerie', 'Créances clients (indicatif)', '', '', summary.treasury.customerReceivables, ''],
+      ['Trésorerie', 'Dettes fournisseurs (indicatif)', '', '', summary.treasury.supplierPayables, ''],
+      ['Paie', 'Salaires bruts', summary.payroll.gross, '', summary.payroll.net, summary.payroll.count],
+      ['Fiscalité', 'TVA nette déclarée', '', '', summary.taxes.vatNet, summary.taxes.count],
+      ['Synthèse', 'Marge brute indicative', summary.grossMargin, '', '', '']
+    ];
+  },
+
+  exportReportCsv(id) {
+    const report = this.state.reports.find(item => item.id === id);
+    if (!report?.summary) return;
+    if (window.SariUtils?.exportToCSV) SariUtils.exportToCSV(this.summaryCsvRows(report.summary), `dossier-annuel-${report.fiscalYearCode}-v${report.version}.csv`);
+  },
+
+  exportYearCsv() {
+    const year = this.yearById(this.state.selectedYearId);
+    if (!year) return;
+    if (window.SariUtils?.exportToCSV) SariUtils.exportToCSV(this.summaryCsvRows(this.summaryFor(year.id)), `exercice-${year.code}.csv`);
+  },
+
+  /* ---------------- Comparaison ---------------- */
+  compareHtml() {
+    const years = this.manager()?.years || [];
+    if (!years.length) return `<section class="sari-tile p-8 text-center text-slate-400">${i18n.t('noFiscalYear', 'Aucun exercice fiscal configuré.')}</section>`;
+    const currentId = this.state.compareYearId || this.state.selectedYearId;
+    let previousId = this.state.comparePreviousId;
+    if (!previousId || previousId === currentId) {
+      const current = this.yearById(currentId);
+      previousId = current?.previousFiscalYearId || years.find(year => year.id !== currentId)?.id || '';
+    }
+    const current = this.summaryFor(currentId);
+    const previous = previousId ? this.summaryFor(previousId) : null;
+    const rows = previous ? this.core().compareFiscalSummaries(current, previous) : [];
+    const pct = value => value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${value}%`;
+    return `<div class="space-y-5">
+      <section class="sari-tile p-5 flex flex-col md:flex-row gap-3 md:items-end">
+        <div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('fiscalComparison', 'Comparaison N / N-1')}</span><h3 class="font-extrabold text-lg mt-2">${i18n.t('compareFiscalYears', 'Comparer deux exercices')}</h3></div>
+        <label class="doc-label">${i18n.t('currentFiscalYear', 'Exercice courant')} ${this.yearSelectorHtml('compareYearId', "FiscalYearsModule.state.compareYearId=this.value;FiscalYearsModule.state.comparePreviousId='';FiscalYearsModule.render()")}</label>
+        <label class="doc-label">${i18n.t('previousFiscalYear', 'Exercice précédent')} ${this.yearSelectorHtml('comparePreviousId', "FiscalYearsModule.state.comparePreviousId=this.value;FiscalYearsModule.render()")}</label>
+      </section>
+      <section class="sari-tile overflow-x-auto"><table class="w-full sari-table text-sm min-w-[760px]"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-3">${i18n.t('indicator', 'Indicateur')}</th><th class="text-right">${SariUtils.escapeHtml(this.yearById(currentId)?.code || '')}</th><th class="text-right">${SariUtils.escapeHtml(this.yearById(previousId)?.code || '—')}</th><th class="text-right">${i18n.t('variation', 'Variation')}</th><th class="text-right">%</th></tr></thead>
+      <tbody>${rows.map(row => `<tr class="border-t"><td class="p-3">${SariUtils.escapeHtml(row.label)}</td><td class="text-right font-bold">${this.money(row.current)}</td><td class="text-right text-slate-500">${this.money(row.previous)}</td><td class="text-right ${row.delta < 0 ? 'text-red-600' : 'text-green-600'} font-bold">${row.delta > 0 ? '+' : ''}${this.money(row.delta)}</td><td class="text-right ${row.delta < 0 ? 'text-red-600' : 'text-green-600'}">${pct(row.deltaPercent)}</td></tr>`).join('') || `<tr><td colspan="5" class="p-8 text-center text-slate-400">${i18n.t('noComparisonWithoutTwoYears', 'Deux exercices sont nécessaires pour comparer.')}</td></tr>`}</tbody></table></section>
+    </div>`;
+  },
+
+  /* ---------------- Éditeur d'exercice ---------------- */
+  async openEditor(id = '') {
+    const years = this.manager()?.years || [];
+    const existing = id ? this.yearById(id) : null;
+    const root = document.getElementById('sari-modal-root');
+    const yearValue = existing?.code || String(new Date().getFullYear());
+    root.innerHTML = `<div class="fixed inset-0 z-[120] sari-modal-backdrop flex items-center justify-center p-3"><form onsubmit="FiscalYearsModule.saveEditor(event,'${existing?.id || ''}')" class="sari-tile w-full max-w-2xl p-6 max-h-[94vh] overflow-y-auto">
+      <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('fiscalYears', 'Exercices fiscaux')}</span><h3 class="text-xl font-extrabold mt-2">${existing ? i18n.t('editFiscalYear', 'Modifier l’exercice') : i18n.t('newFiscalYear', 'Nouvel exercice')}</h3></div><button type="button" onclick="app.closeModalRoot()" class="p-2"><i data-lucide="x"></i></button></header>
+      <div class="grid md:grid-cols-2 gap-3 mt-5">
+        <label class="doc-label">${i18n.t('fiscalYearCode', 'Code / année')} *<input id="fy-code" value="${SariUtils.escapeHtml(yearValue)}" ${existing ? 'readonly' : ''} class="doc-input" placeholder="2026" required></label>
+        <label class="doc-label">${i18n.t('name', 'Libellé')}<input id="fy-name" value="${SariUtils.escapeHtml(existing?.name || '')}" class="doc-input" placeholder="Exercice fiscal 2026"></label>
+        <label class="doc-label">${i18n.t('startDate', 'Date de début')} *<input id="fy-start" type="date" value="${existing?.startDate || `${yearValue}-01-01`}" class="doc-input" required></label>
+        <label class="doc-label">${i18n.t('endDate', 'Date de fin')} *<input id="fy-end" type="date" value="${existing?.endDate || `${yearValue}-12-31`}" class="doc-input" required></label>
+        <label class="doc-label">${i18n.t('currency', 'Devise')}<select id="fy-currency" class="doc-input">${['DZD', 'EUR', 'USD'].map(code => `<option ${code === (existing?.currency || 'DZD') ? 'selected' : ''}>${code}</option>`).join('')}</select></label>
+        <label class="doc-label">${i18n.t('previousFiscalYear', 'Exercice précédent')}<select id="fy-previous" class="doc-input"><option value="">—</option>${years.filter(year => year.id !== existing?.id).map(year => `<option value="${year.id}" ${year.id === existing?.previousFiscalYearId ? 'selected' : ''}>${SariUtils.escapeHtml(year.code)}</option>`).join('')}</select></label>
+        <label class="doc-label">${i18n.t('status', 'Statut')}<select id="fy-status" class="doc-input">${['preparation', 'open'].map(status => `<option value="${status}" ${status === (existing?.status || 'open') ? 'selected' : ''}>${SariUtils.escapeHtml(this.manager().statusLabel(status))}</option>`).join('')}</select></label>
+      </div>
+      <p class="text-xs text-slate-400 mt-3">${i18n.t('fiscalYearRangeHelp', 'Les dates restent configurables (premier exercice incomplet, période exceptionnelle). Les chevauchements entre exercices sont refusés.')}</p>
+      <footer class="flex justify-end gap-2 mt-5 pt-4 border-t"><button type="button" onclick="app.closeModalRoot()" class="sari-btn px-5 bg-slate-200 text-slate-800">${i18n.t('cancel', 'Annuler')}</button><button class="sari-btn px-5 bg-sari-blue text-white">${i18n.t('save', 'Enregistrer')}</button></footer>
+    </form></div>`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  async saveEditor(event, id = '') {
+    event.preventDefault();
+    const core = this.core();
+    const code = document.getElementById('fy-code').value.trim();
+    const startDate = document.getElementById('fy-start').value;
+    const endDate = document.getElementById('fy-end').value;
+    if (!code || !startDate || !endDate || startDate > endDate) return app.showToast(i18n.t('invalidFiscalYearRange', 'Période d’exercice invalide.'), 'error');
+    const candidate = { startDate, endDate };
+    const overlap = (this.manager()?.years || []).find(year => year.id !== id && core.fiscalYearRangesOverlap(candidate, year));
+    if (overlap) return app.showToast(`${i18n.t('fiscalYearOverlap', 'Chevauchement refusé avec l’exercice')} ${overlap.code}.`, 'error');
+    const existing = id ? this.yearById(id) : null;
+    const actor = window.auth?.currentUser || {};
+    const record = {
+      ...(existing || {}),
+      id: existing?.id || core.fiscalYearIdForCode(code),
+      code: existing?.code || code,
+      name: document.getElementById('fy-name').value.trim() || `Exercice fiscal ${code}`,
+      startDate, endDate,
+      currency: document.getElementById('fy-currency').value,
+      previousFiscalYearId: document.getElementById('fy-previous').value || null,
+      status: existing?.status || document.getElementById('fy-status').value,
+      openedAt: existing?.openedAt || new Date().toISOString(),
+      openedBy: existing?.openedBy || actor.id || 'system',
+      closedAt: existing?.closedAt || null,
+      closedBy: existing?.closedBy || null,
+      history: existing?.history || [{ toStatus: document.getElementById('fy-status').value, at: new Date().toISOString(), by: actor.name || actor.username || 'system', reason: 'Création manuelle.' }],
+      updatedAt: new Date().toISOString()
+    };
+    await window.sariDB.save('fiscalYears', record);
+    await this.manager().reload();
+    // Re-stamp pieces so ranges changed by the user take effect immediately.
+    await window.sariDB.assignFiscalYearFields?.().catch(() => 0);
+    app.closeModalRoot();
+    app.showToast(`${i18n.t('fiscalYear', 'Exercice')} ${record.code} ${i18n.t('savedSuccessfully', 'enregistré avec succès.')}`, 'success');
+    this.state.selectedYearId = record.id;
+    await this.render();
+  }
+};
+window.FiscalYearsModule = FiscalYearsModule;
+
+export {};

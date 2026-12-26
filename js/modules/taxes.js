@@ -17,6 +17,7 @@ const TaxesModule = {
   async render(containerId='sari-main-view'){
     const container=document.getElementById(containerId);if(!container)return;
     [this.state.records,this.state.payments,this.state.accounts,this.state.orders,this.state.purchases,this.state.customers,this.state.suppliers,this.state.products,this.state.settings]=await Promise.all(['taxRecords','g50Payments','bankAccounts','orders','purchaseDocuments','customers','suppliers','products','settings'].map(store=>store==='settings'?sariDB.getById('settings','app-settings'):sariDB.getAll(store)));
+    await window.FiscalYearManager?.init?.().catch(()=>[]);
     this.state.inspections=OptionCatalog.options('taxInspectionOffice');
     const rows=window.SariCore.ordering.stableOrder(this.filteredRecords());
     container.innerHTML=`<div class="space-y-5"><section class="sari-tile p-5 sari-grid-pattern flex flex-col md:flex-row justify-between gap-4"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">Fiscalité algérienne</span><h2 class="text-2xl font-extrabold mt-2">Déclarations & obligations fiscales</h2><p class="text-sm text-slate-500">G50, IBS, bilans algériens, paiements et preuves GED.</p></div><div class="flex flex-wrap gap-2"><button onclick="TaxesModule.openEditor('', 'G50')" class="sari-btn px-4 py-2 bg-sari-blue text-white">+ G50</button><button onclick="TaxesModule.openEditor('', 'IBS')" class="sari-btn px-4 py-2 bg-sari-amber text-slate-900">+ IBS</button><button onclick="TaxesModule.openEditor('', 'BILAN')" class="sari-btn px-4 py-2 bg-slate-800 text-white">${i18n.t('addBilan','+ Bilan')}</button><button onclick="TaxesModule.manageInspections()" class="sari-btn px-4 py-2 bg-sari-lime text-slate-900"><i data-lucide="building-2"></i>${i18n.t('taxInspections','Inspections fiscales')}</button></div></section>
@@ -25,7 +26,7 @@ const TaxesModule = {
       ${this.paymentsOverview(rows)}<div id="tax-modal"></div></div>`;
     window.SariIcons?.hydrate();
   },
-  filteredRecords(){return this.state.records.filter(record=>this.state.tab==='g50'?record.type==='G50':this.state.tab==='ibs'?record.type==='IBS':['BILAN','ADMIN'].includes(record.type));},
+  filteredRecords(){return this.state.records.filter(record=>(!window.FiscalYearManager||window.FiscalYearManager.matches(record,'taxRecords'))&&(this.state.tab==='g50'?record.type==='G50':this.state.tab==='ibs'?record.type==='IBS':['BILAN','ADMIN'].includes(record.type)));},
   inspectionLabel(id){const office=this.state.inspections.find(item=>item.id===id||item.value===id);return office?.name?.[i18n.currentLang]||office?.name?.fr||id||'—';},
   paymentsFor(recordId){return this.state.payments.filter(payment=>payment.taxRecordId===recordId).sort((a,b)=>new Date(b.paymentDate)-new Date(a.paymentDate));},
   paid(recordId){return window.SariCore.fiscal.paidAmount(recordId,this.state.payments);},
