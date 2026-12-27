@@ -122,4 +122,25 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(moduleSource).toContain('g50ClientsSuppliers');
   });
 
+  it('marks an empty G50 as NEANT: barred PDF pages, NEANT amounts in PDF and Excel', () => {
+    const moduleSource = taxes();
+    // No documents, no payslips and zero totals => néant declaration.
+    expect(moduleSource).toContain('const neant=!salesDocs.length&&!purchaseDocs.length&&!payslips.length');
+    expect(moduleSource).toContain('Number(boxes.totalAPayer||0)===0&&Number(boxes.caHt||0)===0');
+    // PDF: diagonal barring overlay with rotated NEANT on every official page.
+    expect(moduleSource).toContain('.g50-neant-bar{position:absolute');
+    expect(moduleSource).toContain('.g50-neant-bar span{transform:rotate(-30deg)');
+    expect(moduleSource).toContain('g50-neant-bar"><span>NEANT</span>');
+    for (const part of ['g50-p1', 'g50-p2', 'g50-tva', 'g50-annex-clients', 'g50-annex-fourn']) {
+      expect(moduleSource).toContain(`id="${part}"`);
+    }
+    // PDF amounts: zero values render NEANT in every section formatter.
+    expect(moduleSource).not.toContain('f=v=>this.g50FmtDA(v)');
+    expect(moduleSource).toContain("?'NEANT':this.g50FmtDA(v)");
+    // Excel: banner row on official sheets + zero amounts replaced by NEANT.
+    expect(moduleSource).toContain("sheet.rows.unshift(['NEANT — AUCUNE ACTIVITÉ'");
+    expect(moduleSource).toContain("typeof cell==='number'&&cell===0?'NEANT':cell");
+    expect(moduleSource).toContain("if(sheet.name==='Suivi annuel')return;");
+  });
+
 });

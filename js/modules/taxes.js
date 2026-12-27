@@ -218,6 +218,7 @@ const TaxesModule = {
     });
     const office=this.state.inspections.find(item=>item.id===record.taxInspectionOfficeId||item.value===record.taxInspectionOfficeId);
     const signature=record.signatureDataUrl||''; // applied only when the user clicked « Signer » on this declaration
+    const neant=!salesDocs.length&&!purchaseDocs.length&&!payslips.length&&Number(boxes.totalAPayer||0)===0&&Number(boxes.caHt||0)===0;
     return{
       record,kind,boxes,period,year:period.slice(0,4),month:period.slice(5,7),
       register:register||null,
@@ -238,7 +239,7 @@ const TaxesModule = {
       clients:[...clientGroups.values()].sort((a,b)=>String(a.name).localeCompare(String(b.name))),
       salesDocuments:salesDocs.map(doc=>{const amounts=this.g50DocAmountsOf(doc);const customer=this.state.customers.find(item=>item.id===doc.customerId);return{id:doc.id,date:doc.documentDate||doc.createdAt||'',reference:doc.referenceCode||doc.id,customerId:doc.customerId||'',customerName:doc.customerName||customer?.name||'—',taxId:customer?.taxId||customer?.nif||'—',credit:isCredit(doc),ht:this.g50Round2(amounts.ht),tva:this.g50Round2(amounts.tva),ttc:this.g50Round2(amounts.ttc)};}),
       supplierRows,supplierGroups:[...supplierGroups.values()].sort((a,b)=>String(a.name).localeCompare(String(b.name))),
-      signature
+      signature,neant
     };
   },
   g50FmtDA(value){const n=Math.round(Number(value||0));return n?new Intl.NumberFormat('fr-DZ').format(n):'-';},
@@ -250,7 +251,9 @@ const TaxesModule = {
   .g50f .tot td{background:#f1f5f9;font-weight:800;border-top:2px solid #000}
   .g50f .blank{border-bottom:1px dotted #000;min-width:90px;display:inline-block}
   .g50f h1{font-size:15px;text-align:center;margin:4px 0}
-  .g50f .box{border:2px solid #000;padding:5px 7px}`;},
+  .g50f .box{border:2px solid #000;padding:5px 7px}
+  .g50-neant-bar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;background:linear-gradient(to bottom right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px)),linear-gradient(to top right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px))}
+  .g50-neant-bar span{transform:rotate(-30deg);font-size:96px;font-weight:900;letter-spacing:10px;color:rgba(185,28,28,.32);background:rgba(255,255,255,.55);padding:2px 34px;border-top:5px solid rgba(185,28,28,.45);border-bottom:5px solid rgba(185,28,28,.45)}`;},
   g50HeaderHtml(data){
     const h=data.header;
     const esc=value=>SariUtils.escapeHtml(value??'');
@@ -288,7 +291,7 @@ const TaxesModule = {
     </div>`;
   },
   g50SectionTapHtml(data){
-    const b=data.boxes,f=v=>this.g50FmtDA(v);
+    const b=data.boxes,f=v=>data.neant&&Number(v||0)===0?'NEANT':this.g50FmtDA(v);
     const rows=[
       ['Affaires bénéficiant d’une réfaction de 50%',b.tapBase50,b.tapBase50*0.5,'1,5%',b.tapBase50*0.5*0.015],
       ['Affaires bénéficiant d’une réfaction de 30%',b.tapBase30,b.tapBase30*0.7,'1,5%',b.tapBase30*0.7*0.015],
@@ -307,7 +310,7 @@ const TaxesModule = {
     </tbody></table>`;
   },
   g50SectionIbsHtml(data){
-    const b=data.boxes,f=v=>this.g50FmtDA(v);
+    const b=data.boxes,f=v=>data.neant&&Number(v||0)===0?'NEANT':this.g50FmtDA(v);
     return `<table><tbody>
     <tr><td rowspan="3" style="width:11%" class="sec">AP / IBS<br><br>2</td><td class="c" style="width:9%">E1M10<br>E1M20</td><td style="width:34%">Acomptes et solde I.B.S</td><td>Détermination des acomptes et du solde de liquidation</td><td class="c" style="width:14%">A payer (D.A)</td></tr>
     <tr><td></td><td>Solde de liquidation</td><td></td><td class="r">${f(b.ibsAdvance+b.ibsBalance)}</td></tr>
@@ -315,7 +318,7 @@ const TaxesModule = {
     </tbody></table>`;
   },
   g50SectionVfHtml(data){
-    const b=data.boxes,f=v=>this.g50FmtDA(v);
+    const b=data.boxes,f=v=>data.neant&&Number(v||0)===0?'NEANT':this.g50FmtDA(v);
     return `<table><tbody>
     <tr><td rowspan="3" style="width:11%" class="sec">VF<br><br>3</td><td class="c" style="width:9%">C1C10</td><td style="width:44%">Catégories de revenus soumis au versement forfaitaire</td><td class="c" style="width:16%">Revenu imposable</td><td class="c" style="width:8%">Taux</td><td class="c" style="width:13%">A payer (D.A)</td></tr>
     <tr><td></td><td>Traitements, salaires, émoluments, rémunérations diverses</td><td class="r">${f(b.vfBase)}</td><td class="c">2%</td><td class="r">${f(b.vfAmount)}</td></tr>
@@ -323,7 +326,7 @@ const TaxesModule = {
     </tbody></table>`;
   },
   g50SectionIrHtml(data,simplified=false){
-    const b=data.boxes,f=v=>this.g50FmtDA(v);
+    const b=data.boxes,f=v=>data.neant&&Number(v||0)===0?'NEANT':this.g50FmtDA(v);
     const rows=simplified?[
       ['E1L20','IRG / Traitements, salaires, pensions et rentes viagères','Barème',b.irgBase,b.irgAmount],
       ['E1L80','IRG / Autres retenues à la source','20%',b.irgOtherBase,b.irgOtherAmount],
@@ -379,10 +382,11 @@ const TaxesModule = {
     </tr></tbody></table>`;
   },
   g50OfficialHtml(data){
-    const b=data.boxes,f=v=>this.g50FmtDA(v);
+    const b=data.boxes,neant=Boolean(data.neant),f=v=>neant&&Number(v||0)===0?'NEANT':this.g50FmtDA(v);
     const esc=value=>SariUtils.escapeHtml(value??'');
     const simplified=data.kind==='annexe';
     const header=this.g50HeaderHtml(data);
+    const neantBar=neant?'<div class="g50-neant-bar"><span>NEANT</span></div>':'';
     const recapRows=this.g50RecapRows(data).map(([label,code,amount])=>`<tr><td>${esc(label)}</td><td class="c" style="font-size:9px">${esc(code)}</td><td class="r">${f(amount)}</td></tr>`).join('');
     const recapTable=`<table><thead><tr><th colspan="3" class="c">RECAPITULATION (EN D.A)</th></tr></thead><tbody>${recapRows}<tr class="tot"><td colspan="2">MONTANT TOTAL A PAYER</td><td class="r">${f(b.totalAPayer)}</td></tr></tbody></table>`;
     const page2Sections=`<table><tbody>
@@ -441,7 +445,7 @@ const TaxesModule = {
       ${data.supplierGroups.map(g=>`<tr><td>${esc(g.name)}</td><td>${esc(g.taxId)}</td><td class="c">${g.count}</td><td class="r">${f(g.ht)}</td><td class="r">${f(g.tva)}</td><td class="r">${f(g.ttc)}</td></tr>`).join('')||'<tr><td colspan="6" class="c">—</td></tr>'}
       </tbody></table>`;
     return `<style>${this.g50FormCss()}</style><div class="g50f">
-      <div id="g50-p1">${header}
+      <div id="g50-p1" style="${neant?'position:relative':''}">${neantBar}${header}
         <div style="display:grid;gap:8px;margin-top:6px">
           ${this.g50SectionTapHtml(data)}
           ${simplified?'':this.g50SectionIbsHtml(data)}
@@ -450,14 +454,14 @@ const TaxesModule = {
         </div>
         ${simplified?`<div style="display:grid;grid-template-columns:1.2fr .8fr .8fr;margin-top:8px;gap:0;border:1px solid #000"><div>${recapTable}</div><div style="border-left:1px solid #000">${cadres}</div></div>`:''}
       </div>
-      ${simplified?'':`<div id="g50-p2" style="page-break-before:always;break-before:page;margin-top:10px">
+      ${simplified?'':`<div id="g50-p2" style="page-break-before:always;break-before:page;margin-top:10px${neant?';position:relative':''}">${neantBar}
         ${page2Sections}
         <div style="margin-top:8px">${recapTable}</div>
         <div style="margin-top:8px">${cadres}</div>
       </div>
-      <div id="g50-tva" style="page-break-before:always;break-before:page;margin-top:10px">${tvaPage}</div>`}
-      <div id="g50-annex-clients" style="page-break-before:always;break-before:page;margin-top:10px">${clientsPage}</div>
-      <div id="g50-annex-fourn" style="page-break-before:always;break-before:page;margin-top:10px">${fournisseursPage}</div>
+      <div id="g50-tva" style="page-break-before:always;break-before:page;margin-top:10px${neant?';position:relative':''}">${neantBar}${tvaPage}</div>`}
+      <div id="g50-annex-clients" style="page-break-before:always;break-before:page;margin-top:10px${neant?';position:relative':''}">${neantBar}${clientsPage}</div>
+      <div id="g50-annex-fourn" style="page-break-before:always;break-before:page;margin-top:10px${neant?';position:relative':''}">${neantBar}${fournisseursPage}</div>
     </div>`;
   },
   openG50OfficialPreview(data){
@@ -660,6 +664,14 @@ const TaxesModule = {
       ['Période','Référence','CA HT','TVA collectée','TVA déductible','TVA nette','TAP','VF','IRG','AP/IBS','Total dû','Payé','Reste'],
       ...tracking.map(row=>[row.record.period,row.record.referenceCode||'',row.caHt,row.vatCollected,row.vatDeductible,row.tvaNet,row.tap,row.vf,row.irg,row.apIbs,row.total,row.paid,row.remaining])
     ],[12,20,15,15,15,15,13,13,13,13,16,16,16]);
+    if(data.neant){
+      sheets.forEach(sheet=>{
+        if(sheet.name==='Suivi annuel')return;
+        sheet.rows.unshift(['NEANT — AUCUNE ACTIVITÉ','','','','','','','']);
+        sheet.merges=[...(sheet.merges||[]),[1,0,1,7]];
+        sheet.rows=sheet.rows.map((row,rowIndex)=>rowIndex===0?row:row.map(cell=>typeof cell==='number'&&cell===0?'NEANT':cell));
+      });
+    }
     writer.writeWorkbook(sheets,`g50-officielle-${data.period}-${data.kind}.xlsx`);
     app.showToast('G50 Excel généré.','success');
   },
