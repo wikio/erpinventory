@@ -119,13 +119,14 @@ function usage() {
     '  node scripts/manage-users.js deactivate <identifiant>',
     '  node scripts/manage-users.js check <identifiant> [mot de passe]   (teste la connexion sans le navigateur)',
     '  node scripts/manage-users.js enable-demos | disable-demos        (autorise ou refuse les comptes démo)',
+    '  node scripts/manage-users.js reset-demos [mot de passe]            (nouveau mot de passe pour TOUS les comptes démo)',
     `Rôles connus : ${KNOWN_ROLES.join(', ')}`,
   ].join('\n'));
 }
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  if (!cmd || !['list', 'create', 'reset-password', 'reset', 'activate', 'deactivate', 'check', 'enable-demos', 'disable-demos'].includes(cmd)) { usage(); process.exit(cmd ? 2 : 0); }
+  if (!cmd || !['list', 'create', 'reset-password', 'reset', 'activate', 'deactivate', 'check', 'enable-demos', 'disable-demos', 'reset-demos'].includes(cmd)) { usage(); process.exit(cmd ? 2 : 0); }
   const vault = new AuthVault(root, dir);
   console.log(`Base des comptes : ${file}`);
 
@@ -205,6 +206,23 @@ async function main() {
     if (passwordOk) console.log('Le mot de passe est CORRECT : le refus vient du réglage ci-dessus, pas du mot de passe.');
     if (demoDisabled) console.log('Pour utiliser les comptes démo : node scripts\\manage-users.js enable-demos');
     process.exit(1);
+  }
+
+  if (cmd === 'reset-demos') {
+    const [inlinePassword] = args;
+    const secret = inlinePassword || await askPasswordTwice('Nouveau mot de passe pour TOUS les comptes démo (10 caractères min) : ');
+    if (secret.length < 10) { console.error('Mot de passe trop court : 10 caractères minimum.'); process.exit(1); }
+    vault.reloadIfChanged();
+    const demos = vault.data.users.filter((user) => user.isDemo);
+    if (!demos.length) { console.log('Aucun compte démo dans la base.'); process.exit(1); }
+    backup();
+    for (const demo of demos) {
+      demo.activationRequired = false;
+      if (demo.isActive === false) demo.isActive = true;
+      vault.update(demo.id, { password: secret });
+    }
+    console.log(`Mot de passe réinitialisé pour ${demos.length} compte(s) démo : ${demos.map((user) => user.username).join(', ')}. Connexion possible immédiatement.`);
+    return;
   }
 
   if (cmd === 'enable-demos' || cmd === 'disable-demos') {
