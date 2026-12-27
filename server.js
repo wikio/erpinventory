@@ -484,6 +484,7 @@ setInterval(() => {
 server.listen(PORT, HOST, () => {
   console.log(`[SARI Système] Secure ERP server listening on http://${HOST}:${PORT}`);
   console.log(`[Assets] Serving ${STATIC_ROOT} with ETag + Brotli/gzip caching`);
+  console.log(`[Auth] Base des comptes : ${path.join(storagePaths.runtimeRoot, 'auth-vault.json')} (${authVault.list().length} comptes, démos ${authVault.settings().demoAccountsEnabled ? 'activés' : 'désactivés'})`);
   console.log('[Auth] CAPTCHA, scrypt passwords, secure sessions and role-based access enabled');
 });
 

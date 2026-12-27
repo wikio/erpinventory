@@ -52,4 +52,16 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(script).toContain('rawOk');
     expect(source('scripts/repair-auth-vault.js')).toContain("require('../load-env').loadLocalEnvironment(root)");
   });
+
+  it('can test credentials directly against the vault and the server logs its vault path', () => {
+    const script = source('scripts/manage-users.js');
+    expect(script).toContain("cmd === 'check'");
+    expect(script).toContain('vault.verify(username, secret)');
+    // Same misleading 'credentials-invalid' log line can mean a disabled demo
+    // account or an inactive account — check explains which one it is.
+    expect(script).toContain('sans le navigateur');
+    const server = source('server.js');
+    expect(server).toContain('[Auth] Base des comptes :');
+    expect(server).toContain("path.join(storagePaths.runtimeRoot, 'auth-vault.json')");
+  });
 });
