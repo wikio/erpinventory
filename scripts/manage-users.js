@@ -20,6 +20,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const readline = require('readline');
 const { AuthVault } = require('../auth-vault');
 
@@ -117,13 +118,14 @@ function usage() {
     '  node scripts/manage-users.js activate <identifiant>',
     '  node scripts/manage-users.js deactivate <identifiant>',
     '  node scripts/manage-users.js check <identifiant> [mot de passe]   (teste la connexion sans le navigateur)',
+    '  node scripts/manage-users.js enable-demos | disable-demos        (autorise ou refuse les comptes démo)',
     `Rôles connus : ${KNOWN_ROLES.join(', ')}`,
   ].join('\n'));
 }
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  if (!cmd || !['list', 'create', 'reset-password', 'reset', 'activate', 'deactivate', 'check'].includes(cmd)) { usage(); process.exit(cmd ? 2 : 0); }
+  if (!cmd || !['list', 'create', 'reset-password', 'reset', 'activate', 'deactivate', 'check', 'enable-demos', 'disable-demos'].includes(cmd)) { usage(); process.exit(cmd ? 2 : 0); }
   const vault = new AuthVault(root, dir);
   console.log(`Base des comptes : ${file}`);
 
@@ -182,13 +184,38 @@ async function main() {
     vault.reloadIfChanged();
     const found = vault.find(username);
     if (!found) { console.log(`REFUS : compte « ${username} » introuvable dans ${file}`); process.exit(1); }
-    if (found.isActive === false) console.log('Attention : ce compte est INACTIF (connexion refusée même avec le bon mot de passe).');
-    if (found.isDemo && !vault.settings().demoAccountsEnabled) console.log('Attention : compte DÉMO alors que les comptes démo sont désactivés dans les réglages (connexion refusée même avec le bon mot de passe).');
-    const ok = vault.verify(username, secret);
-    console.log(ok ? `OK : connexion acceptée pour « ${found.username} » (rôle ${found.role}).` : 'REFUS : mot de passe incorrect.');
-    process.exit(ok ? 0 : 1);
+    // Compare the password directly (like the server) so the verdict can tell
+    // apart "wrong password" from "right password but refused by a setting".
+    let passwordOk = false;
+    try {
+      const candidate = crypto.scryptSync(String(secret), found.salt, 64);
+      const expected = Buffer.from(found.hash || '', 'hex');
+      passwordOk = candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+    } catch (_) { passwordOk = false; }
+    const reasons = [];
+    if (!passwordOk) reasons.push('mot de passe incorrect');
+    if (found.isActive === false) reasons.push('compte INACTIF');
+    const demoDisabled = Boolean(found.isDemo && !vault.settings().demoAccountsEnabled);
+    if (demoDisabled) reasons.push('compte DÉMO alors que les comptes démo sont désactivés dans les réglages');
+    if (!reasons.length) {
+      console.log(`OK : connexion acceptée pour « ${found.username} » (rôle ${found.role}).`);
+      process.exit(0);
+    }
+    console.log(`REFUS : ${reasons.join(' ; ')}.`);
+    if (passwordOk) console.log('Le mot de passe est CORRECT : le refus vient du réglage ci-dessus, pas du mot de passe.');
+    if (demoDisabled) console.log('Pour utiliser les comptes démo : node scripts\\manage-users.js enable-demos');
+    process.exit(1);
   }
 
+  if (cmd === 'enable-demos' || cmd === 'disable-demos') {
+    backup();
+    if (cmd === 'enable-demos') vault.settings({ demoAccountsEnabled: true, showDemoAccounts: true });
+    else vault.settings({ demoAccountsEnabled: false });
+    console.log(cmd === 'enable-demos'
+      ? 'Comptes démo ACTIVÉS (connexion autorisée + boutons démo affichés sur la page de connexion).'
+      : 'Comptes démo DÉSACTIVÉS (les comptes démo ne peuvent plus se connecter ; les comptes permanents ne sont pas concernés).');
+    return;
+  }
   // activate / deactivate
   const [username] = args;
   if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }

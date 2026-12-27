@@ -56,7 +56,9 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
   it('can test credentials directly against the vault and the server logs its vault path', () => {
     const script = source('scripts/manage-users.js');
     expect(script).toContain("cmd === 'check'");
-    expect(script).toContain('vault.verify(username, secret)');
+    expect(script).toContain('crypto.scryptSync(String(secret), found.salt, 64)');
+    expect(script).toContain("cmd === 'enable-demos'");
+    expect(script).toContain('Le mot de passe est CORRECT');
     // Same misleading 'credentials-invalid' log line can mean a disabled demo
     // account or an inactive account — check explains which one it is.
     expect(script).toContain('sans le navigateur');
