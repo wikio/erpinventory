@@ -149,7 +149,8 @@ async function main() {
       if (!cfg.active) { console.error('Base externe MySQL inactive : définissez SARI_DB_ACTIVE=true dans .env (avec SARI_DB_HOST/NAME/USER/PASSWORD au besoin), puis réessayez.'); process.exit(1); }
       if (cfg.type !== 'mysql') { console.error(`Base externe de type « ${cfg.type} » : les comptes MySQL requièrent SARI_DB_TYPE=mysql.`); process.exit(1); }
       await mysqlManager.ensureUsersTable();
-      console.log(`Mode MySQL : ${cfg.host}:${cfg.port}/${cfg.database} (table users)`);
+      const tableInfo = await mysqlManager.mysqlUsersTableInfo();
+      console.log(`Mode MySQL : ${cfg.host}:${cfg.port}/${cfg.database} (table users) — base réelle du pool : ${tableInfo.database || cfg.database}, colonnes users : ${tableInfo.columnCount}, lignes : ${tableInfo.rowCount}`);
     } catch (error) { console.error(`Connexion MySQL impossible : ${error.message}`); process.exit(1); }
   }
   const backendFind = async (value) => mysqlMode ? mysqlManager.findMysqlUser(value) : vault.find(value);
@@ -274,15 +275,17 @@ async function main() {
     await backup();
     const stats = await mysqlManager.importVaultUsers(vault.data.users);
     const cfg = mysqlManager.publicConfig();
+    const tableInfo = await mysqlManager.mysqlUsersTableInfo();
+    const targetDatabase = tableInfo.database || cfg.database;
     const after = await mysqlManager.listMysqlUsers();
     const byUsername = new Map(after.map((user) => [String(user.username || '').toLowerCase(), user]));
     const nonConforming = vault.data.users.filter((account) => {
       const found = byUsername.get(String(account.username || '').toLowerCase());
       return !found || found.hash !== (account.hash || '') || found.salt !== (account.salt || '') || String(found.role || '').toLowerCase() !== String(account.role || 'readonly').toLowerCase();
     });
-    console.log(`Base MySQL ciblée : ${cfg.host}:${cfg.port}/${cfg.database} (table users) — vérification : ${vault.data.users.length - nonConforming.length}/${vault.data.users.length} comptes du coffre présents et cohérents.`);
+    console.log(`Base MySQL ciblée : ${cfg.host}:${cfg.port}/${targetDatabase} (table users, ${tableInfo.columnCount} colonnes, ${tableInfo.rowCount} lignes) — vérification : ${vault.data.users.length - nonConforming.length}/${vault.data.users.length} comptes du coffre présents et cohérents.`);
     if (nonConforming.length) {
-      console.error(`Comptes non conformes dans ${cfg.database} : ${nonConforming.map((user) => user.username).join(', ')}. Vérifiez que phpMyAdmin affiche bien la base « ${cfg.database} » sur ${cfg.host}:${cfg.port}.`);
+      console.error(`Comptes non conformes dans ${targetDatabase} : ${nonConforming.map((user) => user.username).join(', ')}. Vérifiez que phpMyAdmin affiche bien la base « ${targetDatabase} » sur ${cfg.host}:${cfg.port}.`);
       process.exit(1);
     }
     console.log(`Import terminé : ${stats.imported} créé(s), ${stats.repaired} réparé(s), ${stats.skipped} déjà correct(s)${stats.duplicatesRemoved ? `, ${stats.duplicatesRemoved} doublon(s) décalé(s) supprimé(s)` : ''}. Mots de passe inchangés : les comptes importés/réparés peuvent se connecter immédiatement.`);

@@ -311,12 +311,12 @@ class ExternalDatabaseManager {
   }
 
   publicConfig() {
-    const c = this.config || {},type=c.type || process.env.SARI_DB_TYPE || 'indexeddb',username=c.username || process.env.SARI_DB_USER || '',hasPassword=Boolean(process.env.SARI_DB_PASSWORD || this.sessionSecrets.get(type)),requestedActive=Boolean(c.active || process.env.SARI_DB_ACTIVE === 'true'),credentialsRequired=type!=='mongodb'||Boolean(username),credentialsReady=!credentialsRequired||hasPassword;
+    const c = this.config || {},type=process.env.SARI_DB_TYPE || c.type || 'indexeddb',username=process.env.SARI_DB_USER || c.username || '',hasPassword=Boolean(process.env.SARI_DB_PASSWORD || this.sessionSecrets.get(type)),requestedActive=Boolean(c.active || process.env.SARI_DB_ACTIVE === 'true'),credentialsRequired=type!=='mongodb'||Boolean(username),credentialsReady=!credentialsRequired||hasPassword;
     return {
-      configured: Boolean((c.host || process.env.SARI_DB_HOST) && (c.database || process.env.SARI_DB_NAME)),
+      configured: Boolean((process.env.SARI_DB_HOST || c.host) && (process.env.SARI_DB_NAME || c.database)),
       type,
-      host: c.host || process.env.SARI_DB_HOST || '', port: c.port || process.env.SARI_DB_PORT || '',
-      database: c.database || process.env.SARI_DB_NAME || '', username,
+      host: process.env.SARI_DB_HOST || c.host || '', port: process.env.SARI_DB_PORT || c.port || '',
+      database: process.env.SARI_DB_NAME || c.database || '', username,
       ssl: Boolean(c.ssl || process.env.SARI_DB_SSL === 'true'), poolSize: Number(c.poolSize || process.env.SARI_DB_POOL_SIZE || 10),
       active: requestedActive&&credentialsReady,requestedActive,credentialsReady,
       hasPassword,
@@ -771,6 +771,20 @@ class ExternalDatabaseManager {
     this.usersTableReady = true;
     this.log('info', 'migration.users.ready', 'Table MySQL `users` prête pour les connexions (colonnes auth complétées si besoin).', {});
     return true;
+  }
+
+  async mysqlUsersTableInfo() {
+    const pool = this.getMySqlPool();
+    const [databaseRows] = await pool.execute('SELECT DATABASE() AS databaseName');
+    const [columnRows] = await pool.execute("SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' ORDER BY ORDINAL_POSITION");
+    const [countRows] = await pool.execute('SELECT COUNT(*) AS total FROM `users`');
+    const columns = columnRows.map((row) => row.name);
+    return {
+      database: databaseRows[0]?.databaseName || '',
+      columns,
+      columnCount: columns.length,
+      rowCount: Number(countRows[0]?.total || 0),
+    };
   }
 
   async listMysqlUsers() {

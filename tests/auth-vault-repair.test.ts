@@ -98,6 +98,12 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(db).toContain('duplicatesRemoved');
     expect(db).toContain('async deleteMysqlUserById(mysqlId)');
     expect(script).toContain('Base MySQL ciblée');
+    // A phpMyAdmin table still at 9 columns cannot be the targeted one: the
+    // CLI prints the pool's real DATABASE() plus column/row counts.
+    expect(db).toContain('async mysqlUsersTableInfo()');
+    expect(db).toContain('SELECT DATABASE() AS databaseName');
+    expect(db).toContain("database: process.env.SARI_DB_NAME || c.database");
+    expect(script).toContain('base réelle du pool');
     expect(script).toContain('mysqlManager.importVaultUsers(vault.data.users)');
     // The generic IndexedDB sync must never write the auth-owned users table.
     expect(db).toContain('Synchronisation générique ignorée pour la table users');

@@ -76,6 +76,21 @@ describe('normalized external repository', () => {
 
   it('suspends a persisted active backend after restart when its secret is unavailable',()=>{const root=mkdtempSync(join(tmpdir(),'sari-db-'));temporaryRoots.push(root);const previous=process.env.SARI_DB_PASSWORD;delete process.env.SARI_DB_PASSWORD;try{const repository=new ExternalDatabaseManager(root);repository.config={type:'mysql',host:'db',database:'sari',username:'erp',active:true};expect(repository.publicConfig()).toMatchObject({requestedActive:true,active:false,credentialsReady:false,credentialError:'DB_SECRET_REQUIRED'});expect(()=>repository.effectiveConfig()).toThrow(/mot de passe/);}finally{if(previous===undefined)delete process.env.SARI_DB_PASSWORD;else process.env.SARI_DB_PASSWORD=previous;}});
 
+  it('reports the same env-first target that effectiveConfig connects to',()=>{
+    const root=mkdtempSync(join(tmpdir(),'sari-db-'));temporaryRoots.push(root);
+    const keys=['SARI_DB_TYPE','SARI_DB_HOST','SARI_DB_PORT','SARI_DB_NAME','SARI_DB_USER','SARI_DB_PASSWORD'];
+    const previous=Object.fromEntries(keys.map((key)=>[key,process.env[key]]));
+    try{
+      process.env.SARI_DB_TYPE='mysql';process.env.SARI_DB_HOST='env-host';process.env.SARI_DB_PORT='3307';process.env.SARI_DB_NAME='env-db';process.env.SARI_DB_USER='env-user';process.env.SARI_DB_PASSWORD='env-password';
+      const repository=new ExternalDatabaseManager(root);
+      repository.config={type:'postgresql',host:'file-host',port:5432,database:'file-db',username:'file-user',active:true};
+      expect(repository.publicConfig()).toMatchObject({type:'mysql',host:'env-host',port:'3307',database:'env-db',username:'env-user'});
+      expect(repository.effectiveConfig()).toMatchObject({type:'mysql',host:'env-host',port:3307,database:'env-db',username:'env-user'});
+    }finally{
+      for(const key of keys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}
+    }
+  });
+
   it('pauses queued external-only mutations instead of hammering migrate-batch without a backend',()=>{const sync=readFileSync(join(process.cwd(),'js','sync.js'),'utf8');expect(sync).toContain("if(window.dbAdapter?.currentDriver==='indexeddb'");expect(sync).toContain("err?.code==='DB_SECRET_REQUIRED'");expect(sync).toContain('Queue pass completed:');});
 
   it('never persists passwords in runtime metadata', () => {
