@@ -24,6 +24,10 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
   it('detects external vault repairs by content hash, not mtime', () => {
     const vault = source('auth-vault.js');
     expect(vault).toContain('contentHash(raw)');
+    // Windows/antivirus transient locks (EPERM on rename-over) are retried,
+    // then fall back to a direct write instead of failing the operation.
+    expect(vault).toContain("'EPERM','EBUSY','EACCES'");
+    expect(vault).toContain('Atomics.wait');
     expect(vault).toContain('if(hash===this.fileHash)return false;');
     const server = source('server.js');
     const listHandler = server.indexOf("pathname === '/api/admin/users' && req.method === 'GET'");

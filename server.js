@@ -70,7 +70,14 @@ function persistSessions() {
   try {
     fs.mkdirSync(path.dirname(SESSIONS_FILE), { recursive: true });
     const entries = [...sessions.entries()].map(([token, session]) => [token, { user: { id: session.user?.id || '' }, expiresAt: session.expiresAt }]);
-    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(entries), { mode: 0o600 });
+    const serialized = JSON.stringify(entries);
+    // Same Windows transient-lock tolerance as AuthVault.persist().
+    let lastError = null;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try { fs.writeFileSync(SESSIONS_FILE, serialized, { mode: 0o600 }); lastError = null; break; }
+      catch (error) { lastError = error; try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); } catch (_) {} }
+    }
+    if (lastError) throw lastError;
   } catch (error) { console.warn('[Auth] Session persistence failed:', error.message); }
 }
 function hashApiToken(token) { return crypto.createHash('sha256').update(String(token)).digest('hex'); }

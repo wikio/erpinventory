@@ -68,7 +68,32 @@ class AuthVault{
       return true;
     }catch(_){return false;}
   }
-  persist(value=this.data){fs.mkdirSync(path.dirname(this.file),{recursive:true});const tmp=`${this.file}.${process.pid}.tmp`;const serialized=JSON.stringify(value,null,2);fs.writeFileSync(tmp,serialized,{mode:0o600});fs.renameSync(tmp,this.file);try{fs.chmodSync(this.file,0o600);}catch(_){}this.data=value;this.fileHash=this.contentHash(serialized);this.fileMtime=this.mtime();}
+  persist(value=this.data){
+    fs.mkdirSync(path.dirname(this.file),{recursive:true});
+    const tmp=`${this.file}.${process.pid}.tmp`;
+    const serialized=JSON.stringify(value,null,2);
+    fs.writeFileSync(tmp,serialized,{mode:0o600});
+    // Windows/antivirus transiently lock the target file (EPERM on
+    // rename-over): retry briefly, then fall back to a direct write.
+    const sleepSync=(ms)=>{try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);}catch(_){}};
+    let renamed=false,lastError=null;
+    for(let attempt=0;attempt<15&&!renamed;attempt++){
+      try{fs.renameSync(tmp,this.file);renamed=true;}
+      catch(error){
+        lastError=error;
+        if(!['EPERM','EBUSY','EACCES'].includes(error?.code))throw error;
+        sleepSync(200);
+      }
+    }
+    if(!renamed){
+      try{
+        fs.writeFileSync(this.file,serialized,{mode:0o600});
+        try{fs.unlinkSync(tmp);}catch(_){}
+      }catch(fallbackError){throw lastError||fallbackError;}
+    }
+    try{fs.chmodSync(this.file,0o600);}catch(_){}
+    this.data=value;this.fileHash=this.contentHash(serialized);this.fileMtime=this.mtime();
+  }
   public(user){if(!user)return null;const{salt,hash,...safe}=user;return safe;}
   list(){return this.data.users.map(user=>this.public(user));}find(value){return this.data.users.find(user=>user.id===value||user.username===String(value).toLowerCase()||user.email&&user.email.toLowerCase()===String(value).toLowerCase());}
   verify(username,password){this.reloadIfChanged();const user=this.find(String(username).toLowerCase());if(!user||!user.isActive||(user.isDemo&&!this.data.settings.demoAccountsEnabled))return null;const candidate=crypto.scryptSync(String(password),user.salt,64),expected=Buffer.from(user.hash,'hex');return candidate.length===expected.length&&crypto.timingSafeEqual(candidate,expected)?user:null;}
