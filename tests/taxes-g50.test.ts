@@ -188,4 +188,22 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(writer).toContain('applyBorder="1"');
   });
 
+  it('keeps every G50 button label free of "officielle" in runtime, packs and code fallbacks', () => {
+    const forbidden = ['officielle (PDF)', 'officielle (Excel)', 'Official G50', 'G50 الرسمية'];
+    const runtime = source('js/config.js');
+    const moduleSource = taxes();
+    for (const text of forbidden) {
+      expect(runtime).not.toContain(text);
+      expect(moduleSource).not.toContain(text);
+    }
+    for (const lang of ['fr', 'en', 'ar']) {
+      const pack = JSON.parse(source(`content/translations/${lang}.json`));
+      expect(pack.g50OfficialPdf).toBe('G50 (PDF)');
+      expect(pack.g50OfficialExcel).toBe('G50 (Excel)');
+      expect(pack.g50OfficialTitle).not.toContain('officielle');
+      expect(pack.g50OfficialTitle).not.toContain('official');
+      expect(pack.g50OfficialTitle).not.toContain('الرسمية');
+    }
+  });
+
 });
