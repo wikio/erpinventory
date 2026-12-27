@@ -104,7 +104,9 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(moduleSource).not.toContain("orientation:'portrait'");
     // Tables must not be cut: tighter form density, smaller margins, per-part fit-to-page scaling.
     expect(moduleSource).toContain('font-size:10px');
-    expect(moduleSource).toContain('padding:2px 4px');
+    expect(moduleSource).toContain('padding:3px 6px');
+    expect(moduleSource).toContain('vertical-align:middle');
+    expect(moduleSource).toContain('overflow-wrap:break-word');
     expect(moduleSource).toContain('marginX=8,top=7,bottom=10');
     expect(moduleSource).toContain('part.imgH<=capacity*1.45?capacity/part.imgH:1');
     expect(moduleSource).toContain('marginX+(contentW-part.imgW)/2');

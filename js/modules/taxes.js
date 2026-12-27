@@ -245,12 +245,13 @@ const TaxesModule = {
   g50FmtDA(value){const n=Math.round(Number(value||0));return n?new Intl.NumberFormat('fr-DZ').format(n):'-';},
   g50FormCss(){return`.g50f{font-family:Arial,sans-serif;color:#000;background:#fff;font-size:10px}
   .g50f table{border-collapse:collapse;width:100%}
-  .g50f td,.g50f th{border:1px solid #000;padding:2px 4px;vertical-align:top}
+  .g50f td,.g50f th{border:1px solid #000;padding:3px 6px;vertical-align:middle;line-height:1.45;overflow-wrap:break-word}
   .g50f .c{text-align:center}.g50f .r{text-align:right}.g50f .b{font-weight:800}
   .g50f .sec{background:#fff;font-weight:800;text-align:center}
   .g50f .tot td{background:#f1f5f9;font-weight:800;border-top:2px solid #000}
   .g50f .blank{border-bottom:1px dotted #000;min-width:90px;display:inline-block}
-  .g50f h1{font-size:13px;text-align:center;margin:2px 0}
+  .g50f h1{font-size:13px;text-align:center;margin:2px 0 4px}
+  .g50f p{margin:4px 0 8px;line-height:1.45}
   .g50f .box{border:2px solid #000;padding:5px 7px}
   .g50-neant-bar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;background:linear-gradient(to bottom right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px)),linear-gradient(to top right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px))}
   .g50-neant-bar span{transform:rotate(-30deg);font-size:96px;font-weight:900;letter-spacing:10px;color:rgba(185,28,28,.32);background:rgba(255,255,255,.55);padding:2px 34px;border-top:5px solid rgba(185,28,28,.45);border-bottom:5px solid rgba(185,28,28,.45)}`;},
@@ -429,13 +430,13 @@ const TaxesModule = {
         </div>
       </div>`;
     const clientsPage=`<h1>ANNEXE — ÉTAT DÉTAILLÉ DES VENTES PAR CLIENT</h1>
-      <p class="c" style="margin:2px 0">G50 — Période ${esc(data.period)} • ${esc(data.record.referenceCode||'')} • ${esc(data.header.legalName)} (NIF : ${esc(data.header.nif||'—')})</p>
+      <p class="c" style="margin:4px 0 8px">G50 — Période ${esc(data.period)} • ${esc(data.record.referenceCode||'')} • ${esc(data.header.legalName)} (NIF : ${esc(data.header.nif||'—')})</p>
       <table><thead><tr><th>Client</th><th style="width:23%">Coordonnées fiscales (NIF / NIS / RC)</th><th style="width:24%">Adresse / Contact</th><th class="c" style="width:8%">Factures</th><th class="c" style="width:13%">CA HT (DA)</th><th class="c" style="width:12%">TVA (DA)</th><th class="c" style="width:13%">TTC (DA)</th></tr></thead><tbody>
       ${data.clients.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.taxId)}</td><td>${esc(c.contact)}${c.wilaya?` • Wilaya ${esc(c.wilaya)}`:''}</td><td class="c">${c.count}</td><td class="r">${f(c.ht)}</td><td class="r">${f(c.tva)}</td><td class="r">${f(c.ttc)}</td></tr>`).join('')||'<tr><td colspan="7" class="c">Aucune vente sur la période</td></tr>'}
       <tr class="tot"><td colspan="3">TOTAL DES VENTES</td><td class="c">${data.clients.reduce((s,c)=>s+c.count,0)}</td><td class="r">${f(data.clients.reduce((s,c)=>s+c.ht,0))}</td><td class="r">${f(data.clients.reduce((s,c)=>s+c.tva,0))}</td><td class="r">${f(data.clients.reduce((s,c)=>s+c.ttc,0))}</td></tr>
       </tbody></table>`;
     const fournisseursPage=`<h1>ANNEXE — ÉTAT DÉTAILLÉ DES ACHATS &amp; TVA DÉDUCTIBLE (FOURNISSEURS)</h1>
-      <p class="c" style="margin:2px 0">G50 — Période ${esc(data.period)} • ${esc(data.record.referenceCode||'')} • ${esc(data.header.legalName)} (NIF : ${esc(data.header.nif||'—')})</p>
+      <p class="c" style="margin:4px 0 8px">G50 — Période ${esc(data.period)} • ${esc(data.record.referenceCode||'')} • ${esc(data.header.legalName)} (NIF : ${esc(data.header.nif||'—')})</p>
       <table><thead><tr><th style="width:10%">Date</th><th style="width:13%">Facture</th><th>Fournisseur</th><th style="width:20%">Coordonnées fiscales (NIF / RC)</th><th class="c" style="width:13%">Montant HT (DA)</th><th class="c" style="width:13%">TVA déductible (DA)</th><th class="c" style="width:13%">TTC (DA)</th></tr></thead><tbody>
       ${data.supplierRows.map(r=>`<tr><td>${esc(i18n.formatDate(r.date)||r.date||'')}</td><td>${esc(r.reference)}</td><td>${esc(r.name)}</td><td>${esc(r.taxId)}<br><span style="font-size:9px">${esc(r.contact)}</span></td><td class="r">${f(r.ht)}</td><td class="r">${f(r.tva)}</td><td class="r">${f(r.ttc)}</td></tr>`).join('')||'<tr><td colspan="7" class="c">Aucun achat sur la période</td></tr>'}
       <tr class="tot"><td colspan="4">TOTAL DES ACHATS</td><td class="r">${f(data.supplierRows.reduce((s,r)=>s+r.ht,0))}</td><td class="r">${f(data.supplierRows.reduce((s,r)=>s+r.tva,0))}</td><td class="r">${f(data.supplierRows.reduce((s,r)=>s+r.ttc,0))}</td></tr>
