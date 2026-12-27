@@ -476,6 +476,7 @@ class ExternalDatabaseManager {
   }
 
   async mysqlRecord(connection, table, record) {
+    if (table === 'users') { this.log('warn', 'migration.users.skipped', "Synchronisation générique ignorée pour la table users (gérée par l'authentification).", {}); return; }
     const available = await this.mysqlColumns(connection, table);
     const names = [];
     const values = [];
@@ -713,6 +714,11 @@ class ExternalDatabaseManager {
       try { await pool.execute(`ALTER TABLE \`users\` ADD COLUMN ${ddl}`); }
       catch (error) { if (!/Duplicate column/i.test(String(error?.message || error))) throw error; }
     }
+    const requiredColumns = ['legacy_uid', 'username', 'display_name', 'password_hash', 'password_salt', 'email', 'description', 'role', 'employee_id', 'permission_overrides', 'is_demo', 'is_active', 'activation_required'];
+    const [presentRows] = await pool.execute('SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', ['users']);
+    const present = new Set(presentRows.map(row => row.name));
+    const missing = requiredColumns.filter(column => !present.has(column));
+    if (missing.length) throw Error(`Colonnes manquantes dans la table users après migration : ${missing.join(', ')} — vérifiez les droits ALTER sur la base, ou appliquez sql/migrations/015_mysql_users_auth.sql.`);
     this.usersTableReady = true;
     this.log('info', 'migration.users.ready', 'Table MySQL `users` prête pour les connexions (colonnes auth complétées si besoin).', {});
     return true;
@@ -759,7 +765,12 @@ class ExternalDatabaseManager {
     if (fields.isDemo !== undefined) put('is_demo', fields.isDemo ? 1 : 0);
     if (fields.isActive !== undefined) put('is_active', fields.isActive ? 1 : 0);
     if (fields.activationRequired !== undefined) put('activation_required', fields.activationRequired ? 1 : 0);
+    if (fields.legacyUid !== undefined) put('legacy_uid', fields.legacyUid);
     if (fields.password) { const credentials = hashPassword(String(fields.password)); put('password_salt', credentials.salt); put('password_hash', credentials.hash); }
+    else {
+      if (fields.hash !== undefined) put('password_hash', fields.hash);
+      if (fields.salt !== undefined) put('password_salt', fields.salt);
+    }
     if (fields.lastLoginAt) sets.push('`last_login_at` = NOW()');
     if (sets.length) { params.push(current.mysqlId); await this.getMySqlPool().execute(`UPDATE \`users\` SET ${sets.join(', ')} WHERE \`id\` = ?`, params); }
     return this.findMysqlUser(current.mysqlId);
@@ -777,6 +788,53 @@ class ExternalDatabaseManager {
     if (!current) return null;
     await this.getMySqlPool().execute('UPDATE `users` SET `last_login_at` = NOW() WHERE `id` = ?', [current.mysqlId]);
     return current;
+  }
+
+  async findShiftedMysqlUser(account) {
+    // Lignes écrites avec un décalage d'une colonne par un ancien import :
+    // legacy_uid s'y retrouve dans `username`, le vrai username dans `display_name`.
+    const [rows] = await this.getMySqlPool().execute(
+      'SELECT * FROM `users` WHERE `username` = ? OR `display_name` = ? LIMIT 1',
+      [account.id, account.username]
+    );
+    return rows.length ? mysqlUserRowToVaultUser(rows[0]) : null;
+  }
+
+  async importVaultUsers(vaultUsers = []) {
+    await this.ensureUsersTable();
+    const stats = { imported: 0, repaired: 0, skipped: 0 };
+    for (const account of vaultUsers) {
+      const expected = {
+        legacyUid: account.id, username: String(account.username).toLowerCase(), name: account.name || account.username,
+        email: account.email || '', description: account.description || '', role: account.role || 'readonly',
+        employeeId: account.employeeId || '', permissionOverrides: account.permissionOverrides || [],
+        isDemo: Boolean(account.isDemo), isActive: account.isActive !== false,
+        activationRequired: Boolean(account.activationRequired), hash: account.hash || '', salt: account.salt || '',
+      };
+      const existing = await this.findMysqlUser(account.id)
+        || await this.findMysqlUser(account.username)
+        || await this.findShiftedMysqlUser(account);
+      if (!existing) {
+        await this.insertMysqlUser({ ...account, password: undefined });
+        stats.imported += 1;
+        continue;
+      }
+      const needsRepair = existing.id !== expected.legacyUid
+        || existing.username !== expected.username
+        || existing.name !== expected.name
+        || existing.hash !== expected.hash
+        || existing.salt !== expected.salt
+        || existing.role !== expected.role
+        || Boolean(existing.isDemo) !== expected.isDemo
+        || Boolean(existing.isActive) !== expected.isActive;
+      if (needsRepair) {
+        await this.updateMysqlUser(existing.mysqlId, expected);
+        stats.repaired += 1;
+      } else {
+        stats.skipped += 1;
+      }
+    }
+    return stats;
   }
 
   async reportingQuery(sql, params = []) {

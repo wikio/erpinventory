@@ -86,6 +86,14 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(script).toContain("rawArgs.includes('--mysql')");
     expect(script).toContain("cmd === 'import-vault'");
     expect(source('sql/migrations/015_mysql_users_auth.sql')).toContain('password_salt');
+    // A pre-existing users table without the auth columns (or rows written
+    // shifted by one column) is completed and repaired from the vault.
+    expect(db).toContain('Colonnes manquantes dans la table users');
+    expect(db).toContain('async importVaultUsers(vaultUsers = [])');
+    expect(db).toContain('findShiftedMysqlUser');
+    expect(script).toContain('mysqlManager.importVaultUsers(vault.data.users)');
+    // The generic IndexedDB sync must never write the auth-owned users table.
+    expect(db).toContain('Synchronisation générique ignorée pour la table users');
   });
 
 });

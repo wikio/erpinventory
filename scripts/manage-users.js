@@ -272,16 +272,10 @@ async function main() {
     if (!mysqlMode) { console.error('import-vault requiert --mysql : node scripts\\manage-users.js --mysql import-vault'); process.exit(2); }
     vault.reloadIfChanged();
     await backup();
-    let imported = 0, skipped = 0;
-    for (const account of vault.data.users) {
-      if (await mysqlManager.findMysqlUser(account.username)) { skipped += 1; continue; }
-      await mysqlManager.insertMysqlUser({ ...account });
-      imported += 1;
-    }
-    console.log(`Import terminé : ${imported} compte(s) copié(s) dans MySQL, ${skipped} déjà présent(s) (ignoré(s)). Mots de passe inchangés : les comptes importés peuvent se connecter immédiatement.`);
+    const stats = await mysqlManager.importVaultUsers(vault.data.users);
+    console.log(`Import terminé : ${stats.imported} créé(s), ${stats.repaired} réparé(s), ${stats.skipped} déjà correct(s). Mots de passe inchangés : les comptes importés/réparés peuvent se connecter immédiatement.`);
     return;
   }
-
   // activate / deactivate
   const [username] = args;
   if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }
