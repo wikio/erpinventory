@@ -186,6 +186,14 @@ describe('official G50 generation (principal / annexe registers)', () => {
     // Strict OOXML desktop apps need schema-ordered font children and applyBorder.
     expect(writer).toContain('<name val="Calibri"/><b/>');
     expect(writer).toContain('applyBorder="1"');
+    // Border style is an ATTRIBUTE in OOXML (<left style="thin"/>), not a child element —
+    // the child-element form was silently dropped by Excel/LibreOffice (no borders shown).
+    expect(writer).toContain('style="${style}"');
+    // Stored translation overrides carrying the old wording are purged at startup.
+    expect(source('js/i18n.js')).toContain('renamedLabels');
+    // Header block labels are merged/wide enough not to clip; G.50-2 uses a 6-column grid.
+    expect(moduleSource).toContain('firstSheet.merges');
+    expect(moduleSource).toContain('[36,18,18,38,38,38]');
   });
 
   it('keeps every G50 button label free of "officielle" in runtime, packs and code fallbacks', () => {

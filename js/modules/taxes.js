@@ -576,10 +576,10 @@ const TaxesModule = {
     if(!writer){app.showToast('Moteur Excel indisponible.','error');return;}
     const b=data.boxes;
     const sheets=[];
-    const addSheet=(name,rows,widths)=>{sheets.push({name,rows,widths});};
+    const addSheet=(name,rows,widths)=>{const sheet={name,rows,widths};sheets.push(sheet);return sheet;};
     const h=data.header;
     const p1=[
-      ['DIRECTION GENERALE DES IMPOTS','Direction des Impôts','','','Serie G. N°50 (2004)'],
+      ['DIRECTION GENERALE DES IMPOTS','','Direction des Impôts','','Serie G. N°50 (2004)'],
       ['Direction des Impôts de :',h.directionImpots||'','Année :',data.year,'La présente déclaration doit être déposée dans les VINGT PREMIERS JOURS DU MOIS'],
       ['Wilaya de :',h.wilaya||'','Mois :',data.month,''],
       ['Inspection des impôts de :',h.inspection,'Trimestre :','','CODE ACTIVITE :'],
@@ -587,7 +587,7 @@ const TaxesModule = {
       ['Commune :',h.commune||'','','',''],
       ['','','Activité :',h.activity,''],
       ['','','Adresse :',h.address,''],
-      ['Identifiant fiscal / N.I.S',[h.nif,h.nis].filter(Boolean).join(' / '),'Article d’imposition',h.nai,''],
+      [`Identifiant fiscal / N.I.S : ${[h.nif,h.nis].filter(Boolean).join(' / ')}`,'','',`Article d’imposition : ${h.nai||''}`,''],
       ['','Nature des impôts','Code','Opérations imposables','Brut / Base','Imposable','Taux','Montant à payer (DA)'],
       ['1','TAP','C1A11','Affaires bénéficiant d’une réfaction de 50%',b.tapBase50,b.tapBase50*0.5,'1,5%',this.g50Round2(b.tapBase50*0.5*0.015)],
       ['','TAP','C1A12','Affaires bénéficiant d’une réfaction de 30%',b.tapBase30,b.tapBase30*0.7,'1,5%',this.g50Round2(b.tapBase30*0.7*0.015)],
@@ -608,26 +608,27 @@ const TaxesModule = {
       [data.kind==='annexe'?'':'','IBS Retenues',data.kind==='annexe'?'E1M20':'E1M30','IBS / Entreprises étrangères non installées (Prest. services)','',0,'24%',0],
       ['','TOTAL IRG / Retenues','','','','','',b.irTotal]
     );
-    addSheet(data.kind==='annexe'?'G50 simplifiée':'G.50-1',p1,[10,20,12,52,16,16,10,20]);
+    const firstSheet=addSheet(data.kind==='annexe'?'G50 simplifiée':'G.50-1',p1,[26,22,18,52,15,15,10,18]);firstSheet.merges=[[1,0,1,1],[9,0,9,2]];
     if(data.kind!=='annexe'){
-      const cadreCont=['Certifie sincère et véritable le contenu de la présente déclaration conforme aux documents comptables','','A : ………………………','le : ………………………','','Cachet, Signature'];
-      const cadreRec=['Reçu ce jour la présente déclaration enregistrée sous le n°…','Payée par','Chq banque N°… du … Agence …','Chq poste … du …','En numéraire …','Prise en recette par quit. N° …','A … le …','Le receveur des impôts','Cachet, Signature'];
-      const cadreInsp=['Enregistrée le : …','Observations éventuelles','','','','','','','',''];
+      const cadreCont=['Certifie sincère et véritable','le contenu de la présente','déclaration conforme','aux documents comptables','','A : ………………………','le : ………………………','','Cachet, Signature'];
+      const cadreRec=['Reçu ce jour la présente','déclaration enregistrée','sous le n°…','Payée par','Chq banque N°…','du … Agence …','Chq poste … du …','En numéraire …','Prise en recette','par quit. N° …','A … le …','Le receveur des impôts','Cachet, Signature'];
+      const cadreInsp=['Enregistrée le : …','Observations éventuelles','','','','','','','','','',''];
       const recapRows=this.g50RecapRows(data);
       const p2=[
-        ['5','Droit de Timbre Sur Etat','E2E00','Opérations imposables','CA imposable','','Taux','Montant à payer (DA)'],
-        ['','Droit de Timbre Sur Etat','E2E00','Timbre de quittances',b.stampBase,'','-',b.stampAmount],
-        ['','TOTAL','','','','','','',b.stampAmount],
-        ['6','Impôts et taxes non repris ci-dessus','TIC','TIC','','','','',b.ticAmount],
-        ['','TOTAL','','','','','','',b.ticAmount],
+        ['Droit de Timbre Sur Etat','E2E00','Opérations imposables','CA imposable','Taux','Montant à payer (DA)'],
+        ['','E2E00','Timbre de quittances',b.stampBase,'-',b.stampAmount],
+        ['TOTAL','','','','',b.stampAmount],
+        ['Impôts et taxes non repris ci-dessus','TIC','Opérations imposables','CA imposable','Taux','Montant à payer (DA)'],
+        ['','TIC','TIC','','','',b.ticAmount],
+        ['TOTAL','','','','',b.ticAmount],
         [''],
-        ['RECAPITULATION (EN D.A)','','','Montant (DA)','','Cadre réservé au contribuable','Cadre réservé à la recette',"Cadre réservé à l'inspection"]
+        ['RECAPITULATION (EN D.A)','','Montant (DA)','Cadre réservé au contribuable','Cadre réservé à la recette',"Cadre réservé à l'inspection"]
       ];
-      recapRows.forEach((row,i)=>p2.push([row[0],row[1],'',row[2],'',cadreCont[i]||'',cadreRec[i]||'',cadreInsp[i]||'']));
-      p2.push(['MONTANT TOTAL A PAYER','','',b.totalAPayer,'',cadreCont[recapRows.length]||'',cadreRec[recapRows.length]||'',cadreInsp[recapRows.length]||'']);
+      recapRows.forEach((row,i)=>p2.push([row[0],row[1],row[2],cadreCont[i]||'',cadreRec[i]||'',cadreInsp[i]||'']));
+      p2.push(['MONTANT TOTAL A PAYER','',b.totalAPayer,cadreCont[recapRows.length]||'',cadreRec[recapRows.length]||'',cadreInsp[recapRows.length]||'']);
       const cadreMax=Math.max(cadreCont.length,cadreRec.length,cadreInsp.length);
-      for(let i=recapRows.length+1;i<cadreMax;i++)p2.push(['','','','','',cadreCont[i]||'',cadreRec[i]||'',cadreInsp[i]||'']);
-      addSheet('G.50-2',p2,[30,15,16,18,10,30,30,30]);
+      for(let i=recapRows.length+1;i<cadreMax;i++)p2.push(['','','',cadreCont[i]||'',cadreRec[i]||'',cadreInsp[i]||'']);
+      addSheet('G.50-2',p2,[36,18,18,38,38,38]);
     }else{
       addSheet('Récapitulatif',[
         ['RECAPITULATION (EN D.A)','','Montant (DA)'],
@@ -700,6 +701,7 @@ const TaxesModule = {
         if(/^NEANT/.test(joined.trim()))sheet.rowStyles[rowIndex]='neant';
         else if(rowIndex===0&&/ANNEXE|TAXE SUR LA VALEUR|RECAPITULATION/.test(joined))sheet.rowStyles[rowIndex]='title';
         else if(/TOTAL/i.test(joined))sheet.rowStyles[rowIndex]='total';
+        else if(/RECAPITULATION \(EN D\.A\)/.test(joined))sheet.rowStyles[rowIndex]='header';
         else if(/Nature des impôts|Opérations imposables|Coordonnées fiscales|NATURE DES DEDUCTIONS|Opérations assujetties/i.test(joined))sheet.rowStyles[rowIndex]='header';
         else if(/^[A-C]\//.test(joined.trim()))sheet.rowStyles[rowIndex]='bold';
         (row||[]).forEach((cell,colIndex)=>{if(typeof cell==='number')sheet.colStyles[colIndex]='money';});

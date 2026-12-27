@@ -16,6 +16,20 @@ class I18nController {
         for(const row of await window.sariDB.getAll('translationTexts')){if(row.scope==='ui'){TRANSLATIONS[row.language]??={};if(row.value)TRANSLATIONS[row.language][row.translationKey]=row.value;}else if(row.scope==='copy'&&window.UICopy){UICopy.phrases[row.sourceText]??={};if(row.language!=='fr')UICopy.phrases[row.sourceText][row.language]=row.value;}}
         if (settings?.customTranslations) for (const [key,values] of Object.entries(settings.customTranslations)) for(const [lang,value] of Object.entries(values)){TRANSLATIONS[lang]??={};TRANSLATIONS[lang][key]=value;}
         if (settings?.uiCopyOverrides && window.UICopy) for (const [source,values] of Object.entries(settings.uiCopyOverrides)) UICopy.phrases[source]={...(UICopy.phrases[source]||{}),...values};
+        // Migration: the G50 buttons were renamed 'G50 (PDF)' / 'G50 (Excel)'.
+        // Stored overrides (translationTexts / customTranslations) may still carry
+        // the old 'officielle' wording and would shadow the fixed packs — purge them.
+        const renamedLabels={g50OfficialPdf:'G50 (PDF)',g50OfficialExcel:'G50 (Excel)',g50OfficialTitle:''};
+        const renamedTitles={fr:'Générer la G50',en:'Generate the G50',ar:'إنشاء G50'};
+        const hasOldWording=value=>/officielle|official G50|الرسمية/i.test(String(value||''));
+        let labelsFixed=false;
+        for(const key of Object.keys(renamedLabels))for(const lang of ['fr','en','ar']){if(hasOldWording(TRANSLATIONS[lang]?.[key])){TRANSLATIONS[lang][key]=key==='g50OfficialTitle'?(renamedTitles[lang]||renamedTitles.fr):renamedLabels[key];labelsFixed=true;}}
+        if(labelsFixed){
+          try{
+            for(const row of await window.sariDB.getAll('translationTexts')){if(row.scope==='ui'&&renamedLabels[row.translationKey]!==undefined&&hasOldWording(row.value))await window.sariDB.delete('translationTexts',row.id);}
+            if(settings?.customTranslations){let changed=false;for(const key of Object.keys(renamedLabels)){const values=settings.customTranslations[key];if(values)for(const lang of Object.keys(values)){if(hasOldWording(values[lang])){delete values[lang];changed=true;}}}if(changed)await window.sariDB.save('settings',settings);}
+          }catch(error){console.warn('[i18n] G50 label migration cleanup failed',error);}
+        }
       }
     } catch (err) {
       console.warn('[i18n] Could not load language from settings, using localStorage default:', this.currentLang);
