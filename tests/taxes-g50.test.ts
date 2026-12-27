@@ -156,4 +156,27 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(moduleSource).toContain("if(sheet.name==='Suivi annuel')return;");
   });
 
+  it('drops "officielle" from the G50 buttons and formats the Excel output with borders and styles', () => {
+    const moduleSource = taxes();
+    // Buttons: no 'officielle' anywhere in the visible labels.
+    expect(moduleSource).not.toContain('G50 officielle (PDF)');
+    expect(moduleSource).not.toContain('G50 officielle (Excel)');
+    expect(moduleSource).toContain("i18n.t('g50OfficialPdf','G50 (PDF)')");
+    expect(moduleSource).toContain("i18n.t('g50OfficialExcel','G50 (Excel)')");
+    const fr = JSON.parse(source('content/translations/fr.json'));
+    expect(fr.g50OfficialPdf).toBe('G50 (PDF)');
+    expect(fr.g50OfficialExcel).toBe('G50 (Excel)');
+    // Excel sheets are dressed like the PDF forms: borders everywhere,
+    // title/header/total row styles and money-formatted numeric columns.
+    expect(moduleSource).toContain('sheet.borders=true');
+    expect(moduleSource).toContain('sheet.rowStyles[rowIndex]=');
+    expect(moduleSource).toContain("sheet.colStyles[colIndex]='money'");
+    // The built-in writer emits the matching style table.
+    const writer = source('js/xlsx-writer.js');
+    expect(writer).toContain('<cellXfs count="9">');
+    expect(writer).toContain('formatCode="#,##0"');
+    expect(writer).toContain('sheet.rowStyles?.[rowIndex]');
+    expect(writer).toContain('CELL_STYLE_INDEX');
+  });
+
 });

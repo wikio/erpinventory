@@ -28,6 +28,10 @@ const SariXlsxWriter = (() => {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
+  // Named cell styles (indexes into cellXfs below): borders, header fill,
+  // totals, money number format and NEANT banner — mirroring the PDF forms.
+  const CELL_STYLE_INDEX = { none: 0, text: 1, bold: 2, header: 3, title: 4, total: 5, money: 6, moneyBold: 7, neant: 8 };
+
   function colName(index) {
     let name = '';
     let n = index;
@@ -48,12 +52,21 @@ const SariXlsxWriter = (() => {
     if (Array.isArray(sheet.widths) && sheet.widths.length) {
       cols = `<cols>${sheet.widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${Number(width) || 10}" customWidth="1"/>`).join('')}</cols>`;
     }
+    const styleIndexFor = (value, rowIndex, colIndex) => {
+      const raw = value && typeof value === 'object' ? value.v : value;
+      let name = (value && typeof value === 'object' && value.s) || sheet.rowStyles?.[rowIndex] || sheet.colStyles?.[colIndex] || (sheet.borders ? 'text' : null);
+      if (typeof raw === 'number') { if (name === 'text') name = 'money'; else if (name === 'bold') name = 'moneyBold'; }
+      return CELL_STYLE_INDEX[name] ?? 0;
+    };
     const body = rows.map((row, rowIndex) => {
       const cells = (row || []).map((value, colIndex) => {
-        if (value === null || value === undefined || value === '') return '';
+        const raw = value && typeof value === 'object' ? value.v : value;
+        const styleIdx = styleIndexFor(value, rowIndex, colIndex);
         const ref = `${colName(colIndex)}${rowIndex + 1}`;
-        if (typeof value === 'number' && Number.isFinite(value)) return `<c r="${ref}"><v>${value}</v></c>`;
-        return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escXml(value)}</t></is></c>`;
+        const styleAttr = styleIdx ? ` s="${styleIdx}"` : '';
+        if (raw === null || raw === undefined || raw === '') return styleIdx ? `<c r="${ref}"${styleAttr}/>` : '';
+        if (typeof raw === 'number' && Number.isFinite(raw)) return `<c r="${ref}"${styleAttr}><v>${raw}</v></c>`;
+        return `<c r="${ref}"${styleAttr} t="inlineStr"><is><t xml:space="preserve">${escXml(raw)}</t></is></c>`;
       }).join('');
       return `<row r="${rowIndex + 1}">${cells}</row>`;
     }).join('');
@@ -133,8 +146,11 @@ const SariXlsxWriter = (() => {
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${list.map((sheet, index) => `<sheet name="${escXml(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join('')}</sheets></workbook>`;
     const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map((sheet, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('')}<Relationship Id="rId${list.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+    const thin = '<style val="thin"/>';
+    const borderThin = `<border><left>${thin}</left><right>${thin}</right><top>${thin}</top><bottom>${thin}</bottom><diagonal/></border>`;
+    const borderTotal = `<border><left>${thin}</left><right>${thin}</right><top><double/></top><bottom>${thin}</bottom><diagonal/></border>`;
     const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>`;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><b/><color rgb="FFC00000"/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDEDED"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>${borderThin}${borderTotal}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="164" fontId="1" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs></styleSheet>`;
     const files = [
       { name: '[Content_Types].xml', data: utf8(contentTypes) },
       { name: '_rels/.rels', data: utf8(rels) },
