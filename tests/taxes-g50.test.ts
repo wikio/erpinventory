@@ -166,6 +166,12 @@ describe('official G50 generation (principal / annexe registers)', () => {
     const fr = JSON.parse(source('content/translations/fr.json'));
     expect(fr.g50OfficialPdf).toBe('G50 (PDF)');
     expect(fr.g50OfficialExcel).toBe('G50 (Excel)');
+    expect(fr.g50OfficialTitle).toBe('Générer la G50');
+    expect(moduleSource).not.toContain('Générer la G50 officielle');
+    // Sheets mirror the cabinet model workbook: G.50-1 / G.50-2 / G.50-3.
+    expect(moduleSource).toContain("'G.50-1'");
+    expect(moduleSource).toContain("'G.50-2'");
+    expect(moduleSource).toContain("'G.50-3'");
     // Excel sheets are dressed like the PDF forms: borders everywhere,
     // title/header/total row styles and money-formatted numeric columns.
     expect(moduleSource).toContain('sheet.borders=true');
@@ -177,6 +183,9 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(writer).toContain('formatCode="#,##0"');
     expect(writer).toContain('sheet.rowStyles?.[rowIndex]');
     expect(writer).toContain('CELL_STYLE_INDEX');
+    // Strict OOXML desktop apps need schema-ordered font children and applyBorder.
+    expect(writer).toContain('<name val="Calibri"/><b/>');
+    expect(writer).toContain('applyBorder="1"');
   });
 
 });

@@ -471,7 +471,7 @@ const TaxesModule = {
     const kindLabel=data.kind==='annexe'?i18n.t('g50AnnexForm','Registre annexe — G50 simplifiée'):i18n.t('g50PrincipalForm','Registre principal — G50 complète (3 pages)');
     root.innerHTML=`<div class="fixed inset-0 z-[120] sari-modal-backdrop flex items-center justify-center p-3"><section class="sari-tile w-full max-w-6xl max-h-[94vh] overflow-y-auto p-5">
       <header class="flex flex-wrap justify-between gap-3 border-b pb-3">
-        <div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${SariUtils.escapeHtml(kindLabel)}</span><h3 class="text-xl font-extrabold mt-2">${i18n.t('g50OfficialTitle','Générer la G50 officielle')} — ${SariUtils.escapeHtml(data.record.referenceCode||data.period)}</h3><p class="text-xs text-slate-500">${SariUtils.escapeHtml(data.header.legalName)} • NIF ${SariUtils.escapeHtml(data.header.nif||'—')} • RC ${SariUtils.escapeHtml(data.header.rcNumber||'—')} • Total à payer : <b>${i18n.formatCurrency(data.boxes.totalAPayer)}</b></p></div>
+        <div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${SariUtils.escapeHtml(kindLabel)}</span><h3 class="text-xl font-extrabold mt-2">${i18n.t('g50OfficialTitle','Générer la G50')} — ${SariUtils.escapeHtml(data.record.referenceCode||data.period)}</h3><p class="text-xs text-slate-500">${SariUtils.escapeHtml(data.header.legalName)} • NIF ${SariUtils.escapeHtml(data.header.nif||'—')} • RC ${SariUtils.escapeHtml(data.header.rcNumber||'—')} • Total à payer : <b>${i18n.formatCurrency(data.boxes.totalAPayer)}</b></p></div>
         <div class="flex flex-wrap items-start gap-2">
           <button onclick="TaxesModule.downloadG50Pdf()" class="sari-btn sari-btn-primary px-5 bg-sari-blue text-white"><i data-lucide="file-down"></i>${i18n.t('g50OfficialPdf','G50 (PDF)')}</button>
           <button onclick="TaxesModule.downloadG50Excel()" class="sari-btn sari-btn-secondary px-5 bg-slate-800 text-white"><i data-lucide="file-spreadsheet"></i>${i18n.t('g50OfficialExcel','G50 (Excel)')}</button>
@@ -608,23 +608,40 @@ const TaxesModule = {
       [data.kind==='annexe'?'':'','IBS Retenues',data.kind==='annexe'?'E1M20':'E1M30','IBS / Entreprises étrangères non installées (Prest. services)','',0,'24%',0],
       ['','TOTAL IRG / Retenues','','','','','',b.irTotal]
     );
-    if(data.kind!=='annexe')p1.push(
-      ['5','Droit de Timbre Sur Etat','E2E00','Timbre de quittances','',b.stampBase,'-',b.stampAmount],
-      ['6','Impôts et taxes non repris ci-dessus','TIC','TIC','','','','',b.ticAmount]
-    );
-    addSheet(data.kind==='annexe'?'G50 simplifiée':'G50 p1+p2',p1,[10,20,12,52,16,16,10,20]);
-    addSheet('Récapitulatif',[
-      ['RECAPITULATION (EN D.A)','','Montant (DA)'],
-      ...this.g50RecapRows(data),
-      ['MONTANT TOTAL A PAYER','',b.totalAPayer],
-      [''],
-      ['Cadre réservé au contribuable'],
-      ['Certifie sincère et véritable le contenu de la présente déclaration conforme aux documents comptables'],
-      ['Cadre réservé à la recette','Reçu ce jour la présente déclaration enregistrée sous le n°…'],
-      ['Cadre réservé à l’inspection','Enregistrée le : … Observations éventuelles']
-    ],[46,26,20]);
+    addSheet(data.kind==='annexe'?'G50 simplifiée':'G.50-1',p1,[10,20,12,52,16,16,10,20]);
     if(data.kind!=='annexe'){
-      addSheet('TVA',[
+      const cadreCont=['Certifie sincère et véritable le contenu de la présente déclaration conforme aux documents comptables','','A : ………………………','le : ………………………','','Cachet, Signature'];
+      const cadreRec=['Reçu ce jour la présente déclaration enregistrée sous le n°…','Payée par','Chq banque N°… du … Agence …','Chq poste … du …','En numéraire …','Prise en recette par quit. N° …','A … le …','Le receveur des impôts','Cachet, Signature'];
+      const cadreInsp=['Enregistrée le : …','Observations éventuelles','','','','','','','',''];
+      const recapRows=this.g50RecapRows(data);
+      const p2=[
+        ['5','Droit de Timbre Sur Etat','E2E00','Opérations imposables','CA imposable','','Taux','Montant à payer (DA)'],
+        ['','Droit de Timbre Sur Etat','E2E00','Timbre de quittances',b.stampBase,'','-',b.stampAmount],
+        ['','TOTAL','','','','','','',b.stampAmount],
+        ['6','Impôts et taxes non repris ci-dessus','TIC','TIC','','','','',b.ticAmount],
+        ['','TOTAL','','','','','','',b.ticAmount],
+        [''],
+        ['RECAPITULATION (EN D.A)','','','Montant (DA)','','Cadre réservé au contribuable','Cadre réservé à la recette',"Cadre réservé à l'inspection"]
+      ];
+      recapRows.forEach((row,i)=>p2.push([row[0],row[1],'',row[2],'',cadreCont[i]||'',cadreRec[i]||'',cadreInsp[i]||'']));
+      p2.push(['MONTANT TOTAL A PAYER','','',b.totalAPayer,'',cadreCont[recapRows.length]||'',cadreRec[recapRows.length]||'',cadreInsp[recapRows.length]||'']);
+      const cadreMax=Math.max(cadreCont.length,cadreRec.length,cadreInsp.length);
+      for(let i=recapRows.length+1;i<cadreMax;i++)p2.push(['','','','','',cadreCont[i]||'',cadreRec[i]||'',cadreInsp[i]||'']);
+      addSheet('G.50-2',p2,[30,15,16,18,10,30,30,30]);
+    }else{
+      addSheet('Récapitulatif',[
+        ['RECAPITULATION (EN D.A)','','Montant (DA)'],
+        ...this.g50RecapRows(data),
+        ['MONTANT TOTAL A PAYER','',b.totalAPayer],
+        [''],
+        ['Cadre réservé au contribuable'],
+        ['Certifie sincère et véritable le contenu de la présente déclaration conforme aux documents comptables'],
+        ['Cadre réservé à la recette','Reçu ce jour la présente déclaration enregistrée sous le n°…'],
+        ['Cadre réservé à l’inspection','Enregistrée le : … Observations éventuelles']
+      ],[46,26,20]);
+    }
+    if(data.kind!=='annexe'){
+      addSheet('G.50-3',[
         ['TAXE SUR LA VALEUR AJOUTEE'],
         ['A/ Chiffres d’affaires imposables'],
         ['Code','Opérations assujetties à la TVA','CA Total','CA Exonéré','CA Imposable','Taux','Montant des droits (DA)'],
@@ -695,7 +712,7 @@ const TaxesModule = {
     const record=this.state.records.find(item=>item.id===id)||await sariDB.getById('taxRecords',id).catch(()=>null);
     if(!record||record.type!=='G50')return;
     const resolved=await this.resolveG50Register(record);
-    const values=await DialogManager.form(i18n.t('g50OfficialTitle','Générer la G50 officielle'),[
+    const values=await DialogManager.form(i18n.t('g50OfficialTitle','Générer la G50'),[
       {name:'registerId',label:'Registre de commerce',type:'select',options:resolved.registers.map(r=>({value:r.id,label:`${r.registerNumber||''} — ${r.legalName||''} (${r.registerKind==='principal'?i18n.t('g50PrincipalForm','Registre principal — G50 complète (3 pages)'):i18n.t('g50AnnexForm','Registre annexe — G50 simplifiée')})`})),value:resolved.selected?.id||''},
       {name:'registerKind',label:i18n.t('g50RegisterForm','Type de formulaire G50'),type:'select',options:[{value:'principal',label:i18n.t('g50PrincipalForm','Registre principal — G50 complète (3 pages)')},{value:'annexe',label:i18n.t('g50AnnexForm','Registre annexe — G50 simplifiée')}],value:resolved.kind}
     ]);
