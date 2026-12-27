@@ -6,11 +6,69 @@ function secureToken(){return crypto.randomBytes(32).toString('base64url');}func
 function securePassword(length=18){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';let out='';for(let i=0;i<length;i++)out+=chars[crypto.randomInt(chars.length)];return out;}
 class AuthVault{
   constructor(root,runtimeRoot=path.join(root,'.runtime')){this.file=path.join(runtimeRoot,'auth-vault.json');this.bootstrapFile=path.join(root,'secure','auth-bootstrap.json');this.bootstrap=JSON.parse(fs.readFileSync(this.bootstrapFile,'utf8'));this.data=this.load();this.fileMtime=this.mtime();}
-  defaults(){return{version:1,settings:{showDemoAccounts:false,demoAccountsEnabled:false,activationQrSize:190},users:this.bootstrap.users.map(user=>({...user,isActive:true,email:'',employeeId:'',permissionOverrides:[],createdAt:new Date().toISOString()})),requests:[],tokens:[]};}
-  load(){try{const defaults=this.defaults(),stored=JSON.parse(fs.readFileSync(this.file,'utf8'));return{...defaults,...stored,settings:{...defaults.settings,...(stored.settings||{})}};}catch(_){const value=this.defaults();this.persist(value);return value;}}
+  defaults(){return{version:1,settings:{showDemoAccounts:false,demoAccountsEnabled:false,activationQrSize:190},users:this.bootstrapUsers(),requests:[],tokens:[]};}
+  contentHash(raw){return crypto.createHash('sha256').update(raw||'').digest('hex');}
+  bootstrapUsers(){return this.bootstrap.users.map(user=>({...user,isActive:true,email:'',employeeId:'',permissionOverrides:[],createdAt:new Date().toISOString()}));}
+  // Self-healing merge: the bootstrap accounts (administrator + demo accounts)
+  // must never stay lost because the stored vault was damaged or emptied.
+  // Missing bootstrap accounts are restored; accounts already present
+  // (including later password changes) are kept untouched.
+  mergeBootstrapUsers(data){
+    const users=Array.isArray(data.users)?data.users:[];
+    const knownIds=new Set(users.map(user=>user?.id));
+    const knownUsernames=new Set(users.map(user=>String(user?.username||'').toLowerCase()));
+    const restored=[];
+    for(const candidate of this.bootstrapUsers()){
+      if(!knownIds.has(candidate.id)&&!knownUsernames.has(String(candidate.username||'').toLowerCase())){
+        users.push(candidate);restored.push(candidate.username);
+      }
+    }
+    data.users=users;
+    return restored;
+  }
+  load(){
+    const defaults=this.defaults();
+    let raw;
+    try{raw=fs.readFileSync(this.file,'utf8');}catch(error){
+      if(error&&error.code==='ENOENT'){this.persist(defaults);return defaults;}
+      // Unreadable vault (lock, antivirus, disk glitch): serve the bootstrap
+      // accounts from memory but NEVER overwrite the file — the real accounts
+      // on disk must survive until a later load or the repair script reads them.
+      console.warn('[AuthVault] auth-vault.json illisible au démarrage, comptes d’amorçage restaurés en mémoire sans écraser le fichier:',error?.message||error);
+      return defaults;
+    }
+    try{
+      const stored=JSON.parse(raw);
+      const data={...defaults,...stored,settings:{...defaults.settings,...(stored.settings||{})}};
+      const restored=this.mergeBootstrapUsers(data);
+      this.fileHash=this.contentHash(raw);
+      if(restored.length){console.warn('[AuthVault] Comptes d’amorçage restaurés dans la base locale:',restored.join(', '));this.persist(data);}
+      return data;
+    }catch(error){
+      this.fileHash=this.contentHash(raw);
+      console.warn('[AuthVault] auth-vault.json illisible au démarrage, comptes d’amorçage restaurés en mémoire sans écraser le fichier:',error?.message||error);
+      return defaults;
+    }
+  }
   mtime(){try{return fs.statSync(this.file).mtimeMs;}catch(_){return 0;}}
-  reloadIfChanged(){const modified=this.mtime();if(!modified||modified===this.fileMtime)return false;try{const defaults=this.defaults(),stored=JSON.parse(fs.readFileSync(this.file,'utf8'));this.data={...defaults,...stored,settings:{...defaults.settings,...(stored.settings||{})}};this.fileMtime=modified;return true;}catch(_){return false;}}
-  persist(value=this.data){fs.mkdirSync(path.dirname(this.file),{recursive:true});const tmp=`${this.file}.${process.pid}.tmp`;fs.writeFileSync(tmp,JSON.stringify(value,null,2),{mode:0o600});fs.renameSync(tmp,this.file);try{fs.chmodSync(this.file,0o600);}catch(_){}this.data=value;this.fileMtime=this.mtime();}
+  // Content-based change detection (mtime granularity is unreliable on some
+  // filesystems): an externally repaired vault is picked up at the next
+  // login or accounts listing, without restarting the server.
+  reloadIfChanged(){
+    let raw;
+    try{raw=fs.readFileSync(this.file,'utf8');}catch(_){return false;}
+    const hash=this.contentHash(raw);
+    if(hash===this.fileHash)return false;
+    try{
+      const defaults=this.defaults(),stored=JSON.parse(raw);
+      const data={...defaults,...stored,settings:{...defaults.settings,...(stored.settings||{})}};
+      const restored=this.mergeBootstrapUsers(data);
+      this.data=data;this.fileHash=hash;
+      if(restored.length){console.warn('[AuthVault] Comptes d’amorçage restaurés dans la base locale:',restored.join(', '));this.persist(data);}
+      return true;
+    }catch(_){return false;}
+  }
+  persist(value=this.data){fs.mkdirSync(path.dirname(this.file),{recursive:true});const tmp=`${this.file}.${process.pid}.tmp`;const serialized=JSON.stringify(value,null,2);fs.writeFileSync(tmp,serialized,{mode:0o600});fs.renameSync(tmp,this.file);try{fs.chmodSync(this.file,0o600);}catch(_){}this.data=value;this.fileHash=this.contentHash(serialized);this.fileMtime=this.mtime();}
   public(user){if(!user)return null;const{salt,hash,...safe}=user;return safe;}
   list(){return this.data.users.map(user=>this.public(user));}find(value){return this.data.users.find(user=>user.id===value||user.username===String(value).toLowerCase()||user.email&&user.email.toLowerCase()===String(value).toLowerCase());}
   verify(username,password){this.reloadIfChanged();const user=this.find(String(username).toLowerCase());if(!user||!user.isActive||(user.isDemo&&!this.data.settings.demoAccountsEnabled))return null;const candidate=crypto.scryptSync(String(password),user.salt,64),expected=Buffer.from(user.hash,'hex');return candidate.length===expected.length&&crypto.timingSafeEqual(candidate,expected)?user:null;}

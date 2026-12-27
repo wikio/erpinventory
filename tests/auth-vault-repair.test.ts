@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const source = (file: string) => readFileSync(join(process.cwd(), file), 'utf8');
+
+describe('legitimate accounts can never stay lost from the local vault', () => {
+  it('restores missing bootstrap accounts on load instead of trusting a damaged stored list', () => {
+    const vault = source('auth-vault.js');
+    expect(vault).toContain('mergeBootstrapUsers(data)');
+    expect(vault).toContain('Comptes d’amorçage restaurés dans la base locale');
+    // A damaged/emptied stored users array can no longer replace the bootstrap accounts.
+    expect(vault).not.toContain('...stored,settings:{...defaults.settings,...(stored.settings||{})}};}catch(_){const value=this.defaults();this.persist(value);return value;}');
+  });
+
+  it('never overwrites an unreadable vault file with defaults (transient lock/AV-safe)', () => {
+    const vault = source('auth-vault.js');
+    expect(vault).toContain("error.code==='ENOENT'");
+    expect(vault).toContain('sans écraser le fichier');
+    // Only a genuinely missing file is created from the bootstrap accounts.
+    expect(vault).toContain("if(error&&error.code==='ENOENT'){this.persist(defaults);return defaults;}");
+  });
+
+  it('detects external vault repairs by content hash, not mtime', () => {
+    const vault = source('auth-vault.js');
+    expect(vault).toContain('contentHash(raw)');
+    expect(vault).toContain('if(hash===this.fileHash)return false;');
+    const server = source('server.js');
+    const listHandler = server.indexOf("pathname === '/api/admin/users' && req.method === 'GET'");
+    expect(server.indexOf('authVault.reloadIfChanged()', listHandler)).toBeGreaterThan(listHandler);
+  });
+
+  it('ships a repair script that reports accounts without ever printing passwords', () => {
+    const script = source('scripts/repair-auth-vault.js');
+    expect(script).toContain('auth-vault.json.bak-');
+    expect(script).toContain('new AuthVault(root, dir)');
+    expect(script).not.toMatch(/console\.log\([^)]*\b(?:hash|salt|password)\b/);
+  });
+});
