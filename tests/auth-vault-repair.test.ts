@@ -36,4 +36,15 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(script).toContain('new AuthVault(root, dir)');
     expect(script).not.toMatch(/console\.log\([^)]*\b(?:hash|salt|password)\b/);
   });
+
+  it('ships a permanent account manager (create/reset/activate) usable without logging in', () => {
+    const script = source('scripts/manage-users.js');
+    expect(script).toContain("cmd === 'create'");
+    expect(script).toContain("cmd === 'reset-password'");
+    expect(script).toContain('vault.create({ username, name, role, password: secret, isActive: true })');
+    expect(script).toContain('vault.update(user.id, { password: secret })');
+    expect(script).toContain('Connexion possible immédiatement');
+    expect(script).toContain('10 caractères minimum');
+    expect(script).not.toMatch(/console\.(?:log|error|warn)\([^)]*\bsecret\b/);
+  });
 });
