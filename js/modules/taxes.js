@@ -512,7 +512,7 @@ const TaxesModule = {
       clone.removeAttribute('id');
       clone.style.pageBreakBefore='';clone.style.breakBefore='';clone.style.marginTop='0';
       wrap.appendChild(clone);
-      Object.assign(wrap.style,{position:'fixed',left:'-10000px',top:'0',width:'794px',maxWidth:'none',background:'#fff',padding:'0',margin:'0'});
+      Object.assign(wrap.style,{position:'fixed',left:'-10000px',top:'0',width:'1123px',maxWidth:'none',background:'#fff',padding:'0',margin:'0'});
       document.body.appendChild(wrap);
       let canvas=null;
       try{canvas=await html2canvas(wrap,{scale:1.5,useCORS:true,backgroundColor:'#ffffff',windowWidth:wrap.scrollWidth,windowHeight:wrap.scrollHeight});}
@@ -521,8 +521,8 @@ const TaxesModule = {
       if(canvas)parts.push({id,canvas});
     }
     if(!parts.length)return;
-    const pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
-    const pageW=210,pageH=297,marginX=10,top=10,bottom=16,contentW=pageW-marginX*2,capacity=pageH-top-bottom;
+    const pdf=new window.jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
+    const pageW=297,pageH=210,marginX=10,top=10,bottom=14,contentW=pageW-marginX*2,capacity=pageH-top-bottom;
     const segments=[];let page=1,used=0;
     parts.forEach((part,index)=>{
       part.imgH=part.canvas.height*(contentW/part.canvas.width);
@@ -543,7 +543,7 @@ const TaxesModule = {
     segments.forEach(segment=>{if(!byPage.has(segment.page))byPage.set(segment.page,[]);byPage.get(segment.page).push(segment);});
     const reference=`g50-officielle-${data.period}-${data.kind}`;
     for(let current=1;current<=totalPages;current+=1){
-      if(current>1)pdf.addPage('a4','portrait');
+      if(current>1)pdf.addPage('a4','landscape');
       const pageSegments=byPage.get(current)||[];
       pageSegments.forEach(segment=>{
         const part=parts[segment.index];

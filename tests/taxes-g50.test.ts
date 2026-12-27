@@ -95,11 +95,13 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(moduleSource).toContain('Recette des impôts de');
   });
 
-  it('exports portrait pages and never signs automatically (button only)', () => {
+  it('exports landscape PDF / portrait Excel and never signs automatically (button only)', () => {
     const moduleSource = taxes();
-    // PDF: A4 portrait with each part starting on a fresh page.
-    expect(moduleSource).toContain("orientation:'portrait'");
-    expect(moduleSource).toContain("addPage('a4','portrait')");
+    // PDF: A4 landscape, each part starting on a fresh page, captured at landscape width.
+    expect(moduleSource).toContain("orientation:'landscape'");
+    expect(moduleSource).toContain("addPage('a4','landscape')");
+    expect(moduleSource).toContain('width:\'1123px\'');
+    expect(moduleSource).not.toContain("orientation:'portrait'");
     // Excel: portrait A4 page setup in the built-in writer.
     const writer = source('js/xlsx-writer.js');
     expect(writer).toContain("'portrait'");
