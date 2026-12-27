@@ -1421,5 +1421,16 @@
   "g50IrgSalaries": "IRG / Salaires",
   "g50Paid": "Payé",
   "g50Remaining": "Reste à payer",
-  "g50BoxesHelp": "Montants par case de la déclaration (générés depuis les pièces si laissés à 0)"
+  "g50BoxesHelp": "Montants par case de la déclaration (générés depuis les pièces si laissés à 0)",
+  "g50PartnersTitle": "Clients, fournisseurs & paiements de la G50",
+  "g50ClientsSuppliers": "Clients & fournisseurs",
+  "g50PaymentsLinked": "Paiements correspondants",
+  "g50SignButton": "Signer la déclaration",
+  "g50SignatureHelp": "La déclaration n’est signée que si vous dessinez puis cliquez sur Signer — aucune signature automatique.",
+  "taxDirectionOf": "Direction des Impôts de",
+  "taxWilayaOf": "Wilaya de",
+  "taxInspectionOf": "Inspection des impôts de",
+  "taxRecetteOf": "Recette des impôts de",
+  "g50DetailedClients": "Clients en détail",
+  "g50DetailedSuppliers": "Fournisseurs en détail"
 }

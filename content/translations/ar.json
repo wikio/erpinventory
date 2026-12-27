@@ -1422,5 +1422,16 @@
   "g50IrgSalaries": "IRG / الأجور",
   "g50Paid": "المدفوع",
   "g50Remaining": "المتبقي للدفع",
-  "g50BoxesHelp": "المبالغ حسب خانات التصريح (تُنشأ من المستندات عند تركها 0)"
+  "g50BoxesHelp": "المبالغ حسب خانات التصريح (تُنشأ من المستندات عند تركها 0)",
+  "g50PartnersTitle": "زبائن وموردو ودفعات G50",
+  "g50ClientsSuppliers": "الزبائن والموردون",
+  "g50PaymentsLinked": "المدفوعات المطابقة",
+  "g50SignButton": "توقيع التصريح",
+  "g50SignatureHelp": "لا يُوقّع التصريح إلا إذا رسمت ثم نقرت على توقيع — لا توقيع تلقائي.",
+  "taxDirectionOf": "مديرية الضرائب لـ",
+  "taxWilayaOf": "ولاية",
+  "taxInspectionOf": "مفتشية الضرائب لـ",
+  "taxRecetteOf": "قباضة الضرائب لـ",
+  "g50DetailedClients": "الزبائن بالتفصيل",
+  "g50DetailedSuppliers": "الموردون بالتفصيل"
 }

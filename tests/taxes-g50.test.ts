@@ -82,4 +82,44 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(taxes()).toContain("generateG50Official('${record.id}','pdf')");
     expect(taxes()).toContain("generateG50Official('${record.id}','xlsx')");
   });
+  it('reads the tax-administration coordinates from each trade register', () => {
+    const registerEditor = source('js/modules/commerce-direction.js');
+    for (const field of ['wilaya', 'directionImpots', 'taxInspection', 'taxRecette', 'commune']) {
+      expect(registerEditor).toContain(field);
+    }
+    const moduleSource = taxes();
+    expect(moduleSource).toContain('register?.wilaya');
+    expect(moduleSource).toContain('register?.directionImpots');
+    expect(moduleSource).toContain('Direction des Impôts de');
+    expect(moduleSource).toContain('Inspection des impôts de');
+    expect(moduleSource).toContain('Recette des impôts de');
+  });
+
+  it('exports portrait pages and never signs automatically (button only)', () => {
+    const moduleSource = taxes();
+    // PDF: A4 portrait with each part starting on a fresh page.
+    expect(moduleSource).toContain("orientation:'portrait'");
+    expect(moduleSource).toContain("addPage('a4','portrait')");
+    // Excel: portrait A4 page setup in the built-in writer.
+    const writer = source('js/xlsx-writer.js');
+    expect(writer).toContain("'portrait'");
+    expect(writer).toContain('paperSize="9"');
+    expect(writer).toContain('fitToWidth="1"');
+    // Signature: only from the explicit Sign button, never from settings.
+    expect(moduleSource).not.toContain('companySignature');
+    expect(moduleSource).toContain('saveG50Signature');
+    expect(moduleSource).toContain('g50SignButton');
+    expect(moduleSource).toContain('record.signatureDataUrl');
+  });
+
+  it('opens the detailed customers/suppliers sub-list with linked GED files and payments', () => {
+    const moduleSource = taxes();
+    expect(moduleSource).toContain('openG50Partners');
+    expect(moduleSource).toContain('salesDocuments');
+    expect(moduleSource).toContain("gedButton('order'");
+    expect(moduleSource).toContain("gedButton('purchaseDocument'");
+    expect(moduleSource).toContain('proofDocumentId');
+    expect(moduleSource).toContain('g50ClientsSuppliers');
+  });
+
 });

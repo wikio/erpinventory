@@ -22,7 +22,7 @@ const TaxesModule = {
     const rows=window.SariCore.ordering.stableOrder(this.filteredRecords());
     container.innerHTML=`<div class="space-y-5"><section class="sari-tile p-5 sari-grid-pattern flex flex-col md:flex-row justify-between gap-4"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">Fiscalité algérienne</span><h2 class="text-2xl font-extrabold mt-2">Déclarations & obligations fiscales</h2><p class="text-sm text-slate-500">G50, IBS, bilans algériens, paiements et preuves GED.</p></div><div class="flex flex-wrap gap-2"><button onclick="TaxesModule.openEditor('', 'G50')" class="sari-btn px-4 py-2 bg-sari-blue text-white">+ G50</button><button onclick="TaxesModule.openEditor('', 'IBS')" class="sari-btn px-4 py-2 bg-sari-amber text-slate-900">+ IBS</button><button onclick="TaxesModule.openEditor('', 'BILAN')" class="sari-btn px-4 py-2 bg-slate-800 text-white">${i18n.t('addBilan','+ Bilan')}</button><button onclick="TaxesModule.manageInspections()" class="sari-btn px-4 py-2 bg-sari-lime text-slate-900"><i data-lucide="building-2"></i>${i18n.t('taxInspections','Inspections fiscales')}</button></div></section>
       <nav class="sari-tile p-2 flex flex-wrap gap-2">${[['g50','G50'],['ibs','IBS'],['statements','Bilans & autres']].map(([id,label])=>`<button onclick="TaxesModule.state.tab='${id}';TaxesModule.render()" class="sari-btn px-4 py-2 ${this.state.tab===id?'bg-sari-blue text-white':''}">${label}</button>`).join('')}</nav>
-      <section class="sari-tile overflow-x-auto"><table class="w-full sari-table text-sm"><thead><tr><th class="p-3 text-center">${i18n.t('orderLabel','Ordre')}</th><th class="p-3 text-left">Référence</th><th>Période</th><th>Type</th><th>${i18n.t('inspection','Inspection')}</th><th>${i18n.t('baseRevenue','Base/CA')}</th><th>${i18n.t('amountDue','Montant dû')}</th><th>${i18n.t('balance','Solde')}</th><th>Statut</th><th>Actions</th></tr></thead><tbody>${rows.map(record=>{const balance=this.remaining(record),office=this.inspectionLabel(record.taxInspectionOfficeId);return`<tr class="border-t"><td class="p-3 text-center font-mono-tech font-bold text-sari-blue">${record.order||'—'}</td><td class="p-3 font-mono-tech text-sari-blue font-bold">${record.referenceCode||record.id}</td><td>${record.period||'—'}</td><td>${record.type}</td><td>${SariUtils.escapeHtml(office)}</td><td>${i18n.formatCurrency(record.taxableRevenue||record.taxableProfit||this.bilanTotal(record,'actif'))}</td><td class="font-bold">${i18n.formatCurrency(record.amountDue||0)}</td><td class="font-bold ${balance>0?'text-sari-amber':'text-green-600'}">${i18n.formatCurrency(balance)}</td><td><span class="sari-badge">${OptionCatalog.label('taxStatus',record.status)}</span></td><td><div class="flex flex-wrap gap-1"><button onclick="TaxesModule.viewRecord('${record.id}')" class="doc-action">Voir</button><button onclick="TaxesModule.openEditor('${record.id}')" class="doc-action">Modifier</button><button onclick="TaxesModule.printRecord('${record.id}')" class="doc-action">Imprimer</button>${record.type==='G50'?`<button onclick="TaxesModule.generateG50Official('${record.id}','pdf')" class="doc-action"><i data-lucide="file-down"></i>${i18n.t('g50OfficialPdf','G50 officielle (PDF)')}</button><button onclick="TaxesModule.generateG50Official('${record.id}','xlsx')" class="doc-action"><i data-lucide="file-spreadsheet"></i>${i18n.t('g50OfficialExcel','G50 officielle (Excel)')}</button>`:''}${['G50','IBS','BILAN'].includes(record.type)?`<button onclick="TaxesModule.addPayment('${record.id}')" class="doc-action">Paiement</button>`:''}<button onclick="DocumentManager.open('taxRecord','${record.id}','${record.referenceCode||record.id}')" class="doc-action"><i data-lucide="folder-open"></i>GED</button><button onclick="TaxesModule.deleteRecord('${record.id}')" class="doc-action text-red-600">Supprimer</button></div></td></tr>`;}).join('')}</tbody></table></section>
+      <section class="sari-tile overflow-x-auto"><table class="w-full sari-table text-sm"><thead><tr><th class="p-3 text-center">${i18n.t('orderLabel','Ordre')}</th><th class="p-3 text-left">Référence</th><th>Période</th><th>Type</th><th>${i18n.t('inspection','Inspection')}</th><th>${i18n.t('baseRevenue','Base/CA')}</th><th>${i18n.t('amountDue','Montant dû')}</th><th>${i18n.t('balance','Solde')}</th><th>Statut</th><th>Actions</th></tr></thead><tbody>${rows.map(record=>{const balance=this.remaining(record),office=this.inspectionLabel(record.taxInspectionOfficeId);return`<tr class="border-t"><td class="p-3 text-center font-mono-tech font-bold text-sari-blue">${record.order||'—'}</td><td class="p-3 font-mono-tech text-sari-blue font-bold">${record.referenceCode||record.id}</td><td>${record.period||'—'}</td><td>${record.type}</td><td>${SariUtils.escapeHtml(office)}</td><td>${i18n.formatCurrency(record.taxableRevenue||record.taxableProfit||this.bilanTotal(record,'actif'))}</td><td class="font-bold">${i18n.formatCurrency(record.amountDue||0)}</td><td class="font-bold ${balance>0?'text-sari-amber':'text-green-600'}">${i18n.formatCurrency(balance)}</td><td><span class="sari-badge">${OptionCatalog.label('taxStatus',record.status)}</span></td><td><div class="flex flex-wrap gap-1"><button onclick="TaxesModule.viewRecord('${record.id}')" class="doc-action">Voir</button><button onclick="TaxesModule.openEditor('${record.id}')" class="doc-action">Modifier</button><button onclick="TaxesModule.printRecord('${record.id}')" class="doc-action">Imprimer</button>${record.type==='G50'?`<button onclick="TaxesModule.generateG50Official('${record.id}','pdf')" class="doc-action"><i data-lucide="file-down"></i>${i18n.t('g50OfficialPdf','G50 officielle (PDF)')}</button><button onclick="TaxesModule.generateG50Official('${record.id}','xlsx')" class="doc-action"><i data-lucide="file-spreadsheet"></i>${i18n.t('g50OfficialExcel','G50 officielle (Excel)')}</button><button onclick="TaxesModule.openG50Partners('${record.id}')" class="doc-action"><i data-lucide="users-round"></i>${i18n.t('g50ClientsSuppliers','Clients & fournisseurs')}</button>`:''}${['G50','IBS','BILAN'].includes(record.type)?`<button onclick="TaxesModule.addPayment('${record.id}')" class="doc-action">Paiement</button>`:''}<button onclick="DocumentManager.open('taxRecord','${record.id}','${record.referenceCode||record.id}')" class="doc-action"><i data-lucide="folder-open"></i>GED</button><button onclick="TaxesModule.deleteRecord('${record.id}')" class="doc-action text-red-600">Supprimer</button></div></td></tr>`;}).join('')}</tbody></table></section>
       ${this.paymentsOverview(rows)}${this.state.tab==='g50'?this.g50AnnualTrackingHtml():''}<div id="tax-modal"></div></div>`;
     window.SariIcons?.hydrate();
   },
@@ -64,7 +64,7 @@ const TaxesModule = {
   async saveRecord(event){event.preventDefault();const record=this.state.editing,type=document.getElementById('tax-type').value;Object.assign(record,{type,order:Number(document.getElementById('tax-order').value),period:document.getElementById('tax-period').value.trim(),nif:document.getElementById('tax-nif').value.trim(),nai:document.getElementById('tax-nai').value.trim(),taxInspectionOfficeId:document.getElementById('tax-inspection').value,filingDate:document.getElementById('tax-filing-date').value,status:document.getElementById('tax-status').value,amountDue:Number(document.getElementById('tax-amount-due')?.value||0),notesHtml:RichTextEditor.value('tax-notes-html'),updatedAt:new Date().toISOString(),createdAt:record.createdAt||new Date().toISOString()});if(type==='G50'){record.taxableRevenue=Number(document.getElementById('tax-base').value||0);Object.assign(record,{tapBase50:Number(document.getElementById('tax-tap-base50')?.value||0),tapBase30:Number(document.getElementById('tax-tap-base30')?.value||0),tapBase:Number(document.getElementById('tax-tap-base')?.value||0),tapProfessionalBase:Number(document.getElementById('tax-tap-pro-base')?.value||0),tapAmount:Number(document.getElementById('tax-tap-amount')?.value||0),vfBase:Number(document.getElementById('tax-vf-base')?.value||0),vfAmount:Number(document.getElementById('tax-vf-amount')?.value||0),irgSalariesBase:Number(document.getElementById('tax-irg-base')?.value||0),irgSalariesAmount:Number(document.getElementById('tax-irg-amount')?.value||0),ibsAdvanceAmount:Number(document.getElementById('tax-ibs-advance')?.value||0),ibsBalanceAmount:Number(document.getElementById('tax-ibs-balance')?.value||0),stampDutyAmount:Number(document.getElementById('tax-stamp-amount')?.value||0),ticAmount:Number(document.getElementById('tax-tic-amount')?.value||0),vatOnAssets:Number(document.getElementById('tax-vat-assets')?.value||0)});record.vatCollected=Number(document.getElementById('tax-vat-collected').value||0);record.vatDeductible=Number(document.getElementById('tax-vat-deductible').value||0);record.associatedSalesInvoiceIds=[...document.querySelectorAll('[name="tax-sales-invoice"]:checked')].map(input=>input.value);record.associatedPurchaseInvoiceIds=[...document.querySelectorAll('[name="tax-purchase-invoice"]:checked')].map(input=>input.value);record.associatedClientIds=[...new Set(this.state.orders.filter(order=>record.associatedSalesInvoiceIds.includes(order.id)).map(order=>order.customerId).filter(Boolean))];record.associatedSupplierIds=[...new Set(this.state.purchases.filter(doc=>record.associatedPurchaseInvoiceIds.includes(doc.id)).map(doc=>doc.supplierId).filter(Boolean))];}else if(type==='IBS'){record.taxableProfit=Number(document.getElementById('tax-base').value||0);}else if(type==='BILAN'){record.bilanLines=Object.fromEntries([...document.querySelectorAll('[data-bilan-line]')].map(input=>[input.dataset.bilanLine,Number(input.value||0)]));record.taxableRevenue=this.bilanTotal(record,'actif');}if(!record.referenceCode){const code=type==='G50'?'G50':type==='IBS'?'FIS':'RAP';record.referenceCode=await ReferenceCodeManager.generate(code,{date:String(record.period).length===7?`${record.period}-01`:`${String(record.period).slice(0,4)}-01-01`});}await sariDB.save('taxRecords',record);this.closeModal();app.showToast(`${type} enregistré.`,'success');await this.render();},
   async generate(){return this.openEditor('','G50');},async editRecord(id='',type='IBS'){return this.openEditor(id,type);},
   associationRows(record){const sales=(record.associatedSalesInvoiceIds||[]).map(id=>{const order=this.state.orders.find(item=>item.id===id),customer=this.state.customers.find(item=>item.id===order?.customerId);return{kind:'Vente',reference:order?.referenceCode||id,partner:customer?.name||order?.customerName||'—',total:order?.total||0,currency:order?.currency||'DZD'};}),purchases=(record.associatedPurchaseInvoiceIds||[]).map(id=>{const doc=this.state.purchases.find(item=>item.id===id),supplier=this.state.suppliers.find(item=>item.id===doc?.supplierId);return{kind:'Achat',reference:doc?.referenceCode||id,partner:supplier?.name||doc?.supplierName||'—',total:doc?.total||0,currency:doc?.currency||'DZD'};});return[...sales,...purchases];},
-  async viewRecord(id){const record=await sariDB.getById('taxRecords',id);if(!record)return;const payments=this.paymentsFor(id),associations=this.associationRows(record),office=this.inspectionLabel(record.taxInspectionOfficeId),root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-[105] sari-modal-backdrop flex items-center justify-center p-3"><article id="tax-consultation-sheet" class="tax-consultation w-full max-w-6xl max-h-[95vh] overflow-y-auto"><header class="tax-consultation-header"><div><span class="sari-badge bg-white/15 text-white">${record.type}</span><h2>${record.referenceCode||record.id}</h2><p>Période ${record.period||'—'} • Dépôt ${i18n.formatDate(record.filingDate)} • Ordre ${record.order||'—'} • ID technique ${record.numericId||'—'}</p></div><button onclick="app.closeModalRoot()" class="purchase-header-action no-print"><i data-lucide="x"></i></button></header><div class="tax-consultation-body"><section class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3"><div class="tax-info-card"><small>NIF</small><b>${SariUtils.escapeHtml(record.nif||'—')}</b></div><div class="tax-info-card"><small>NAI</small><b>${SariUtils.escapeHtml(record.nai||'—')}</b></div><div class="tax-info-card"><small>${i18n.t('taxInspection','Inspection fiscale')}</small><b>${SariUtils.escapeHtml(office)}</b></div><div class="tax-info-card accent"><small>Solde restant</small><b>${i18n.formatCurrency(this.remaining(record))}</b></div></section>${record.type==='BILAN'?this.bilanConsultation(record):this.fiscalAmounts(record)}${record.type==='G50'?`<section class="mt-5"><h3 class="tax-section-title">Factures, clients et fournisseurs associés</h3><div class="overflow-x-auto"><table class="w-full sari-table tax-advanced-table"><thead><tr><th>Flux</th><th>Facture</th><th>Client / fournisseur</th><th>Total</th></tr></thead><tbody>${associations.map(row=>`<tr><td>${row.kind}</td><td class="font-mono-tech text-sari-blue">${row.reference}</td><td>${SariUtils.escapeHtml(row.partner)}</td><td>${i18n.formatCurrency(row.total,row.currency)}</td></tr>`).join('')||'<tr><td colspan="4">Aucune facture associée.</td></tr>'}</tbody></table></div></section>`:''}${this.paymentHistory(record,payments)}<section class="tax-notes rich-content"><h3 class="tax-section-title">Notes</h3>${RichTextEditor.sanitize(record.notesHtml||record.notes||'<p>—</p>')}</section><footer class="flex flex-wrap justify-end gap-2 mt-5 pt-4 border-t no-print"><button onclick="TaxesModule.addPayment('${record.id}')" class="sari-btn px-4 bg-sari-lime text-slate-900">Ajouter un paiement</button><button onclick="DocumentManager.open('taxRecord','${record.id}','${record.referenceCode}')" class="sari-btn px-4 bg-slate-800 text-white">GED</button><button onclick="SariUtils.openPrintWindow('tax-consultation-sheet','A4','${record.referenceCode}')" class="sari-btn px-4 bg-sari-blue text-white">Imprimer / PDF</button></footer></div></article></div>`;window.SariIcons?.hydrate();},
+  async viewRecord(id){const record=await sariDB.getById('taxRecords',id);if(!record)return;const payments=this.paymentsFor(id),associations=this.associationRows(record),office=this.inspectionLabel(record.taxInspectionOfficeId),root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-[105] sari-modal-backdrop flex items-center justify-center p-3"><article id="tax-consultation-sheet" class="tax-consultation w-full max-w-6xl max-h-[95vh] overflow-y-auto"><header class="tax-consultation-header"><div><span class="sari-badge bg-white/15 text-white">${record.type}</span><h2>${record.referenceCode||record.id}</h2><p>Période ${record.period||'—'} • Dépôt ${i18n.formatDate(record.filingDate)} • Ordre ${record.order||'—'} • ID technique ${record.numericId||'—'}</p></div><button onclick="app.closeModalRoot()" class="purchase-header-action no-print"><i data-lucide="x"></i></button></header><div class="tax-consultation-body"><section class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3"><div class="tax-info-card"><small>NIF</small><b>${SariUtils.escapeHtml(record.nif||'—')}</b></div><div class="tax-info-card"><small>NAI</small><b>${SariUtils.escapeHtml(record.nai||'—')}</b></div><div class="tax-info-card"><small>${i18n.t('taxInspection','Inspection fiscale')}</small><b>${SariUtils.escapeHtml(office)}</b></div><div class="tax-info-card accent"><small>Solde restant</small><b>${i18n.formatCurrency(this.remaining(record))}</b></div></section>${record.type==='BILAN'?this.bilanConsultation(record):this.fiscalAmounts(record)}${record.type==='G50'?`<section class="mt-5"><h3 class="tax-section-title">Factures, clients et fournisseurs associés</h3><div class="overflow-x-auto"><table class="w-full sari-table tax-advanced-table"><thead><tr><th>Flux</th><th>Facture</th><th>Client / fournisseur</th><th>Total</th></tr></thead><tbody>${associations.map(row=>`<tr><td>${row.kind}</td><td class="font-mono-tech text-sari-blue">${row.reference}</td><td>${SariUtils.escapeHtml(row.partner)}</td><td>${i18n.formatCurrency(row.total,row.currency)}</td></tr>`).join('')||'<tr><td colspan="4">Aucune facture associée.</td></tr>'}</tbody></table></div></section>`:''}${this.paymentHistory(record,payments)}<section class="tax-notes rich-content"><h3 class="tax-section-title">Notes</h3>${RichTextEditor.sanitize(record.notesHtml||record.notes||'<p>—</p>')}</section><footer class="flex flex-wrap justify-end gap-2 mt-5 pt-4 border-t no-print"><button onclick="TaxesModule.addPayment('${record.id}')" class="sari-btn px-4 bg-sari-lime text-slate-900">Ajouter un paiement</button><button onclick="DocumentManager.open('taxRecord','${record.id}','${record.referenceCode}')" class="sari-btn px-4 bg-slate-800 text-white">GED</button>${record.type==='G50'?`<button onclick="TaxesModule.openG50Partners('${record.id}')" class="sari-btn px-4 bg-sari-amber text-slate-900"><i data-lucide="users-round"></i>${i18n.t('g50ClientsSuppliers','Clients & fournisseurs')}</button>`:''}<button onclick="SariUtils.openPrintWindow('tax-consultation-sheet','A4','${record.referenceCode}')" class="sari-btn px-4 bg-sari-blue text-white">Imprimer / PDF</button></footer></div></article></div>`;window.SariIcons?.hydrate();},
   fiscalAmounts(record){return `<section class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-5"><div class="tax-amount-card"><span>${i18n.t('baseRevenue','Base / CA')}</span><b>${i18n.formatCurrency(record.taxableRevenue||record.taxableProfit||0)}</b></div>${record.type==='G50'?`<div class="tax-amount-card"><span>${i18n.t('collectedVat','TVA collectée')}</span><b>${i18n.formatCurrency(record.vatCollected||0)}</b></div><div class="tax-amount-card"><span>${i18n.t('deductibleVat','TVA déductible')}</span><b>${i18n.formatCurrency(record.vatDeductible||0)}</b></div>`:''}<div class="tax-amount-card primary"><span>${i18n.t('totalAmountDue','Montant total dû')}</span><b>${i18n.formatCurrency(record.amountDue||0)}</b></div></section>`;},
   bilanConsultation(record){return `<section class="grid xl:grid-cols-2 gap-5 mt-5">${['actif','passif'].map(side=>`<div class="bilan-consult-side"><h3>${side==='actif'?i18n.t('assets','ACTIF'):i18n.t('liabilities','PASSIF')}</h3><table><tbody>${this.BILAN_LINES[side].map(([code,label,header])=>header?`<tr class="bilan-group"><th colspan="2">${this.lineLabel(code,label)}</th></tr>`:`<tr><td>${this.lineLabel(code,label)}</td><td>${i18n.formatCurrency(record.bilanLines?.[code]||0)}</td></tr>`).join('')}</tbody><tfoot><tr><th>${side==='actif'?i18n.t('totalAssets','Total actif'):i18n.t('totalLiabilities','Total passif')}</th><th>${i18n.formatCurrency(this.bilanTotal(record,side))}</th></tr></tfoot></table></div>`).join('')}<div class="xl:col-span-2 bilan-balance ${Math.abs(this.bilanTotal(record,'actif')-this.bilanTotal(record,'passif'))<.01?'balanced':'unbalanced'}">Écart Actif / Passif : <b>${i18n.formatCurrency(this.bilanTotal(record,'actif')-this.bilanTotal(record,'passif'))}</b></div></section>`;},
   paymentHistory(record,payments){return `<section class="mt-5"><div class="flex justify-between"><h3 class="tax-section-title">Historique des paiements</h3><span class="sari-badge">Payé ${i18n.formatCurrency(this.paid(record.id))} / ${i18n.formatCurrency(record.amountDue||0)}</span></div><div class="overflow-x-auto"><table class="w-full sari-table tax-advanced-table"><thead><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Référence</th><th>Compte</th><th>Preuve GED</th></tr></thead><tbody>${payments.map(payment=>`<tr><td>${i18n.formatDate(payment.paymentDate)}</td><td class="font-bold">${i18n.formatCurrency(payment.amount)}</td><td>${payment.method}</td><td class="font-mono-tech">${SariUtils.escapeHtml(payment.paymentReference||'—')}</td><td>${SariUtils.escapeHtml(this.state.accounts.find(account=>account.id===payment.bankAccountId)?.name||'—')}</td><td>${payment.proofDocumentId?`<button type="button" onclick="DocumentManager.preview('${payment.proofDocumentId}')" class="doc-action">Voir</button><button type="button" onclick="DocumentManager.download('${payment.proofDocumentId}')" class="doc-action">Télécharger</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="6">Aucun paiement enregistré.</td></tr>'}</tbody></table></div></section>`;},
@@ -216,7 +216,7 @@ const TaxesModule = {
       supplierGroups.set(row.name,group);
     });
     const office=this.state.inspections.find(item=>item.id===record.taxInspectionOfficeId||item.value===record.taxInspectionOfficeId);
-    const signature=record.signatureDataUrl||resolvedSettings.companySignature||'';
+    const signature=record.signatureDataUrl||''; // applied only when the user clicked « Signer » on this declaration
     return{
       record,kind,boxes,period,year:period.slice(0,4),month:period.slice(5,7),
       register:register||null,
@@ -228,11 +228,14 @@ const TaxesModule = {
         nis:register?.nis||resolvedSettings.nis||'',
         nai:register?.nai||register?.ai||record.nai||resolvedSettings.ai||resolvedSettings.nai||'',
         rcNumber:register?.registerNumber||resolvedSettings.rc||'',
-        wilaya:office?.wilaya||'',
-        inspection:office?(office.name?.[i18n.currentLang]||office.name?.fr||office.code||'—'):'—',
-        commune:office?.address||''
+        wilaya:register?.wilaya||office?.wilaya||resolvedSettings.wilaya||'',
+        directionImpots:register?.directionImpots||resolvedSettings.directionImpots||office?.directionImpots||'',
+        inspection:register?.taxInspection||(office?(office.name?.[i18n.currentLang]||office.name?.fr||office.code||'—'):'—'),
+        recette:register?.taxRecette||office?.recette||resolvedSettings.taxRecette||'',
+        commune:register?.commune||office?.address||''
       },
       clients:[...clientGroups.values()].sort((a,b)=>String(a.name).localeCompare(String(b.name))),
+      salesDocuments:salesDocs.map(doc=>{const amounts=this.g50DocAmountsOf(doc);const customer=this.state.customers.find(item=>item.id===doc.customerId);return{id:doc.id,date:doc.documentDate||doc.createdAt||'',reference:doc.referenceCode||doc.id,customerId:doc.customerId||'',customerName:doc.customerName||customer?.name||'—',taxId:customer?.taxId||customer?.nif||'—',credit:isCredit(doc),ht:this.g50Round2(amounts.ht),tva:this.g50Round2(amounts.tva),ttc:this.g50Round2(amounts.ttc)};}),
       supplierRows,supplierGroups:[...supplierGroups.values()].sort((a,b)=>String(a.name).localeCompare(String(b.name))),
       signature
     };
@@ -254,13 +257,11 @@ const TaxesModule = {
     return `<div style="display:grid;grid-template-columns:1.1fr .8fr 1.5fr .9fr;gap:8px;align-items:start">
       <div>
         <div class="b">DIRECTION GENERALE DES IMPOTS</div>
-        <div class="c">Direction des Impôts</div>
+        <div>Direction des Impôts de : ${blank(h.directionImpots)}</div>
         <div>Wilaya de : <span class="blank" style="min-width:70px">${esc(h.wilaya||'')}</span></div>
-        <div class="c">Inspection des impôts</div>
-        <div>de : ${blank(h.inspection)}</div>
-        <div class="c">Recette des impôts</div>
-        <div>de : ${blank(h.commune)}</div>
-        <div>Commune: ${blank('')}</div>
+        <div>Inspection des impôts de : ${blank(h.inspection)}</div>
+        <div>Recette des impôts de : ${blank(h.recette)}</div>
+        <div>Commune: ${blank(h.commune)}</div>
       </div>
       <div>
         <div class="box">Année: <span class="blank" style="min-width:90px">${esc(data.year)}</span></div>
@@ -471,9 +472,21 @@ const TaxesModule = {
           <button onclick="app.closeModalRoot()" class="sari-btn sari-btn-secondary px-5 bg-slate-200 text-slate-800"><i data-lucide="x"></i>${i18n.t('close','Fermer')}</button>
         </div>
       </header>
+      <section class="mt-4 p-4 rounded-2xl border border-dashed border-slate-300 dark:border-slate-600">
+        <div class="flex flex-wrap justify-between gap-2 items-center"><p class="text-sm font-bold flex items-center gap-2"><i data-lucide="signature" class="w-4 h-4 text-sari-blue"></i>${i18n.t('signature','Signature')}</p><span class="text-xs text-slate-400">${i18n.t('g50SignatureHelp','La déclaration n’est signée que si vous dessinez puis cliquez sur Signer — aucune signature automatique.')}</span></div>
+        <div class="grid md:grid-cols-[1fr_auto] gap-3 mt-2 items-start">
+          <canvas id="g50-signature-canvas" width="640" height="160" class="w-full rounded-xl border bg-white cursor-crosshair touch-none" style="max-height:130px"></canvas>
+          <div class="flex md:flex-col gap-2">
+            <button onclick="TaxesModule.clearG50Signature()" class="sari-btn sari-btn-secondary px-4 bg-slate-200 text-slate-800"><i data-lucide="eraser"></i>${i18n.t('clearSignature','Effacer')}</button>
+            <button onclick="TaxesModule.saveG50Signature()" class="sari-btn sari-btn-primary px-4 bg-sari-blue text-white"><i data-lucide="pen-line"></i>${i18n.t('g50SignButton','Signer la déclaration')}</button>
+          </div>
+        </div>
+        ${data.signature?`<p class="text-[11px] text-slate-400 mt-2">Signature ✓ <img src="${data.signature}" alt="" class="h-10 bg-white rounded border px-2"></p>`:''}
+      </section>
       <div id="g50-official-doc" class="mt-4">${this.g50OfficialHtml(data)}</div>
     </section></div>`;
     if(typeof lucide!=='undefined')lucide.createIcons();
+    this.initG50SignatureCanvas();
   },
   async downloadG50Pdf(){
     const data=this.state.g50OfficialData;
@@ -558,10 +571,11 @@ const TaxesModule = {
     const h=data.header;
     const p1=[
       ['DIRECTION GENERALE DES IMPOTS','Direction des Impôts','','','Serie G. N°50 (2004)'],
-      ['Wilaya de :',h.wilaya||'','Année :',data.year,'La présente déclaration doit être déposée dans les VINGT PREMIERS JOURS DU MOIS'],
-      ['Inspection des impôts de :',h.inspection,'Mois :',data.month,''],
-      ['Recette des impôts de :',h.commune,'Trimestre :','','CODE ACTIVITE :'],
-      ['Commune :','','M. (contribuable)',h.legalName,''],
+      ['Direction des Impôts de :',h.directionImpots||'','Année :',data.year,'La présente déclaration doit être déposée dans les VINGT PREMIERS JOURS DU MOIS'],
+      ['Wilaya de :',h.wilaya||'','Mois :',data.month,''],
+      ['Inspection des impôts de :',h.inspection,'Trimestre :','','CODE ACTIVITE :'],
+      ['Recette des impôts de :',h.recette||'','M. (contribuable)',h.legalName,''],
+      ['Commune :',h.commune||'','','',''],
       ['','','Activité :',h.activity,''],
       ['','','Adresse :',h.address,''],
       ['Identifiant fiscal / N.I.S',[h.nif,h.nis].filter(Boolean).join(' / '),'Article d’imposition',h.nai,''],
@@ -695,7 +709,7 @@ const TaxesModule = {
     const supplierRows=purchaseDocs.map(doc=>{
       const supplier=this.state.suppliers.find(item=>item.id===doc.supplierId);
       const amounts=this.g50DocAmountsOf(doc);
-      return{date:doc.documentDate||doc.createdAt||'',reference:doc.referenceCode||doc.id,name:supplier?.name||doc.supplierName||'—',taxId:supplier?.taxId||supplier?.nif||'—',ht:amounts.ht,tva:amounts.tva,ttc:amounts.ttc};
+      return{id:doc.id,date:doc.documentDate||doc.createdAt||'',reference:doc.referenceCode||doc.id,name:supplier?.name||doc.supplierName||'—',taxId:supplier?.taxId||supplier?.nif||'—',ht:amounts.ht,tva:amounts.tva,ttc:amounts.ttc};
     }).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
     const esc=value=>SariUtils.escapeHtml(value??'');
     return `<section class="sari-tile p-5">
@@ -714,6 +728,95 @@ const TaxesModule = {
       <tr class="border-t-2 font-extrabold"><td class="p-2" colspan="4">TOTAL</td><td class="text-right">${money(supplierRows.reduce((s,r)=>s+r.ht,0))}</td><td class="text-right">${money(supplierRows.reduce((s,r)=>s+r.tva,0))}</td><td class="text-right">${money(supplierRows.reduce((s,r)=>s+r.ttc,0))}</td></tr>
       </tbody></table></div>
     </section>`;
+  },
+
+  /* Signature manuelle (aucune signature automatique) */
+  initG50SignatureCanvas(){
+    const canvas=document.getElementById('g50-signature-canvas');
+    if(!canvas)return;
+    const ctx=canvas.getContext('2d');
+    ctx.lineWidth=2.4;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#0f172a';
+    canvas._fyDrawn=false;
+    canvas._fyClear=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);canvas._fyDrawn=false;};
+    let drawing=false,last=null;
+    const position=event=>{
+      const rect=canvas.getBoundingClientRect();
+      const touch=event.touches?.[0]||event.changedTouches?.[0];
+      const clientX=touch?touch.clientX:event.clientX;
+      const clientY=touch?touch.clientY:event.clientY;
+      return{x:(clientX-rect.left)*canvas.width/Math.max(rect.width,1),y:(clientY-rect.top)*canvas.height/Math.max(rect.height,1)};
+    };
+    const start=event=>{drawing=true;last=position(event);canvas._fyDrawn=true;event.preventDefault();};
+    const move=event=>{
+      if(!drawing||!last)return;
+      const point=position(event);
+      ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(point.x,point.y);ctx.stroke();
+      last=point;canvas._fyDrawn=true;event.preventDefault();
+    };
+    const stop=()=>{drawing=false;last=null;};
+    canvas.addEventListener('mousedown',start);
+    canvas.addEventListener('mousemove',move);
+    window.addEventListener('mouseup',stop);
+    canvas.addEventListener('touchstart',start,{passive:false});
+    canvas.addEventListener('touchmove',move,{passive:false});
+    canvas.addEventListener('touchend',stop);
+  },
+  clearG50Signature(){document.getElementById('g50-signature-canvas')?._fyClear?.();},
+  async saveG50Signature(){
+    const canvas=document.getElementById('g50-signature-canvas');
+    const data=this.state.g50OfficialData;
+    if(!canvas||!data)return;
+    if(!canvas._fyDrawn)return app.showToast(i18n.t('drawSignatureFirst','Dessinez d’abord la signature sur le canvas.'),'error');
+    const url=canvas.toDataURL('image/png');
+    data.signature=url;
+    data.record.signatureDataUrl=url;
+    data.record.updatedAt=new Date().toISOString();
+    try{await sariDB.save('taxRecords',data.record);}catch(error){console.warn('[Taxes] signature persist failed',error);}
+    const host=document.getElementById('g50-official-doc');
+    if(host)host.innerHTML=this.g50OfficialHtml(data);
+    app.showToast(i18n.t('signatureSaved','Signature enregistrée et intégrée au bilan.'),'success');
+    this.initG50SignatureCanvas();
+  },
+
+  /* Sous-liste clients / fournisseurs + fichiers attachés + paiements */
+  async openG50Partners(id){
+    const record=this.state.records.find(item=>item.id===id)||await sariDB.getById('taxRecords',id).catch(()=>null);
+    if(!record)return;
+    const cached=this.state.g50OfficialData;
+    const data=(cached&&cached.record?.id===record.id)?cached:await this.g50OfficialData(record,{kind:record.registerKind||'principal'});
+    const documents=await sariDB.getAll('documents').catch(()=>[]);
+    const gedCount=recordId=>(documents||[]).filter(doc=>(doc.links||[]).some(link=>link.recordId===recordId)).length;
+    const esc=value=>SariUtils.escapeHtml(value??'');
+    const money=value=>i18n.formatCurrency(Number(value||0));
+    const gedButton=(type,recordId,reference)=>`<button class="doc-action" onclick="DocumentManager.open('${type}','${recordId}','${esc(reference)}')"><i data-lucide="paperclip"></i>GED (${gedCount(recordId)})</button>`;
+    const payments=this.paymentsFor(record.id);
+    const root=document.getElementById('sari-modal-root');
+    root.innerHTML=`<div class="fixed inset-0 z-[120] sari-modal-backdrop flex items-center justify-center p-3"><section class="sari-tile w-full max-w-6xl max-h-[94vh] overflow-y-auto p-6">
+      <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${esc(i18n.t('g50PartnersTitle','Clients, fournisseurs & paiements de la G50'))}</span><h3 class="text-xl font-extrabold mt-2">${esc(record.referenceCode||record.id)} • ${esc(record.period||'')}</h3><p class="text-xs text-slate-500">${data.clients.length} client(s) • ${data.supplierRows.length} facture(s) fournisseur • ${payments.length} paiement(s)</p></div><button onclick="app.closeModalRoot()" class="p-2"><i data-lucide="x"></i></button></header>
+      <section class="mt-5">
+        <h4 class="font-extrabold flex items-center gap-2"><i data-lucide="users-round" class="w-4 h-4 text-sari-blue"></i>${esc(i18n.t('g50DetailedClients','Clients en détail'))}</h4>
+        <div class="overflow-x-auto mt-2"><table class="w-full sari-table text-sm min-w-[900px]"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-2">Client</th><th>Coordonnées fiscales (NIF / NIS / RC)</th><th>Facture</th><th>Date</th><th class="text-right">CA HT</th><th class="text-right">TVA</th><th class="text-right">TTC</th><th>Fichiers attachés</th></tr></thead><tbody>
+        ${(data.salesDocuments||[]).map(doc=>`<tr class="border-t"><td class="p-2 font-bold">${esc(doc.customerName||'—')}</td><td>${esc(doc.taxId||'—')}</td><td class="font-mono-tech">${esc(doc.reference)}${doc.credit?' (avoir)':''}</td><td>${esc(i18n.formatDate(doc.date)||doc.date||'')}</td><td class="text-right">${money(doc.ht)}</td><td class="text-right">${money(doc.tva)}</td><td class="text-right font-bold">${money(doc.ttc)}</td><td>${gedButton('order',doc.id,doc.reference)}</td></tr>`).join('')||'<tr><td colspan="8" class="p-5 text-center text-slate-400">Aucune facture de vente.</td></tr>'}
+        </tbody></table></div>
+        ${data.clients.length?`<p class="text-xs text-slate-400 mt-2">Synthèse par client : ${data.clients.map(c=>`${esc(c.name)} (${money(c.ttc)})`).join(' • ')}</p>`:''}
+      </section>
+      <section class="mt-6">
+        <h4 class="font-extrabold flex items-center gap-2"><i data-lucide="truck" class="w-4 h-4 text-sari-blue"></i>${esc(i18n.t('g50DetailedSuppliers','Fournisseurs en détail'))}</h4>
+        <div class="overflow-x-auto mt-2"><table class="w-full sari-table text-sm min-w-[900px]"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-2">Fournisseur</th><th>Coordonnées fiscales (NIF / RC)</th><th>Facture</th><th>Date</th><th class="text-right">Montant HT</th><th class="text-right">TVA déductible</th><th class="text-right">TTC</th><th>Fichiers attachés</th></tr></thead><tbody>
+        ${data.supplierRows.map(row=>`<tr class="border-t"><td class="p-2 font-bold">${esc(row.name)}</td><td>${esc(row.taxId)}</td><td class="font-mono-tech">${esc(row.reference)}</td><td>${esc(i18n.formatDate(row.date)||row.date||'')}</td><td class="text-right">${money(row.ht)}</td><td class="text-right">${money(row.tva)}</td><td class="text-right font-bold">${money(row.ttc)}</td><td>${row.id?gedButton('purchaseDocument',row.id,row.reference):'—'}</td></tr>`).join('')||'<tr><td colspan="8" class="p-5 text-center text-slate-400">Aucune facture d’achat.</td></tr>'}
+        <tr class="border-t-2 font-extrabold"><td class="p-2" colspan="4">TOTAL ACHATS & TVA DÉDUCTIBLE</td><td class="text-right">${money(data.supplierRows.reduce((s,r)=>s+r.ht,0))}</td><td class="text-right">${money(data.supplierRows.reduce((s,r)=>s+r.tva,0))}</td><td class="text-right">${money(data.supplierRows.reduce((s,r)=>s+r.ttc,0))}</td><td></td></tr>
+        </tbody></table></div>
+      </section>
+      <section class="mt-6">
+        <h4 class="font-extrabold flex items-center gap-2"><i data-lucide="landmark" class="w-4 h-4 text-sari-blue"></i>${esc(i18n.t('g50PaymentsLinked','Paiements correspondants'))}</h4>
+        <div class="overflow-x-auto mt-2"><table class="w-full sari-table text-sm min-w-[760px]"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="p-2">Date</th><th class="text-right">Montant</th><th>Mode</th><th>Référence bancaire</th><th>Preuve / fichier attaché</th></tr></thead><tbody>
+        ${payments.map(payment=>`<tr class="border-t"><td class="p-2">${esc(i18n.formatDate(payment.paymentDate)||payment.paymentDate||'')}</td><td class="text-right font-bold">${money(payment.amount)}</td><td>${esc(payment.method||'—')}</td><td>${esc(payment.paymentReference||'—')}</td><td>${payment.proofDocumentId?`<div class="flex gap-1"><button class="doc-action" onclick="DocumentManager.preview('${payment.proofDocumentId}')"><i data-lucide="eye"></i>Voir preuve</button><button class="doc-action" onclick="DocumentManager.download('${payment.proofDocumentId}')"><i data-lucide="download"></i>Télécharger</button></div>`:'<span class="text-slate-400">Aucun fichier</span>'}</td></tr>`).join('')||'<tr><td colspan="5" class="p-5 text-center text-slate-400">Aucun paiement enregistré pour cette G50.</td></tr>'}
+        <tr class="border-t-2 font-extrabold"><td class="p-2">TOTAL PAYÉ</td><td class="text-right">${money(payments.reduce((s,p)=>s+Number(p.amount||0),0))}</td><td colspan="3"></td></tr>
+        </tbody></table></div>
+      </section>
+      <footer class="flex justify-end gap-2 mt-6 pt-4 border-t"><button onclick="app.closeModalRoot()" class="sari-btn sari-btn-secondary px-6 bg-slate-200 text-slate-800"><i data-lucide="x"></i>${i18n.t('close','Fermer')}</button></footer>
+    </section></div>`;
+    if(typeof lucide!=='undefined')lucide.createIcons();
   },
 
 };
