@@ -107,7 +107,10 @@ describe('official G50 generation (principal / annexe registers)', () => {
     expect(moduleSource).toContain('padding:3px 6px');
     expect(moduleSource).toContain('vertical-align:middle');
     expect(moduleSource).toContain('overflow-wrap:break-word');
-    expect(moduleSource).toContain('marginX=8,top=7,bottom=10');
+    expect(moduleSource).toContain('marginX=8,top=14,bottom=10');
+    // Bold section titles (TVA / annexes) and the G50 running header (company + reference + period, no 'officielle'/kind).
+    expect(moduleSource).toContain('.g50f h1{font-size:13px;font-weight:800');
+    expect(moduleSource).toContain("['G50',data.header.legalName,data.record.referenceCode,data.period]");
     expect(moduleSource).toContain('part.imgH<=capacity*1.45?capacity/part.imgH:1');
     expect(moduleSource).toContain('marginX+(contentW-part.imgW)/2');
     // Excel: portrait A4 page setup in the built-in writer.

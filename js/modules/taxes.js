@@ -250,7 +250,7 @@ const TaxesModule = {
   .g50f .sec{background:#fff;font-weight:800;text-align:center}
   .g50f .tot td{background:#f1f5f9;font-weight:800;border-top:2px solid #000}
   .g50f .blank{border-bottom:1px dotted #000;min-width:90px;display:inline-block}
-  .g50f h1{font-size:13px;text-align:center;margin:2px 0 4px}
+  .g50f h1{font-size:13px;font-weight:800;text-align:center;margin:2px 0 4px}
   .g50f p{margin:4px 0 8px;line-height:1.45}
   .g50f .box{border:2px solid #000;padding:5px 7px}
   .g50-neant-bar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;background:linear-gradient(to bottom right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px)),linear-gradient(to top right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px))}
@@ -523,7 +523,7 @@ const TaxesModule = {
     }
     if(!parts.length)return;
     const pdf=new window.jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
-    const pageW=297,pageH=210,marginX=8,top=7,bottom=10,contentW=pageW-marginX*2,capacity=pageH-top-bottom;
+    const pageW=297,pageH=210,marginX=8,top=14,bottom=10,contentW=pageW-marginX*2,capacity=pageH-top-bottom;
     const segments=[];let page=1,used=0;
     parts.forEach((part,index)=>{
       part.imgH=part.canvas.height*(contentW/part.canvas.width);
@@ -561,7 +561,7 @@ const TaxesModule = {
       pdf.rect(0,pageH-bottom,pageW,bottom,'F');
       if(current>1){
         pdf.setTextColor(15,23,42);pdf.setFontSize(9);pdf.setFont('helvetica','bold');
-        pdf.text(`SARI Système — ${reference} — Page ${current}/${totalPages}`,marginX,7);
+        pdf.text(`${['G50',data.header.legalName,data.record.referenceCode,data.period].filter(Boolean).join(' — ')} — Page ${current}/${totalPages}`,marginX,7);
         pdf.setDrawColor(0,156,197);pdf.line(marginX,8.5,pageW-marginX,8.5);
       }
       pdf.setFontSize(8);pdf.setFont('helvetica','normal');pdf.setTextColor(100);
