@@ -1432,5 +1432,16 @@
   "taxInspectionOf": "Tax Inspectorate of",
   "taxRecetteOf": "Tax Receipt Office of",
   "g50DetailedClients": "Customers in detail",
-  "g50DetailedSuppliers": "Suppliers in detail"
+  "g50DetailedSuppliers": "Suppliers in detail",
+  "legalFormHelp": "Legal form as per the articles filed with the trade register (CNRC).",
+  "selectLegalForm": "— Select the legal form —",
+  "legalFormEI": "EI — Sole proprietorship (individual)",
+  "legalFormEURL": "EURL — Single-member limited liability company",
+  "legalFormSARL": "SARL — Limited liability company",
+  "legalFormSPA": "SPA — Joint-stock company",
+  "legalFormSNC": "SNC — General partnership",
+  "legalFormSCS": "SCS — Limited partnership",
+  "legalFormSCA": "SCA — Partnership limited by shares",
+  "legalFormCooperative": "Cooperative company",
+  "legalFormAssociation": "Association"
 }

@@ -1433,5 +1433,16 @@
   "taxInspectionOf": "مفتشية الضرائب لـ",
   "taxRecetteOf": "قباضة الضرائب لـ",
   "g50DetailedClients": "الزبائن بالتفصيل",
-  "g50DetailedSuppliers": "الموردون بالتفصيل"
+  "g50DetailedSuppliers": "الموردون بالتفصيل",
+  "legalFormHelp": "الشكل القانوني حسب القانون الأساسي المودع لدى السجل التجاري (CNRC).",
+  "selectLegalForm": "— اختر الشكل القانوني —",
+  "legalFormEI": "EI — مؤسسة فردية (شخص طبيعي)",
+  "legalFormEURL": "EURL — مؤسسة ذات مسؤولية محدودة للشخص الواحد",
+  "legalFormSARL": "SARL — شركة ذات مسؤولية محدودة",
+  "legalFormSPA": "SPA — شركة ذات أسهم",
+  "legalFormSNC": "SNC — شركة تضامنية",
+  "legalFormSCS": "SCS — شركة توصية بسيطة",
+  "legalFormSCA": "SCA — شركة توصية بالأسهم",
+  "legalFormCooperative": "شركة تعاونية",
+  "legalFormAssociation": "جمعية"
 }

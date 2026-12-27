@@ -1432,5 +1432,16 @@
   "taxInspectionOf": "Inspection des impôts de",
   "taxRecetteOf": "Recette des impôts de",
   "g50DetailedClients": "Clients en détail",
-  "g50DetailedSuppliers": "Fournisseurs en détail"
+  "g50DetailedSuppliers": "Fournisseurs en détail",
+  "legalFormHelp": "Forme juridique selon les statuts déposés au registre de commerce (CNRC).",
+  "selectLegalForm": "— Sélectionner la forme juridique —",
+  "legalFormEI": "EI — Entreprise individuelle (personne physique)",
+  "legalFormEURL": "EURL — Entreprise unipersonnelle à responsabilité limitée",
+  "legalFormSARL": "SARL — Société à responsabilité limitée",
+  "legalFormSPA": "SPA — Société par actions",
+  "legalFormSNC": "SNC — Société en nom collectif",
+  "legalFormSCS": "SCS — Société en commandite simple",
+  "legalFormSCA": "SCA — Société en commandite par actions",
+  "legalFormCooperative": "Société coopérative",
+  "legalFormAssociation": "Association"
 }
