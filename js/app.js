@@ -85,6 +85,7 @@ class SariApp {
     if (this.workspaceReady) { console.info('[SARI Startup] Espace déjà initialisé');this.hideBootLoader('already-ready');return true; }
     if (this.workspacePromise) { console.info('[SARI Startup] Réutilisation de l’initialisation en cours');return this.workspacePromise; }
     this.showBootLoader('workspace-initialization');
+    window.auth?.hideLogin();
     window.SariStartupDiagnostics=[];
     const workspaceStarted=performance.now();
     console.groupCollapsed('[SARI Startup] Initialisation de l’espace de travail');
@@ -753,6 +754,8 @@ class SariApp {
 }
 
 const app = new SariApp();
+// Proves the full bundle executed (checked by the index.html boot watchdog).
+window.__sariBooted = true;
 if (typeof window !== 'undefined') {
   window.app = app;
   app.applyCachedBranding();

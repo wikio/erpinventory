@@ -15,6 +15,35 @@
   <link id="sari-favicon" rel="icon" type="image/svg+xml" href="/assets/icon-192.svg" />
   <link id="sari-apple-touch-icon" rel="apple-touch-icon" href="/assets/icon-192.svg" />
 
+  <!-- Boot guard: hide the login gate before first paint for returning users
+       (the real HttpOnly session is still verified server-side by the bundle),
+       and self-heal a page whose bundle/CSS failed — e.g. a reload issued
+       while the server was restarting — by reloading once it answers again. -->
+  <script>
+    try {
+      if (sessionStorage.getItem('sari_authenticated_hint') === 'true' || localStorage.getItem('sari_authenticated_hint') === 'true') {
+        document.documentElement.classList.add('sari-session-hint');
+      }
+    } catch (e) { /* storage unavailable: the bundle will decide normally */ }
+    window.__sariBootWatchdog = setTimeout(function () {
+      var booted = !!window.__sariBooted;
+      var gate = document.getElementById('sari-auth-gate');
+      var styled = !!gate && window.getComputedStyle(gate).position === 'fixed';
+      if (booted && styled) return;
+      var last = 0;
+      try { last = parseInt(sessionStorage.getItem('sari_boot_retry_at') || '0', 10) || 0; } catch (e) {}
+      var now = Date.now();
+      if (now - last > 30000) {
+        try { sessionStorage.setItem('sari_boot_retry_at', String(now)); } catch (e) {}
+        window.location.reload();
+      }
+    }, 9000);
+  </script>
+  <style>
+    html.sari-session-hint #sari-auth-gate { display: none !important; }
+    body { background-color: #f8fafc; }
+  </style>
+
   <!-- Compiled Tailwind, self-hosted fonts/icons and application bundles are
        emitted by Vite from this single ES-module entry. No runtime CDN. -->
   <script type="module" src="/src/main.ts"></script>

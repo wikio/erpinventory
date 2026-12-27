@@ -52,6 +52,27 @@ const emailTemplates = new EmailTemplateService(__dirname, storagePaths.runtimeR
 const TOKEN_FILE = path.join(storagePaths.runtimeRoot,'api-tokens.json');
 try { for (const item of JSON.parse(fs.readFileSync(TOKEN_FILE,'utf8'))) integrationTokens.set(item.id,item); } catch (_) { /* first run */ }
 function persistApiTokens(){try{fs.mkdirSync(path.dirname(TOKEN_FILE),{recursive:true});fs.writeFileSync(TOKEN_FILE,JSON.stringify([...integrationTokens.values()],null,2));}catch(error){console.warn('[API] Could not persist token metadata:',error.message);}}
+// Sessions survive a server restart: only the user id + expiry are stored
+// (never password hashes); the full user record is rehydrated from the vault.
+const SESSIONS_FILE = path.join(storagePaths.runtimeRoot, 'sessions.json');
+try {
+  const now = Date.now();
+  for (const entry of JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'))) {
+    const [token, saved] = Array.isArray(entry) ? entry : [entry?.token, entry?.session];
+    const userId = saved?.user?.id;
+    if (typeof token === 'string' && userId && saved.expiresAt > now) {
+      const user = authVault.find(userId);
+      if (user) sessions.set(token, { user, expiresAt: saved.expiresAt });
+    }
+  }
+} catch (_) { /* first run */ }
+function persistSessions() {
+  try {
+    fs.mkdirSync(path.dirname(SESSIONS_FILE), { recursive: true });
+    const entries = [...sessions.entries()].map(([token, session]) => [token, { user: { id: session.user?.id || '' }, expiresAt: session.expiresAt }]);
+    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(entries), { mode: 0o600 });
+  } catch (error) { console.warn('[Auth] Session persistence failed:', error.message); }
+}
 function hashApiToken(token) { return crypto.createHash('sha256').update(String(token)).digest('hex'); }
 function requireAdmin(req) { const auth=getSession(req); return auth?.session?.user?.role === 'admin' ? auth : null; }
 function requireDataWriter(req) { const auth=getSession(req); return auth && auth.session.user?.role !== 'readonly' ? auth : null; }
@@ -69,7 +90,7 @@ function isTrustedBrowserRequest(req) {
   catch (_) { return false; }
 }
 function validApiToken(req) { const hash=hashApiToken(bearerToken(req)); return [...integrationTokens.values()].find(item => !item.revokedAt && item.tokenHash === hash); }
-function revokeUserSessions(userId){for(const[token,session]of sessions)if(session.user?.id===userId)sessions.delete(token);}
+function revokeUserSessions(userId){for(const[token,session]of sessions)if(session.user?.id===userId)sessions.delete(token);persistSessions();}
 
 function json(res, status, body) {
   const raw = Buffer.from(JSON.stringify(body));
@@ -101,7 +122,7 @@ function getSession(req) {
   const token = parseCookies(req).sari_session;
   const session = token && sessions.get(token);
   if (!session || session.expiresAt <= Date.now()) {
-    if (token) sessions.delete(token);
+    if (token && sessions.delete(token)) persistSessions();
     return null;
   }
   return { token, session };
@@ -243,7 +264,7 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/auth/password-reset-requests' && req.method === 'POST') { if(!withinPublicRateLimit(req,'password-reset',5,15*60*1000))return json(res,429,{error:'Trop de demandes. Réessayez plus tard.'});try{const body=await readJson(req);const result=authVault.requestReset(body.identifier||body.username||body.email,{ip:requestIp(req)});return json(res,202,{...result,message:'La demande a été ajoutée à la file Administrateur.'});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/auth/token/validate' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-validate',30,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);return json(res,200,authVault.validateToken(body.token));}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/auth/token/consume' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-consume',10,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);if(String(body.password||'').length<10)return json(res,400,{error:'Le mot de passe doit contenir au moins 10 caractères.'});return json(res,200,{success:true,user:authVault.consumeToken(body.token,body.password)});}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/auth/change-password' && req.method === 'POST') { const session=getSession(req);if(!session)return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});try{const body=await readJson(req);if(body.newPassword!==body.confirmation)return json(res,400,{error:'Password confirmation does not match',code:'PASSWORD_MISMATCH'});const user=authVault.changePassword(session.session.user.id,body.currentPassword,body.newPassword);session.session.user=authVault.find(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
+  if (pathname === '/api/auth/change-password' && req.method === 'POST') { const session=getSession(req);if(!session)return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});try{const body=await readJson(req);if(body.newPassword!==body.confirmation)return json(res,400,{error:'Password confirmation does not match',code:'PASSWORD_MISMATCH'});const user=authVault.changePassword(session.session.user.id,body.currentPassword,body.newPassword);session.session.user=authVault.find(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);persistSessions();return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
   if (pathname === '/api/admin/email-templates' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{templates:emailTemplates.list()}); }
   if (pathname === '/api/admin/email-templates' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,201,{template:emailTemplates.create(await readJson(req))});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname.startsWith('/api/admin/email-templates/')) { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});const id=pathname.split('/')[4];try{if(req.method==='GET'){const template=emailTemplates.find(id);return template?json(res,200,{template}):json(res,404,{error:'Email template not found'});}if(req.method==='PUT')return json(res,200,{template:emailTemplates.update(id,await readJson(req))});if(req.method==='DELETE')return json(res,200,emailTemplates.delete(id));return json(res,405,{error:'Method not allowed'});}catch(error){return json(res,400,{error:error.message});} }
@@ -346,6 +367,7 @@ async function handleApi(req, res, pathname) {
     loginAttempts.delete(attemptKey);
     const token = crypto.randomBytes(32).toString('base64url');
     sessions.set(token, { user, expiresAt: Date.now() + SESSION_TTL_MS });
+    persistSessions();
     authVault.touchLogin(user.id);
     setSessionCookie(req, res, token);
     console.info('[Auth API] Connexion acceptée',{role:user.role,activeSessions:sessions.size});
@@ -354,7 +376,7 @@ async function handleApi(req, res, pathname) {
 
   if (pathname === '/api/auth/logout' && req.method === 'POST') {
     const auth = getSession(req);
-    if (auth) sessions.delete(auth.token);
+    if (auth && sessions.delete(auth.token)) persistSessions();
     clearSessionCookie(req, res);
     return json(res, 200, { authenticated: false });
   }
@@ -451,7 +473,9 @@ const server = http.createServer(async (req, res) => {
 
 setInterval(() => {
   const now = Date.now();
+  const sessionCountBeforeCleanup = sessions.size;
   for (const [key, value] of sessions) if (value.expiresAt <= now) sessions.delete(key);
+  if (sessions.size !== sessionCountBeforeCleanup) persistSessions();
   for (const [key, value] of captchas) if (value.expiresAt <= now) captchas.delete(key);
   for (const [key, value] of loginAttempts) if (value.lockedUntil && value.lockedUntil <= now) loginAttempts.delete(key);
   for (const [key, value] of publicRequestLimits) if (value.resetAt <= now) publicRequestLimits.delete(key);

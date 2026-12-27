@@ -12,47 +12,110 @@ class AuthController {
   }
 
   async loadLoginBranding(){window.app?.applyCachedBranding?.();try{await window.sariDB?.init();const settings=await window.sariDB?.getById('settings','app-settings');if(settings)window.app?.applyBranding?.(settings);}catch(error){console.warn('[Auth] Login branding unavailable',error);}}
-  async loadPublicAuthSettings(){try{const response=await fetch('/api/auth/public-settings',{cache:'no-store'}),settings=await response.json(),demo=document.getElementById('auth-demo-accounts');if(demo)demo.classList.toggle('hidden',settings.showDemoAccounts===false||settings.demoAccountsEnabled===false);}catch(_){}}
+  async loadPublicAuthSettings(){try{const response=await this.fetchWithTimeout('/api/auth/public-settings',{cache:'no-store'},5000),settings=await response.json(),demo=document.getElementById('auth-demo-accounts');if(demo)demo.classList.toggle('hidden',settings.showDemoAccounts===false||settings.demoAccountsEnabled===false);}catch(_){}}
   async forgotPassword(){const values=await DialogManager.form('Demande de réinitialisation',[{name:'identifier',label:'Identifiant ou email',required:true}],{message:'La demande sera placée dans la file Administrateur. Aucun mot de passe ne sera modifié automatiquement.',confirmText:'Envoyer la demande'});if(!values)return;const response=await fetch('/api/auth/password-reset-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}),result=await response.json();this.setLoginError(response.ok?'Demande enregistrée. Un Administrateur doit maintenant la traiter.':result.error||'Demande impossible.');}
   async handleActionToken(){const params=new URLSearchParams(location.search),token=params.get('reset')||params.get('activation');if(!token)return;const validation=await fetch('/api/auth/token/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})}).then(response=>response.json()).catch(()=>({valid:false}));if(!validation.valid){this.showLogin('Le lien d’activation/réinitialisation est invalide ou expiré.');return;}const values=await DialogManager.form(validation.purpose==='activation'?'Activer le compte':'Réinitialiser le mot de passe',[{name:'password',label:'Nouveau mot de passe',type:'password',required:true},{name:'confirmation',label:'Confirmer le mot de passe',type:'password',required:true}],{confirmText:'Enregistrer'});if(!values)return;if(values.password!==values.confirmation||values.password.length<10){this.showLogin('Les mots de passe doivent être identiques et contenir au moins 10 caractères.');return;}const response=await fetch('/api/auth/token/consume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,password:values.password})}),result=await response.json();history.replaceState({},'',location.pathname);this.showLogin(response.ok?'Mot de passe enregistré. Vous pouvez vous connecter.':result.error||'Lien invalide.');}
 
+  // The hint is only a display optimisation: it lets the shell hide the login
+  // gate instantly on refresh/reopen while the real HttpOnly session is still
+  // verified server-side via /api/auth/me. It never grants access by itself.
+  hasSessionHint() {
+    try {
+      return sessionStorage.getItem('sari_authenticated_hint') === 'true' || localStorage.getItem('sari_authenticated_hint') === 'true';
+    } catch (_) { return false; }
+  }
+
+  setSessionHint() {
+    try { sessionStorage.setItem('sari_authenticated_hint', 'true'); } catch (_) {}
+    try { localStorage.setItem('sari_authenticated_hint', 'true'); } catch (_) {}
+  }
+
+  clearSessionHint() {
+    try { sessionStorage.removeItem('sari_authenticated_hint'); } catch (_) {}
+    try { localStorage.removeItem('sari_authenticated_hint'); } catch (_) {}
+  }
+
+  async fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Verifies the HttpOnly session cookie. A restarting/busy server answers
+  // with connection errors rather than an HTTP status, so only thrown
+  // network errors are retried; any HTTP response is definitive.
+  async fetchSessionUser() {
+    const retryDelays = [0, 1000, 2000, 4000];
+    let networkError = null;
+    for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+      if (retryDelays[attempt]) await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      try {
+        const response = await this.fetchWithTimeout('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' }, 8000);
+        if (!response.ok) return { ok: false, status: response.status };
+        const data = await response.json().catch(() => null);
+        if (!data?.user) throw new Error('Réponse de session illisible');
+        return { ok: true, user: data.user };
+      } catch (error) {
+        networkError = error;
+        console.warn('[SARI Auth] Vérification de session impossible, nouvel essai…', { attempt: attempt + 1, message: error?.message || String(error) });
+      }
+    }
+    return { ok: false, networkError };
+  }
+
   async init() {
-    const startedAt=performance.now();
+    const startedAt = performance.now();
     console.groupCollapsed('[SARI Auth] Initialisation');
-    console.info('[SARI Auth] Démarrage', {online:navigator.onLine,visibility:document.visibilityState});
+    console.info('[SARI Auth] Démarrage', { online: navigator.onLine, visibility: document.visibilityState });
     this.setupProfileMenu();
     // Start CAPTCHA immediately. Branding/IndexedDB must never delay the first
     // challenge shown on a fresh login screen.
-    const captchaPromise=this.refreshCaptcha('initial-load');
-    await this.loadLoginBranding();
-    await this.loadPublicAuthSettings();
-    await this.handleActionToken();
-    // A short-lived session hint prevents the empty login form flashing while
-    // the HttpOnly session is verified after a refresh.
-    const sessionHint=sessionStorage.getItem('sari_authenticated_hint')==='true';
-    console.info('[SARI Auth] Indice de session', {present:sessionHint});
-    if(sessionHint){this.hideLogin();window.app?.showBootLoader?.('session-verification');}else this.showLogin();
+    const captchaPromise = this.refreshCaptcha('initial-load');
+    // Decide what the shell shows BEFORE awaiting branding, public settings
+    // or the network: a returning user must never see the login form while
+    // his still-valid session is being verified after a refresh.
+    const hasActionToken = /[?&](reset|activation)=/.test(location.search);
+    const sessionHint = !hasActionToken && this.hasSessionHint();
+    console.info('[SARI Auth] Indice de session', { present: sessionHint });
+    if (sessionHint) { this.hideLogin(); window.app?.showBootLoader?.('session-verification'); }
+    else if (!hasActionToken) this.showLogin();
+    // Session verification runs concurrently with branding/public settings so
+    // a slow IndexedDB open or a busy server cannot block the login decision.
+    const sessionPromise = this.fetchSessionUser();
     try {
-      const sessionStarted=performance.now();
-      const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
-      console.info('[SARI Auth] Vérification /api/auth/me', {status:response.status,durationMs:Math.round(performance.now()-sessionStarted)});
-      if (!response.ok) {
-        sessionStorage.removeItem('sari_authenticated_hint');
-        window.app?.hideBootLoader?.('anonymous-session');
-        this.showLogin();
+      await this.loadLoginBranding();
+      await this.loadPublicAuthSettings();
+      await this.handleActionToken();
+      const sessionStarted = performance.now();
+      const session = await sessionPromise;
+      console.info('[SARI Auth] Vérification /api/auth/me', { ok: session.ok, status: session.status || 0, durationMs: Math.round(performance.now() - sessionStarted) });
+      if (!session.ok) {
+        if (session.networkError) {
+          // Server unreachable (e.g. restarting): keep the hint so the next
+          // reload goes straight to the boot loader, and say so explicitly.
+          window.app?.hideBootLoader?.('session-unreachable');
+          this.showLogin('Le serveur est injoignable ou en cours de redémarrage. Vérifiez qu\u2019il est bien démarré, puis réessayez.');
+        } else {
+          this.clearSessionHint();
+          window.app?.hideBootLoader?.('anonymous-session');
+          this.showLogin();
+        }
         await captchaPromise;
-        console.info('[SARI Auth] Formulaire anonyme prêt', {captchaReady:Boolean(this.captchaId),durationMs:Math.round(performance.now()-startedAt)});
+        console.info('[SARI Auth] Formulaire anonyme prêt', { captchaReady: Boolean(this.captchaId), durationMs: Math.round(performance.now() - startedAt) });
         return false;
       }
-      const data = await response.json();
-      this.setAuthenticatedUser(data.user);
-      sessionStorage.setItem('sari_authenticated_hint','true');
-      console.info('[SARI Auth] Session authentifiée', {role:data.user?.role,durationMs:Math.round(performance.now()-startedAt)});
+      this.setAuthenticatedUser(session.user);
+      this.setSessionHint();
+      console.info('[SARI Auth] Session authentifiée', { role: session.user?.role, durationMs: Math.round(performance.now() - startedAt) });
       // The app controller hides the gate only after the offline database is ready.
       return true;
     } catch (error) {
       console.error('[SARI Auth] Session initialization failed:', error);
-      sessionStorage.removeItem('sari_authenticated_hint');
+      this.clearSessionHint();
       window.app?.hideBootLoader?.('session-error');
       this.showLogin(`Initialisation de la session impossible : ${error?.message || 'erreur inconnue'}.`);
       await captchaPromise;
@@ -78,7 +141,7 @@ class AuthController {
     if (refreshButton) refreshButton.disabled = true;
     console.info('[SARI Auth] CAPTCHA demandé', {source});
     try {
-      const response = await fetch('/api/auth/captcha', { cache:'no-store',credentials:'same-origin' });
+      const response = await this.fetchWithTimeout('/api/auth/captcha', { cache:'no-store', credentials:'same-origin' }, 8000);
       if (!response.ok) { const error=new Error(`CAPTCHA HTTP ${response.status}`);error.status=response.status;throw error; }
       const data = await response.json();
       if(!data.id||!data.prompt)throw new Error('Réponse CAPTCHA incomplète');
@@ -200,7 +263,7 @@ class AuthController {
         return;
       }
       this.setAuthenticatedUser(data.user);
-      sessionStorage.setItem('sari_authenticated_hint','true');
+      this.setSessionHint();
       document.body.classList.add('auth-transitioning');
       this.hideLogin();
       const ready = await window.app?.continueAfterAuthentication();
@@ -208,7 +271,7 @@ class AuthController {
       if (ready === false) return;
     } catch (error) {
       console.error('[Auth] Login finalization failed:', error);
-      sessionStorage.removeItem('sari_authenticated_hint');
+      this.clearSessionHint();
       window.app?.hideBootLoader?.();
       this.showLogin(`La connexion n’a pas pu être finalisée : ${error?.message || 'erreur inconnue'}.`);
       await this.refreshCaptcha();
@@ -231,7 +294,7 @@ class AuthController {
     } finally {
       this.currentUser = null;
       this.currentRole = null;
-      sessionStorage.removeItem('sari_authenticated_hint');
+      this.clearSessionHint();
       window.location.hash = '';
       window.location.reload();
     }
