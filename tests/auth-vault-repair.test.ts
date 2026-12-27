@@ -31,7 +31,7 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(vault).toContain('if(hash===this.fileHash)return false;');
     const server = source('server.js');
     const listHandler = server.indexOf("pathname === '/api/admin/users' && req.method === 'GET'");
-    expect(server.indexOf('authVault.reloadIfChanged()', listHandler)).toBeGreaterThan(listHandler);
+    expect(server.indexOf('await storeListUsers()', listHandler)).toBeGreaterThan(listHandler);
   });
 
   it('ships a repair script that reports accounts without ever printing passwords', () => {
@@ -71,4 +71,21 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(server).toContain('[Auth] Base des comptes :');
     expect(server).toContain("path.join(storagePaths.runtimeRoot, 'auth-vault.json')");
   });
+  it('stores accounts in the MySQL users table when the external database is active', () => {
+    const db = source('external-db.js');
+    expect(db).toContain('async ensureUsersTable()');
+    expect(db).toContain('async findMysqlUser(value)');
+    expect(db).toContain('async insertMysqlUser(user)');
+    expect(db).toContain('async updateMysqlUser(value, fields = {})');
+    expect(db).toContain('mysqlUserRowToVaultUser');
+    const server = source('server.js');
+    expect(server).toContain('async function storeVerify(username, password)');
+    expect(server).toContain('await storeVerify(username');
+    expect(server).toContain('Connexions MySQL actives');
+    const script = source('scripts/manage-users.js');
+    expect(script).toContain("rawArgs.includes('--mysql')");
+    expect(script).toContain("cmd === 'import-vault'");
+    expect(source('sql/migrations/015_mysql_users_auth.sql')).toContain('password_salt');
+  });
+
 });

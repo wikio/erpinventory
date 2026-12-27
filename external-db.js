@@ -2,6 +2,36 @@
 
 const fs = require('fs');
 const path = require('path');
+const { hashPassword } = require('./auth-vault');
+
+// --- Comptes de connexion MySQL (table `users`) : mapping ligne <-> utilisateur du coffre ---
+function parseJsonArray(value) {
+  if (Array.isArray(value)) return value;
+  if (!value) return [];
+  try { const parsed = typeof value === 'string' ? JSON.parse(value) : value; return Array.isArray(parsed) ? parsed : []; } catch (_) { return []; }
+}
+function mysqlUserRowToVaultUser(row) {
+  if (!row) return null;
+  return {
+    id: row.legacy_uid || `usr-mysql-${row.id}`,
+    mysqlId: Number(row.id),
+    username: row.username,
+    name: row.display_name || row.username,
+    email: row.email || '',
+    description: row.description || '',
+    role: row.role || 'readonly',
+    employeeId: row.employee_id || '',
+    permissionOverrides: parseJsonArray(row.permission_overrides),
+    isDemo: Boolean(row.is_demo),
+    isActive: row.is_active === null || row.is_active === undefined ? true : Boolean(row.is_active),
+    activationRequired: Boolean(row.activation_required),
+    salt: row.password_salt || '',
+    hash: row.password_hash || '',
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+    lastLoginAt: row.last_login_at || null,
+  };
+}
 
 const STORE_TABLES = Object.freeze({
   products: 'products', warehouses: 'warehouses', suppliers: 'suppliers', shipments: 'shipments',
@@ -644,6 +674,111 @@ class ExternalDatabaseManager {
     return { deleted: true, store: storeName, table, numericId: id };
   }
 
+  async ensureUsersTable() {
+    const config = this.publicConfig();
+    if (!config.active || config.type !== 'mysql') return false;
+    if (this.usersTableReady) return true;
+    const pool = this.getMySqlPool();
+    await pool.execute(`CREATE TABLE IF NOT EXISTS \`users\` (
+      \`id\` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      \`legacy_uid\` VARCHAR(255) NULL UNIQUE,
+      \`username\` VARCHAR(100) NOT NULL UNIQUE,
+      \`display_name\` VARCHAR(150) NOT NULL,
+      \`password_hash\` VARCHAR(255) NOT NULL,
+      \`password_salt\` VARCHAR(64) NULL,
+      \`email\` VARCHAR(255) NULL,
+      \`description\` TEXT NULL,
+      \`role\` VARCHAR(64) NOT NULL,
+      \`employee_id\` VARCHAR(255) NULL,
+      \`permission_overrides\` JSON NULL,
+      \`is_active\` BOOLEAN NOT NULL DEFAULT TRUE,
+      \`is_demo\` BOOLEAN NOT NULL DEFAULT FALSE,
+      \`activation_required\` BOOLEAN NOT NULL DEFAULT FALSE,
+      \`last_login_at\` TIMESTAMP NULL,
+      \`created_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX \`idx_user_role\` (\`role\`), INDEX \`idx_user_active\` (\`is_active\`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    const additions = [
+      '`legacy_uid` VARCHAR(255) NULL UNIQUE AFTER `id`',
+      '`password_salt` VARCHAR(64) NULL AFTER `password_hash`',
+      '`email` VARCHAR(255) NULL AFTER `display_name`',
+      '`description` TEXT NULL AFTER `email`',
+      '`employee_id` VARCHAR(255) NULL AFTER `role`',
+      '`permission_overrides` JSON NULL AFTER `employee_id`',
+      '`is_demo` BOOLEAN NOT NULL DEFAULT FALSE AFTER `is_active`',
+      '`activation_required` BOOLEAN NOT NULL DEFAULT FALSE AFTER `is_demo`',
+    ];
+    for (const ddl of additions) {
+      try { await pool.execute(`ALTER TABLE \`users\` ADD COLUMN ${ddl}`); }
+      catch (error) { if (!/Duplicate column/i.test(String(error?.message || error))) throw error; }
+    }
+    this.usersTableReady = true;
+    this.log('info', 'migration.users.ready', 'Table MySQL `users` prête pour les connexions (colonnes auth complétées si besoin).', {});
+    return true;
+  }
+
+  async listMysqlUsers() {
+    const [rows] = await this.getMySqlPool().execute('SELECT * FROM `users` ORDER BY `username`');
+    return rows.map(mysqlUserRowToVaultUser);
+  }
+
+  async findMysqlUser(value) {
+    const asked = String(value ?? '').trim();
+    if (!asked) return null;
+    const numericId = /^\d+$/.test(asked) ? Number(asked) : null;
+    const [rows] = await this.getMySqlPool().execute(
+      'SELECT * FROM `users` WHERE `legacy_uid` = ? OR `username` = ? OR `id` = ? LIMIT 1',
+      [asked, asked.toLowerCase(), numericId]
+    );
+    return rows.length ? mysqlUserRowToVaultUser(rows[0]) : null;
+  }
+
+  async insertMysqlUser(user) {
+    let salt = user.salt || '', hash = user.hash || '';
+    if (!hash && user.password) ({ salt, hash } = hashPassword(String(user.password)));
+    const [result] = await this.getMySqlPool().execute(
+      'INSERT INTO `users` (`legacy_uid`,`username`,`display_name`,`password_hash`,`password_salt`,`email`,`description`,`role`,`employee_id`,`permission_overrides`,`is_demo`,`is_active`,`activation_required`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [user.id || null, String(user.username).toLowerCase(), user.name || user.username, hash, salt, user.email || '', user.description || '', user.role || 'readonly', user.employeeId || '', JSON.stringify(user.permissionOverrides || []), user.isDemo ? 1 : 0, user.isActive === false ? 0 : 1, user.activationRequired ? 1 : 0]
+    );
+    return this.findMysqlUser(result.insertId);
+  }
+
+  async updateMysqlUser(value, fields = {}) {
+    const current = await this.findMysqlUser(value);
+    if (!current) throw Error('User not found');
+    const sets = [], params = [];
+    const put = (column, val) => { sets.push(`\`${column}\` = ?`); params.push(val); };
+    if (fields.username !== undefined) put('username', String(fields.username).toLowerCase());
+    if (fields.name !== undefined) put('display_name', fields.name);
+    if (fields.email !== undefined) put('email', fields.email || '');
+    if (fields.description !== undefined) put('description', fields.description || '');
+    if (fields.role !== undefined) put('role', fields.role);
+    if (fields.employeeId !== undefined) put('employee_id', fields.employeeId || '');
+    if (fields.permissionOverrides !== undefined) put('permission_overrides', JSON.stringify(fields.permissionOverrides || []));
+    if (fields.isDemo !== undefined) put('is_demo', fields.isDemo ? 1 : 0);
+    if (fields.isActive !== undefined) put('is_active', fields.isActive ? 1 : 0);
+    if (fields.activationRequired !== undefined) put('activation_required', fields.activationRequired ? 1 : 0);
+    if (fields.password) { const credentials = hashPassword(String(fields.password)); put('password_salt', credentials.salt); put('password_hash', credentials.hash); }
+    if (fields.lastLoginAt) sets.push('`last_login_at` = NOW()');
+    if (sets.length) { params.push(current.mysqlId); await this.getMySqlPool().execute(`UPDATE \`users\` SET ${sets.join(', ')} WHERE \`id\` = ?`, params); }
+    return this.findMysqlUser(current.mysqlId);
+  }
+
+  async deleteMysqlUser(value) {
+    const current = await this.findMysqlUser(value);
+    if (!current) throw Error('User not found');
+    await this.getMySqlPool().execute('DELETE FROM `users` WHERE `id` = ?', [current.mysqlId]);
+    return { deleted: true, id: current.id };
+  }
+
+  async touchMysqlUserLogin(value) {
+    const current = await this.findMysqlUser(value);
+    if (!current) return null;
+    await this.getMySqlPool().execute('UPDATE `users` SET `last_login_at` = NOW() WHERE `id` = ?', [current.mysqlId]);
+    return current;
+  }
+
   async reportingQuery(sql, params = []) {
     if (this.effectiveConfig().type !== 'mysql') throw Error('Reporting query is currently available for MySQL repositories');
     if (!/^\s*SELECT\b/i.test(sql) || /;\s*\S/.test(sql)) throw Error('Reporting repository accepts a single SELECT statement only');
@@ -653,7 +788,7 @@ class ExternalDatabaseManager {
 
   async close() {
     await Promise.all([...this.mysqlPools.values()].map((pool) => pool.end()).concat([...this.pgPools.values()].map((pool) => pool.end())));
-    this.mysqlPools.clear(); this.pgPools.clear(); this.columns.clear();
+    this.mysqlPools.clear(); this.pgPools.clear(); this.columns.clear(); this.usersTableReady = false;
     if (this.mongoClient) { await this.mongoClient.close(); this.mongoClient = null; }
   }
 }

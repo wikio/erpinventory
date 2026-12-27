@@ -38,7 +38,15 @@ function runtimeRoot() {
 const dir = runtimeRoot();
 const file = path.join(dir, 'auth-vault.json');
 
-function backup() {
+let mysqlManager = null;
+async function backup() {
+  if (mysqlManager) {
+    const users = await mysqlManager.listMysqlUsers();
+    const target = path.join(dir, `users-mysql-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+    fs.writeFileSync(target, JSON.stringify(users, null, 2), { mode: 0o600 });
+    console.log(`Sauvegarde MySQL exportée : ${target}`);
+    return;
+  }
   if (!fs.existsSync(file)) return;
   const target = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
   fs.copyFileSync(file, target);
@@ -120,25 +128,43 @@ function usage() {
     '  node scripts/manage-users.js check <identifiant> [mot de passe]   (teste la connexion sans le navigateur)',
     '  node scripts/manage-users.js enable-demos | disable-demos        (autorise ou refuse les comptes démo)',
     '  node scripts/manage-users.js reset-demos [mot de passe]            (nouveau mot de passe pour TOUS les comptes démo)',
+    '  node scripts/manage-users.js --mysql list|create|reset-password|check|activate|deactivate|reset-demos',
+    '  node scripts/manage-users.js --mysql import-vault   (copie les comptes du coffre fichier vers MySQL)',
     `Rôles connus : ${KNOWN_ROLES.join(', ')}`,
   ].join('\n'));
 }
 
 async function main() {
-  const [cmd, ...args] = process.argv.slice(2);
-  if (!cmd || !['list', 'create', 'reset-password', 'reset', 'activate', 'deactivate', 'check', 'enable-demos', 'disable-demos', 'reset-demos'].includes(cmd)) { usage(); process.exit(cmd ? 2 : 0); }
+  const rawArgs = process.argv.slice(2);
+  const mysqlMode = rawArgs.includes('--mysql');
+  const [cmd, ...args] = rawArgs.filter((arg) => arg !== '--mysql');
+  if (!cmd || !['list', 'create', 'reset-password', 'reset', 'activate', 'deactivate', 'check', 'enable-demos', 'disable-demos', 'reset-demos', 'import-vault'].includes(cmd)) { usage(); process.exit(cmd ? 2 : 0); }
   const vault = new AuthVault(root, dir);
   console.log(`Base des comptes : ${file}`);
+  if (mysqlMode) {
+    try {
+      const { ExternalDatabaseManager } = require('../external-db');
+      mysqlManager = new ExternalDatabaseManager(root, dir);
+      const cfg = mysqlManager.publicConfig();
+      if (!cfg.active) { console.error('Base externe MySQL inactive : définissez SARI_DB_ACTIVE=true dans .env (avec SARI_DB_HOST/NAME/USER/PASSWORD au besoin), puis réessayez.'); process.exit(1); }
+      if (cfg.type !== 'mysql') { console.error(`Base externe de type « ${cfg.type} » : les comptes MySQL requièrent SARI_DB_TYPE=mysql.`); process.exit(1); }
+      await mysqlManager.ensureUsersTable();
+      console.log(`Mode MySQL : ${cfg.host}:${cfg.port}/${cfg.database} (table users)`);
+    } catch (error) { console.error(`Connexion MySQL impossible : ${error.message}`); process.exit(1); }
+  }
+  const backendFind = async (value) => mysqlMode ? mysqlManager.findMysqlUser(value) : vault.find(value);
+  const backendList = async () => mysqlMode ? mysqlManager.listMysqlUsers() : vault.data.users;
 
   if (cmd === 'list') {
-    vault.reloadIfChanged();
-    const users = vault.list();
+    if (!mysqlMode) vault.reloadIfChanged();
+    const users = mysqlMode ? await mysqlManager.listMysqlUsers() : vault.list();
     console.log(`Comptes : ${users.length}\n${describe(users)}`);
     return;
   }
 
   if (cmd === 'create') {
     const [username, ...rest] = args;
+    if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }
     // Options --role=… / --name=… acceptées partout : évite le piège classique
     // où le rôle, passé en 2e position, est pris pour le mot de passe.
     let flagRole = '', flagName = '';
@@ -149,41 +175,45 @@ async function main() {
       else positional.push(token);
     }
     const [inlinePassword, inlineRole, ...nameParts] = positional;
-    if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }
-    if (vault.find(username)) { console.error(`Le compte « ${username} » existe déjà. Pour changer son mot de passe : reset-password ${username}`); process.exit(1); }
+    if (await backendFind(username)) { console.error(`Le compte « ${username} » existe déjà. Pour changer son mot de passe : ${mysqlMode ? '--mysql ' : ''}reset-password ${username}`); process.exit(1); }
     const secret = inlinePassword || await askPasswordTwice(`Mot de passe pour « ${username} » (10 caractères min) : `);
     if (secret.length < 10) { console.error('Mot de passe trop court : 10 caractères minimum.'); process.exit(1); }
     const role = (flagRole || inlineRole || 'readonly').trim().toLowerCase();
     if (!KNOWN_ROLES.includes(role)) console.warn(`Attention : rôle « ${role} » hors liste connue (${KNOWN_ROLES.join(', ')}), il sera enregistré tel quel.`);
     const name = (flagName || nameParts.join(' ')).trim() || username;
-    backup();
-    const result = vault.create({ username, name, role, password: secret, isActive: true });
-    console.log(`Compte permanent créé : ${result.user.username} (${result.user.name}) — rôle : ${result.user.role} — actif. Connexion possible immédiatement, sans redémarrage.`);
+    await backup();
+    const created = mysqlMode
+      ? await mysqlManager.insertMysqlUser({ username, name, role, password: secret, isActive: true })
+      : vault.create({ username, name, role, password: secret, isActive: true });
+    const createdUser = created.user || created;
+    console.log(`Compte permanent créé : ${createdUser.username} (${createdUser.name}) — rôle : ${createdUser.role} — actif. Connexion possible immédiatement, sans redémarrage.`);
     return;
   }
-
   if (cmd === 'reset-password' || cmd === 'reset') {
     const [username, inlinePassword] = args;
     if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }
-    const user = vault.find(username);
-    if (!user) { console.error(`Compte « ${username} » introuvable. Comptes existants :\n${describe(vault.list())}`); process.exit(1); }
+    const user = await backendFind(username);
+    if (!user) { console.error(`Compte « ${username} » introuvable. Comptes existants :\n${describe(await backendList())}`); process.exit(1); }
     const secret = inlinePassword || await askPasswordTwice(`Nouveau mot de passe pour « ${user.username} » (10 caractères min) : `);
     if (secret.length < 10) { console.error('Mot de passe trop court : 10 caractères minimum.'); process.exit(1); }
-    backup();
+    await backup();
     const wasInactive = user.isActive === false;
-    user.activationRequired = false;
-    if (wasInactive) user.isActive = true;
-    vault.update(user.id, { password: secret });
+    if (mysqlMode) {
+      await mysqlManager.updateMysqlUser(user.id, { password: secret, activationRequired: false, ...(wasInactive ? { isActive: true } : {}) });
+    } else {
+      user.activationRequired = false;
+      if (wasInactive) user.isActive = true;
+      vault.update(user.id, { password: secret });
+    }
     console.log(`Mot de passe réinitialisé pour « ${user.username} »${wasInactive ? ' (compte réactivé)' : ''}. Connexion possible immédiatement, sans redémarrage du serveur.`);
     return;
   }
-
   if (cmd === 'check') {
     const [username, inlinePassword] = args;
     if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }
     const secret = inlinePassword || await askHidden(`Mot de passe pour « ${username} » : `);
     vault.reloadIfChanged();
-    const found = vault.find(username);
+    const found = await backendFind(username);
     if (!found) { console.log(`REFUS : compte « ${username} » introuvable dans ${file}`); process.exit(1); }
     // Compare the password directly (like the server) so the verdict can tell
     // apart "wrong password" from "right password but refused by a setting".
@@ -212,21 +242,25 @@ async function main() {
     const [inlinePassword] = args;
     const secret = inlinePassword || await askPasswordTwice('Nouveau mot de passe pour TOUS les comptes démo (10 caractères min) : ');
     if (secret.length < 10) { console.error('Mot de passe trop court : 10 caractères minimum.'); process.exit(1); }
-    vault.reloadIfChanged();
-    const demos = vault.data.users.filter((user) => user.isDemo);
+    if (!mysqlMode) vault.reloadIfChanged();
+    const demos = (await backendList()).filter((user) => user.isDemo);
     if (!demos.length) { console.log('Aucun compte démo dans la base.'); process.exit(1); }
-    backup();
+    await backup();
     for (const demo of demos) {
-      demo.activationRequired = false;
-      if (demo.isActive === false) demo.isActive = true;
-      vault.update(demo.id, { password: secret });
+      if (mysqlMode) {
+        await mysqlManager.updateMysqlUser(demo.id, { password: secret, activationRequired: false, isActive: true });
+      } else {
+        demo.activationRequired = false;
+        if (demo.isActive === false) demo.isActive = true;
+        vault.update(demo.id, { password: secret });
+      }
     }
     console.log(`Mot de passe réinitialisé pour ${demos.length} compte(s) démo : ${demos.map((user) => user.username).join(', ')}. Connexion possible immédiatement.`);
     return;
   }
 
   if (cmd === 'enable-demos' || cmd === 'disable-demos') {
-    backup();
+    await backup();
     if (cmd === 'enable-demos') vault.settings({ demoAccountsEnabled: true, showDemoAccounts: true });
     else vault.settings({ demoAccountsEnabled: false });
     console.log(cmd === 'enable-demos'
@@ -234,13 +268,28 @@ async function main() {
       : 'Comptes démo DÉSACTIVÉS (les comptes démo ne peuvent plus se connecter ; les comptes permanents ne sont pas concernés).');
     return;
   }
+  if (cmd === 'import-vault') {
+    if (!mysqlMode) { console.error('import-vault requiert --mysql : node scripts\\manage-users.js --mysql import-vault'); process.exit(2); }
+    vault.reloadIfChanged();
+    await backup();
+    let imported = 0, skipped = 0;
+    for (const account of vault.data.users) {
+      if (await mysqlManager.findMysqlUser(account.username)) { skipped += 1; continue; }
+      await mysqlManager.insertMysqlUser({ ...account });
+      imported += 1;
+    }
+    console.log(`Import terminé : ${imported} compte(s) copié(s) dans MySQL, ${skipped} déjà présent(s) (ignoré(s)). Mots de passe inchangés : les comptes importés peuvent se connecter immédiatement.`);
+    return;
+  }
+
   // activate / deactivate
   const [username] = args;
   if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }
-  const user = vault.find(username);
-  if (!user) { console.error(`Compte « ${username} » introuvable. Comptes existants :\n${describe(vault.list())}`); process.exit(1); }
-  backup();
-  vault.update(user.id, { isActive: cmd === 'activate' });
+  const user = await backendFind(username);
+  if (!user) { console.error(`Compte « ${username} » introuvable. Comptes existants :\n${describe(await backendList())}`); process.exit(1); }
+  await backup();
+  if (mysqlMode) await mysqlManager.updateMysqlUser(user.id, { isActive: cmd === 'activate' });
+  else vault.update(user.id, { isActive: cmd === 'activate' });
   console.log(`Compte « ${user.username} » ${cmd === 'activate' ? 'activé' : 'désactivé'}.`);
 }
 

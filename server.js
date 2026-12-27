@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { ExternalDatabaseManager } = require('./external-db');
 const { FileContentRepository } = require('./file-content');
-const { AuthVault, securePassword } = require('./auth-vault');
+const { AuthVault, securePassword, tokenHash } = require('./auth-vault');
 const { SmtpService } = require('./smtp-service');
 const { EmailTemplateService, sanitizeHtml } = require('./email-template-service');
 const { StoragePathManager } = require('./storage-paths');
@@ -124,6 +124,101 @@ function parseCookies(req) {
 }
 
 function publicUser(user) { return authVault.public(user); }
+
+// --- Source des comptes : table MySQL `users` quand la base externe est
+// active, sinon coffre fichier. Le coffre reste le repli : un compte absent
+// de MySQL peut toujours se connecter via le fichier (transition douce).
+let mysqlUsersReadyPromise = null;
+async function mysqlUsersEnabled() {
+  try {
+    const config = externalDB.publicConfig();
+    if (!config.active || config.type !== 'mysql') return false;
+    mysqlUsersReadyPromise ||= externalDB.ensureUsersTable().catch((error) => { console.warn('[Auth] Table MySQL users indisponible, repli sur le coffre fichier :', error.message); return false; });
+    return mysqlUsersReadyPromise;
+  } catch (_) { return false; }
+}
+async function storeFindUser(value) {
+  if (await mysqlUsersEnabled()) {
+    try { const user = await externalDB.findMysqlUser(value); if (user) return user; }
+    catch (error) { console.warn('[Auth] Recherche MySQL users impossible, repli coffre :', error.message); }
+  }
+  authVault.reloadIfChanged();
+  return authVault.find(value);
+}
+async function storeListUsers() {
+  const vaultUsers = authVault.list();
+  if (await mysqlUsersEnabled()) {
+    try {
+      const byUsername = new Map();
+      for (const user of await externalDB.listMysqlUsers()) byUsername.set(user.username, publicUser(user));
+      for (const user of vaultUsers) if (!byUsername.has(user.username)) byUsername.set(user.username, user);
+      return [...byUsername.values()];
+    } catch (error) { console.warn('[Auth] Liste MySQL users impossible, repli coffre :', error.message); }
+  }
+  return vaultUsers;
+}
+async function storeVerify(username, password) {
+  const clean = String(username || '').trim().toLowerCase();
+  if (await mysqlUsersEnabled()) {
+    try {
+      const user = await externalDB.findMysqlUser(clean);
+      if (user) {
+        if (user.isActive === false || (user.isDemo && !authVault.settings().demoAccountsEnabled)) return null;
+        const candidate = crypto.scryptSync(String(password || ''), user.salt || '', 64);
+        const expected = Buffer.from(user.hash || '', 'hex');
+        return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected) ? user : null;
+      }
+    } catch (error) { console.warn('[Auth] Vérification MySQL impossible, repli coffre :', error.message); }
+  }
+  authVault.reloadIfChanged();
+  return authVault.verify(clean, String(password || ''));
+}
+async function storeTouchLogin(user) {
+  if (!user) return;
+  if (user.mysqlId) { try { await externalDB.touchMysqlUserLogin(user.mysqlId); } catch (_) {} return; }
+  if (user.id) authVault.touchLogin(user.id);
+}
+async function storeCreateUser(input) {
+  const password = input.password || securePassword();
+  if (await mysqlUsersEnabled()) {
+    if (await externalDB.findMysqlUser(input.username)) throw Error('Username already exists');
+    const saved = await externalDB.insertMysqlUser({
+      id: `usr-${crypto.randomUUID()}`, username: String(input.username).trim().toLowerCase(),
+      name: input.name || input.username, email: input.email || '', description: input.description || '',
+      role: input.role || 'readonly', employeeId: input.employeeId || '', permissionOverrides: input.permissionOverrides || [],
+      isDemo: false, isActive: input.isActive !== false, activationRequired: Boolean(input.activationRequired), password,
+    });
+    return { user: publicUser(saved), temporaryPassword: password };
+  }
+  return authVault.create({ ...input, password });
+}
+async function storeUpdateUser(id, input) {
+  const current = await storeFindUser(id);
+  if (!current) throw Error('User not found');
+  if (input.username && String(input.username).toLowerCase() !== current.username && await storeFindUser(input.username)) throw Error('Username already exists');
+  if (current.mysqlId) return publicUser(await externalDB.updateMysqlUser(current.mysqlId, input));
+  return authVault.update(current.id, input);
+}
+async function storeDeleteUser(id) {
+  const current = await storeFindUser(id);
+  if (!current) throw Error('User not found');
+  if (current.username === 'admin') throw Error('The primary Administrator cannot be deleted');
+  if (current.mysqlId) return externalDB.deleteMysqlUser(current.mysqlId);
+  return authVault.delete(current.id);
+}
+async function storeConsumeToken(raw, password) {
+  const entry = authVault.data.tokens.find(item => item.hash === tokenHash(raw) && !item.usedAt && new Date(item.expiresAt) > new Date());
+  if (!entry) throw Error('Invalid or expired activation/reset link');
+  const user = await storeFindUser(entry.userId);
+  if (!user) throw Error('Invalid or expired activation/reset link');
+  if (user.mysqlId) {
+    await externalDB.updateMysqlUser(user.mysqlId, { password, isActive: true, activationRequired: false });
+    entry.usedAt = new Date().toISOString();
+    authVault.persist();
+    return publicUser(await storeFindUser(user.id));
+  }
+  return authVault.consumeToken(raw, password);
+}
 
 function getSession(req) {
   const token = parseCookies(req).sari_session;
@@ -270,14 +365,26 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/auth/public-settings' && req.method === 'GET') return json(res,200,authVault.settings());
   if (pathname === '/api/auth/password-reset-requests' && req.method === 'POST') { if(!withinPublicRateLimit(req,'password-reset',5,15*60*1000))return json(res,429,{error:'Trop de demandes. Réessayez plus tard.'});try{const body=await readJson(req);const result=authVault.requestReset(body.identifier||body.username||body.email,{ip:requestIp(req)});return json(res,202,{...result,message:'La demande a été ajoutée à la file Administrateur.'});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/auth/token/validate' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-validate',30,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);return json(res,200,authVault.validateToken(body.token));}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/auth/token/consume' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-consume',10,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);if(String(body.password||'').length<10)return json(res,400,{error:'Le mot de passe doit contenir au moins 10 caractères.'});return json(res,200,{success:true,user:authVault.consumeToken(body.token,body.password)});}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/auth/change-password' && req.method === 'POST') { const session=getSession(req);if(!session)return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});try{const body=await readJson(req);if(body.newPassword!==body.confirmation)return json(res,400,{error:'Password confirmation does not match',code:'PASSWORD_MISMATCH'});const user=authVault.changePassword(session.session.user.id,body.currentPassword,body.newPassword);session.session.user=authVault.find(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);persistSessions();return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
+  if (pathname === '/api/auth/token/consume' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-consume',10,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);if(String(body.password||'').length<10)return json(res,400,{error:'Le mot de passe doit contenir au moins 10 caractères.'});return json(res,200,{success:true,user:await storeConsumeToken(body.token,body.password)});}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/auth/change-password' && req.method === 'POST') { const session=getSession(req);if(!session)return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});try{const body=await readJson(req);if(body.newPassword!==body.confirmation)return json(res,400,{error:'Password confirmation does not match',code:'PASSWORD_MISMATCH'});const currentUser=await storeFindUser(session.session.user.id);if(!currentUser)throw Error('User not found');
+      let user;
+      if(currentUser.mysqlId){
+        if(String(body.newPassword||'').length<10)return json(res,400,{error:'New password must contain at least 10 characters',code:'PASSWORD_TOO_SHORT'});
+        if(String(body.currentPassword)===String(body.newPassword))return json(res,400,{error:'New password must be different from current password',code:'PASSWORD_UNCHANGED'});
+        const candidate=crypto.scryptSync(String(body.currentPassword||''),currentUser.salt||'',64);const expected=Buffer.from(currentUser.hash||'','hex');
+        if(candidate.length!==expected.length||!crypto.timingSafeEqual(candidate,expected))return json(res,400,{error:'Current password is incorrect',code:'CURRENT_PASSWORD_INCORRECT'});
+        user=publicUser(await externalDB.updateMysqlUser(currentUser.mysqlId,{password:body.newPassword,activationRequired:false}));
+        authVault.data.tokens.filter(t=>t.userId===currentUser.id&&!t.usedAt).forEach(t=>{t.usedAt=new Date().toISOString();});authVault.persist();
+      }else{
+        user=authVault.changePassword(session.session.user.id,body.currentPassword,body.newPassword);
+      }
+      session.session.user=await storeFindUser(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);persistSessions();return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
   if (pathname === '/api/admin/email-templates' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{templates:emailTemplates.list()}); }
   if (pathname === '/api/admin/email-templates' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,201,{template:emailTemplates.create(await readJson(req))});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname.startsWith('/api/admin/email-templates/')) { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});const id=pathname.split('/')[4];try{if(req.method==='GET'){const template=emailTemplates.find(id);return template?json(res,200,{template}):json(res,404,{error:'Email template not found'});}if(req.method==='PUT')return json(res,200,{template:emailTemplates.update(id,await readJson(req))});if(req.method==='DELETE')return json(res,200,emailTemplates.delete(id));return json(res,405,{error:'Method not allowed'});}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/admin/users' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});authVault.reloadIfChanged();return json(res,200,{users:authVault.list(),settings:authVault.settings()}); }
-  if (pathname === '/api/admin/users' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{const body=await readJson(req),result=authVault.create(body);return json(res,201,result);}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/admin/auth-settings' && req.method === 'PUT') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{const settings=authVault.settings(await readJson(req));if(settings.demoAccountsEnabled===false)for(const user of authVault.data.users.filter(item=>item.isDemo))revokeUserSessions(user.id);return json(res,200,settings);}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/admin/users' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{users:await storeListUsers(),settings:authVault.settings()}); }
+  if (pathname === '/api/admin/users' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{const body=await readJson(req),result=await storeCreateUser(body);return json(res,201,result);}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/admin/auth-settings' && req.method === 'PUT') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{const settings=authVault.settings(await readJson(req));if(settings.demoAccountsEnabled===false)for(const user of (await storeListUsers()).filter(item=>item.isDemo))revokeUserSessions(user.id);return json(res,200,settings);}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/admin/password-reset-requests' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{requests:authVault.requests()}); }
   if (pathname.startsWith('/api/admin/password-reset-requests/') && pathname.endsWith('/reject') && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,{request:authVault.rejectRequest(pathname.split('/')[4])});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname.startsWith('/api/admin/password-reset-requests/') && pathname.endsWith('/approve') && req.method === 'POST') {
@@ -286,7 +393,7 @@ async function handleApi(req, res, pathname) {
     try{
       const id=pathname.split('/')[4],body=await readJson(req),base=requestBaseUrl(req);result=authVault.approveRequest(id,base);let email=null;
       if(body.sendEmail&&result.request.email){
-        const user=authVault.find(result.request.userId)||{id:result.request.userId,name:result.request.username,username:result.request.username,email:result.request.email},composed=await composeAccountEmail({user,type:'password_reset',language:'fr',link:result.link}),subject=composed.subject;
+        const user=await storeFindUser(result.request.userId)||{id:result.request.userId,name:result.request.username,username:result.request.username,email:result.request.email},composed=await composeAccountEmail({user,type:'password_reset',language:'fr',link:result.link}),subject=composed.subject;
         try{email=await smtpService.send({to:result.request.email,subject,text:composed.text,html:composed.html,language:'fr'});emailTemplates.record({userId:result.request.userId,userName:user.name,userEmail:result.request.email,type:'password_reset',status:'sent',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:email.messageId||'',accepted:email.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});}
         catch(error){emailTemplates.record({userId:result.request.userId,userName:user.name,userEmail:result.request.email,type:'password_reset',status:'failed',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});throw error;}
       }
@@ -300,7 +407,7 @@ async function handleApi(req, res, pathname) {
     if(req.method==='POST'&&action==='send-email'){
       let user=null,type='',template=null,subject='';
       try{
-        const body=await readJson(req);user=authVault.find(id);if(!user)throw Error('User not found');if(!user.email)throw Error('User email address is required');
+        const body=await readJson(req);user=await storeFindUser(id);if(!user)throw Error('User not found');if(!user.email)throw Error('User email address is required');
         type=String(body.type||'');if(!['password_reset','activation','custom'].includes(type))throw Error('Invalid email send type');
         const language=['fr','ar','en'].includes(body.language)?body.language:'fr',base=requestBaseUrl(req);let link='';
         if(type==='password_reset'){const issued=authVault.issueToken(user.id,'reset');link=`${base}/?reset=${encodeURIComponent(issued.raw)}`;}
@@ -315,11 +422,11 @@ async function handleApi(req, res, pathname) {
       }
     }
     try{
-      if(req.method==='GET'&&!action)return json(res,200,{user:authVault.public(authVault.find(id))});
-      if(req.method==='PUT'&&!action){const user=authVault.update(id,await readJson(req));if(!user.isActive)revokeUserSessions(user.id);return json(res,200,{user});}
-      if(req.method==='DELETE'&&!action){const result=authVault.delete(id);revokeUserSessions(result.id);return json(res,200,result);}
-      if(req.method==='POST'&&action==='generate-password'){const password=securePassword();return json(res,200,{user:authVault.update(id,{password}),temporaryPassword:password});}
-      if(req.method==='POST'&&action==='activation'){const base=requestBaseUrl(req),result=authVault.issueActivation(id,base),body=await readJson(req);let email=null;const user=authVault.find(id);if(body.sendEmail&&user?.email){const composed=await composeAccountEmail({user,type:'activation',language:'fr',link:result.link}),subject=composed.subject;try{email=await smtpService.send({to:user.email,subject,text:composed.text,html:composed.html,language:'fr'});emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'sent',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:email.messageId||'',accepted:email.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});}catch(error){emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'failed',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});throw error;}}return json(res,200,{...result,email});}
+      if(req.method==='GET'&&!action)return json(res,200,{user:publicUser(await storeFindUser(id))});
+      if(req.method==='PUT'&&!action){const user=await storeUpdateUser(id,await readJson(req));if(!user.isActive)revokeUserSessions(user.id);return json(res,200,{user});}
+      if(req.method==='DELETE'&&!action){const result=await storeDeleteUser(id);revokeUserSessions(result.id);return json(res,200,result);}
+      if(req.method==='POST'&&action==='generate-password'){const password=securePassword();return json(res,200,{user:await storeUpdateUser(id,{password}),temporaryPassword:password});}
+      if(req.method==='POST'&&action==='activation'){const base=requestBaseUrl(req),result=authVault.issueActivation(id,base),body=await readJson(req);let email=null;const user=await storeFindUser(id);if(body.sendEmail&&user?.email){const composed=await composeAccountEmail({user,type:'activation',language:'fr',link:result.link}),subject=composed.subject;try{email=await smtpService.send({to:user.email,subject,text:composed.text,html:composed.html,language:'fr'});emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'sent',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:email.messageId||'',accepted:email.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});}catch(error){emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'failed',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});throw error;}}return json(res,200,{...result,email});}
       return json(res,405,{error:'Method not allowed'});
     }catch(error){return json(res,400,{error:error.message});}
   }
@@ -363,7 +470,7 @@ async function handleApi(req, res, pathname) {
       return json(res, 400, { error: 'Le code CAPTCHA est incorrect ou a expiré.', code: 'CAPTCHA_INVALID' });
     }
 
-    const user = authVault.verify(username, String(body.password || ''));
+    const user = await storeVerify(username, String(body.password || ''));
     if (!user) {
       const failures = (attempt && attempt.failures || 0) + 1;
       loginAttempts.set(attemptKey, { failures, lockedUntil: failures >= MAX_LOGIN_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0 });
@@ -375,7 +482,7 @@ async function handleApi(req, res, pathname) {
     const token = crypto.randomBytes(32).toString('base64url');
     sessions.set(token, { user, expiresAt: Date.now() + SESSION_TTL_MS });
     persistSessions();
-    authVault.touchLogin(user.id);
+    await storeTouchLogin(user);
     setSessionCookie(req, res, token);
     console.info('[Auth API] Connexion acceptée',{role:user.role,activeSessions:sessions.size});
     return json(res, 200, { authenticated: true, user: publicUser(user) });
@@ -492,6 +599,14 @@ server.listen(PORT, HOST, () => {
   console.log(`[SARI Système] Secure ERP server listening on http://${HOST}:${PORT}`);
   console.log(`[Assets] Serving ${STATIC_ROOT} with ETag + Brotli/gzip caching`);
   console.log(`[Auth] Base des comptes : ${path.join(storagePaths.runtimeRoot, 'auth-vault.json')} (${authVault.list().length} comptes, démos ${authVault.settings().demoAccountsEnabled ? 'activés' : 'désactivés'})`);
+  mysqlUsersEnabled().then(async (enabled) => {
+    if (!enabled) return;
+    for (const [, session] of sessions) {
+      const fresh = await externalDB.findMysqlUser(session.user?.id).catch(() => null);
+      if (fresh) session.user = fresh;
+    }
+    console.log(`[Auth] Connexions MySQL actives : table \`users\` (${(await externalDB.listMysqlUsers().catch(() => [])).length} comptes) — comptes du coffre fichier toujours acceptés en repli.`);
+  }).catch((error) => console.warn('[Auth] Initialisation MySQL users échouée :', error.message));
   console.log('[Auth] CAPTCHA, scrypt passwords, secure sessions and role-based access enabled');
 });
 
