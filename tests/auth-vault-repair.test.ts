@@ -46,5 +46,10 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(script).toContain('Connexion possible immédiatement');
     expect(script).toContain('10 caractères minimum');
     expect(script).not.toMatch(/console\.(?:log|error|warn)\([^)]*\bsecret\b/);
+    // The script resolves the SAME vault as server.js (shared .env loading),
+    // and its masked prompt survives terminals without raw mode (Windows).
+    expect(script).toContain("require('../load-env').loadLocalEnvironment(root)");
+    expect(script).toContain('rawOk');
+    expect(source('scripts/repair-auth-vault.js')).toContain("require('../load-env').loadLocalEnvironment(root)");
   });
 });

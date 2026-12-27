@@ -27,6 +27,8 @@ const path = require('path');
 const { AuthVault } = require('../auth-vault');
 
 const root = path.join(__dirname, '..');
+// Même chargement d'environnement que server.js (voir scripts/manage-users.js).
+try { require('../load-env').loadLocalEnvironment(root); } catch (error) { console.warn(`Environnement local non chargé (${error.message}) — valeurs par défaut utilisées.`); }
 function runtimeRoot() {
   if (process.env.SARI_RUNTIME_DIR) return path.resolve(process.env.SARI_RUNTIME_DIR);
   if (process.env.SARI_DATA_ROOT) return path.join(path.resolve(process.env.SARI_DATA_ROOT), 'runtime');

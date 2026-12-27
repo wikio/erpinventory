@@ -24,6 +24,9 @@ const readline = require('readline');
 const { AuthVault } = require('../auth-vault');
 
 const root = path.join(__dirname, '..');
+// Même chargement d'environnement que server.js : si .env définit
+// SARI_RUNTIME_DIR/SARI_DATA_ROOT, le script modifie la MÊME base que le serveur.
+try { require('../load-env').loadLocalEnvironment(root); } catch (error) { console.warn(`Environnement local non chargé (${error.message}) — valeurs par défaut utilisées.`); }
 const KNOWN_ROLES = ['admin', 'inventory', 'import_export', 'tenders', 'sales', 'readonly'];
 
 function runtimeRoot() {
@@ -80,7 +83,14 @@ function askHidden(question) {
         else if (ch >= ' ') value += ch;
       }
     };
-    stdin.setRawMode(true);
+    let rawOk = false;
+    try { stdin.setRawMode(true); rawOk = true; } catch (_) { rawOk = false; }
+    if (!rawOk) {
+      // Terminal sans mode brut (certaines consoles Windows) : saisie classique.
+      const rl = readline.createInterface({ input: stdin, output: process.stdout });
+      rl.question(question, (answer) => { rl.close(); resolve(answer || ''); });
+      return;
+    }
     stdin.resume();
     stdin.on('data', onData);
   });
@@ -102,6 +112,7 @@ function usage() {
     'Utilisation :',
     '  node scripts/manage-users.js list',
     '  node scripts/manage-users.js create <identifiant> [mot de passe] [rôle] [nom affiché]',
+    '                              (variante : create <identifiant> --role=ROLE --name="Nom affiché")',
     '  node scripts/manage-users.js reset-password <identifiant> [nouveau mot de passe]',
     '  node scripts/manage-users.js activate <identifiant>',
     '  node scripts/manage-users.js deactivate <identifiant>',
@@ -113,23 +124,34 @@ async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || !['list', 'create', 'reset-password', 'reset', 'activate', 'deactivate'].includes(cmd)) { usage(); process.exit(cmd ? 2 : 0); }
   const vault = new AuthVault(root, dir);
+  console.log(`Base des comptes : ${file}`);
 
   if (cmd === 'list') {
     vault.reloadIfChanged();
     const users = vault.list();
-    console.log(`Comptes dans la base (${file}) : ${users.length}\n${describe(users)}`);
+    console.log(`Comptes : ${users.length}\n${describe(users)}`);
     return;
   }
 
   if (cmd === 'create') {
-    const [username, inlinePassword, inlineRole, ...nameParts] = args;
+    const [username, ...rest] = args;
+    // Options --role=… / --name=… acceptées partout : évite le piège classique
+    // où le rôle, passé en 2e position, est pris pour le mot de passe.
+    let flagRole = '', flagName = '';
+    const positional = [];
+    for (const token of rest) {
+      if (token.startsWith('--role=')) flagRole = token.slice('--role='.length);
+      else if (token.startsWith('--name=')) flagName = token.slice('--name='.length);
+      else positional.push(token);
+    }
+    const [inlinePassword, inlineRole, ...nameParts] = positional;
     if (!username) { console.error('Identifiant manquant.'); usage(); process.exit(2); }
     if (vault.find(username)) { console.error(`Le compte « ${username} » existe déjà. Pour changer son mot de passe : reset-password ${username}`); process.exit(1); }
     const secret = inlinePassword || await askPasswordTwice(`Mot de passe pour « ${username} » (10 caractères min) : `);
     if (secret.length < 10) { console.error('Mot de passe trop court : 10 caractères minimum.'); process.exit(1); }
-    const role = (inlineRole || 'readonly').trim().toLowerCase();
+    const role = (flagRole || inlineRole || 'readonly').trim().toLowerCase();
     if (!KNOWN_ROLES.includes(role)) console.warn(`Attention : rôle « ${role} » hors liste connue (${KNOWN_ROLES.join(', ')}), il sera enregistré tel quel.`);
-    const name = nameParts.join(' ').trim() || username;
+    const name = (flagName || nameParts.join(' ')).trim() || username;
     backup();
     const result = vault.create({ username, name, role, password: secret, isActive: true });
     console.log(`Compte permanent créé : ${result.user.username} (${result.user.name}) — rôle : ${result.user.role} — actif. Connexion possible immédiatement, sans redémarrage.`);
