@@ -23,10 +23,12 @@ const FiscalYearsModule = {
   async loadData() {
     const manager = this.manager();
     if (manager) await manager.init().catch(() => []);
-    const stores = ['orders', 'purchaseDocuments', 'stockMovements', 'inventoryCounts', 'paymentTransactions', 'taxRecords', 'payslips', 'documents', 'fiscalYearReports'];
+    const stores = ['orders', 'purchaseDocuments', 'stockMovements', 'inventoryCounts', 'paymentTransactions', 'taxRecords', 'payslips', 'documents', 'fiscalYearReports', 'tradeRegisters'];
     const rows = await Promise.all(stores.map(store => window.sariDB.getAll(store).catch(() => [])));
     this.state.data = Object.fromEntries(stores.map((store, index) => [store, rows[index] || []]));
     this.state.reports = this.state.data.fiscalYearReports || [];
+    this.state.tradeRegisters = this.state.data.tradeRegisters || [];
+    this.state.appSettings = await window.sariDB.getById('settings', 'app-settings').catch(() => null) || {};
     const years = manager?.years || [];
     if (!this.state.selectedYearId || !years.some(year => year.id === this.state.selectedYearId)) {
       this.state.selectedYearId = (!manager?.isAll && manager?.activeYear?.id) || years[0]?.id || '';
@@ -34,8 +36,22 @@ const FiscalYearsModule = {
     if (!this.state.compareYearId && this.state.selectedYearId) this.state.compareYearId = this.state.selectedYearId;
   },
 
+  activeRegisterId() {
+    return window.SariCore?.commerce?.resolveActiveRegister(this.state.tradeRegisters || [], this.state.appSettings?.selectedTradeRegisterId)?.id || '';
+  },
+  scopedData() {
+    const commerce = window.SariCore?.commerce;
+    const data = this.state.data || {};
+    if (!commerce?.filterByRegister || !(this.state.tradeRegisters || []).length) return data;
+    const selectedId = this.activeRegisterId() || undefined;
+    return {
+      ...data,
+      orders: commerce.filterByRegister(data.orders || [], this.state.tradeRegisters, selectedId),
+      purchaseDocuments: commerce.filterByRegister(data.purchaseDocuments || [], this.state.tradeRegisters, selectedId),
+    };
+  },
   summaryFor(selection) {
-    return this.core().summarizeFiscalYear(this.state.data, this.manager()?.years || [], selection || 'all');
+    return this.core().summarizeFiscalYear(this.scopedData(), this.manager()?.years || [], selection || 'all');
   },
 
   yearById(id) { return (this.manager()?.years || []).find(year => year.id === id) || null; },
@@ -43,7 +59,9 @@ const FiscalYearsModule = {
   linkedBilan(year) {
     if (!year) return null;
     const records = this.state.data.taxRecords || [];
-    return records.find(record => record.type === 'BILAN' && (record.fiscalYearId === year.id || String(record.period || '').startsWith(String(year.code)))) || null;
+    const matches = records.filter(record => record.type === 'BILAN' && (record.fiscalYearId === year.id || String(record.period || '').startsWith(String(year.code))));
+    const registerId = this.activeRegisterId();
+    return matches.find(record => registerId && record.rcId === registerId) || matches[0] || null;
   },
 
   async render(containerId = 'sari-main-view') {
@@ -334,7 +352,7 @@ const FiscalYearsModule = {
   closingHtml() {
     const year = this.yearById(this.state.selectedYearId);
     if (!year) return `<section class="sari-tile p-8 text-center text-slate-400">${i18n.t('noFiscalYearSelected', 'Sélectionnez d’abord un exercice.')}</section>`;
-    const controls = this.core().runClosingControls(this.state.data, this.manager()?.years || [], year);
+    const controls = this.core().runClosingControls(this.scopedData(), this.manager()?.years || [], year);
     const errors = controls.filter(control => !control.ok && control.severity === 'error').length;
     const warnings = controls.filter(control => !control.ok && control.severity === 'warning').length;
     const manager = this.manager();
@@ -370,7 +388,7 @@ const FiscalYearsModule = {
 
   openControlSources(code) {
     const year = this.yearById(this.state.selectedYearId);
-    const controls = this.core().runClosingControls(this.state.data, this.manager()?.years || [], year);
+    const controls = this.core().runClosingControls(this.scopedData(), this.manager()?.years || [], year);
     const control = controls.find(item => item.code === code);
     if (!control) return;
     const wanted = new Set(control.sourceIds);
@@ -450,7 +468,7 @@ const FiscalYearsModule = {
     const year = this.yearById(yearId || this.state.selectedYearId);
     if (!year) return null;
     const summary = this.summaryFor(year.id);
-    const controls = this.core().runClosingControls(this.state.data, this.manager()?.years || [], year);
+    const controls = this.core().runClosingControls(this.scopedData(), this.manager()?.years || [], year);
     const versions = this.state.reports.filter(report => report.fiscalYearId === year.id);
     const version = versions.reduce((max, report) => Math.max(max, Number(report.version || 0)), 0) + 1;
     const bilan = this.linkedBilan(year);
@@ -767,6 +785,15 @@ const FiscalYearsModule = {
     const taxes = window.TaxesModule || await window.SariModuleLoader?.load('taxes').catch(() => null);
     if (!taxes?.BILAN_LINES) return app.showToast('Module Fiscalité indisponible pour le modèle de bilan.', 'error');
     const settings = await window.sariDB.getById('settings', 'app-settings').catch(() => null) || {};
+    const activeRegister = window.SariCore?.commerce?.resolveActiveRegister(this.state.tradeRegisters || [], settings.selectedTradeRegisterId);
+    if (activeRegister) {
+      settings.companyName = settings.companyName || activeRegister.legalName || '';
+      settings.nif = settings.nif || activeRegister.nif || '';
+      settings.rc = settings.rc || activeRegister.registerNumber || '';
+      settings.address = settings.address || activeRegister.address || '';
+      settings.nai = settings.nai || activeRegister.nai || '';
+      settings.nis = settings.nis || activeRegister.nis || '';
+    }
     const bilan = this.linkedBilan(year);
     const lines = bilan?.bilanLines || {};
     const amortLines = bilan?.amortLines || {};

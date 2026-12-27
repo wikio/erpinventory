@@ -13,7 +13,7 @@ const DashboardModule = {
 
   /** Fetches only the stores required by the union of the user's permissions. */
   async loadScopedData() {
-    const wanted = new Set(['notifications', 'tasks', 'employees']);
+    const wanted = new Set(['notifications', 'tasks', 'employees', 'tradeRegisters']);
     if (this.can('inventory', 'view')) ['products', 'stockMovements'].forEach((store) => wanted.add(store));
     if (this.can('sales', 'view') || this.can('reports', 'view')) wanted.add('orders');
     if (this.can('importExport', 'view')) wanted.add('shipments');
@@ -22,6 +22,10 @@ const DashboardModule = {
     if (this.can('hr', 'view')) wanted.add('attendance');
     const entries = await Promise.all([...wanted].map(async (store) => [store, await window.sariDB.getAll(store)]));
     this.state.data = Object.fromEntries(entries);
+    this.state.appSettings = await window.sariDB.getById('settings', 'app-settings').catch(() => null) || {};
+    if (this.state.data.orders && window.SariCore?.commerce?.filterByRegister) {
+      this.state.data.orders = window.SariCore.commerce.filterByRegister(this.state.data.orders, this.state.data.tradeRegisters || [], this.state.appSettings?.selectedTradeRegisterId);
+    }
     this.state.employee = this.state.data.employees?.find((employee) => employee.userId === window.auth?.currentUser?.id) || null;
     return this.state.data;
   },

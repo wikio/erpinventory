@@ -1443,5 +1443,8 @@
   "legalFormSCS": "SCS — Limited partnership",
   "legalFormSCA": "SCA — Partnership limited by shares",
   "legalFormCooperative": "Cooperative company",
-  "legalFormAssociation": "Association"
+  "legalFormAssociation": "Association",
+  "docTradeRegister": "Trade register",
+  "registerFiscalIdentifiers": "Fiscal identifiers of the register",
+  "noTradeRegisterConfigured": "No trade register configured — add one in Settings → Trade registers."
 }

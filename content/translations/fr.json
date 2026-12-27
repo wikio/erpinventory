@@ -1443,5 +1443,8 @@
   "legalFormSCS": "SCS — Société en commandite simple",
   "legalFormSCA": "SCA — Société en commandite par actions",
   "legalFormCooperative": "Société coopérative",
-  "legalFormAssociation": "Association"
+  "legalFormAssociation": "Association",
+  "docTradeRegister": "Registre de commerce",
+  "registerFiscalIdentifiers": "Identifiants fiscaux du registre",
+  "noTradeRegisterConfigured": "Aucun registre de commerce configuré — ajoutez-en un dans Paramètres → Registres de commerce."
 }

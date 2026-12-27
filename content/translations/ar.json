@@ -1444,5 +1444,8 @@
   "legalFormSCS": "SCS — شركة توصية بسيطة",
   "legalFormSCA": "SCA — شركة توصية بالأسهم",
   "legalFormCooperative": "شركة تعاونية",
-  "legalFormAssociation": "جمعية"
+  "legalFormAssociation": "جمعية",
+  "docTradeRegister": "السجل التجاري",
+  "registerFiscalIdentifiers": "المعرّفات الجبائية للمسجل",
+  "noTradeRegisterConfigured": "لا يوجد سجل تجاري مهيأ — أضف واحدًا في الإعدادات ← السجلات التجارية."
 }
