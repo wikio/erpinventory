@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { hashPassword } = require('./auth-vault');
+const { resolveRuntimeFile } = require('./storage-paths');
 
 // --- Comptes de connexion MySQL (table `users`) : mapping ligne <-> utilisateur du coffre ---
 function parseJsonArray(value) {
@@ -242,7 +243,7 @@ class ExternalDatabaseManager {
   constructor(root, runtimeRoot = path.join(root, '.runtime')) {
     this.root = root;
     this.runtime = runtimeRoot;
-    this.configFile = path.join(this.runtime, 'external-db.json');
+    this.configFile = resolveRuntimeFile(root, runtimeRoot, 'SARI_EXTERNAL_DB_CONFIG_FILE', 'external-db.json');
     this.config = this.load();
     this.mysqlPools = new Map();
     this.pgPools = new Map();
@@ -274,7 +275,7 @@ class ExternalDatabaseManager {
   }
 
   save(config) {
-    fs.mkdirSync(this.runtime, { recursive: true });
+    fs.mkdirSync(path.dirname(this.configFile), { recursive: true });
     const safe = { ...config };
     delete safe.password;
     fs.writeFileSync(this.configFile, JSON.stringify(safe, null, 2), { mode: 0o600 });

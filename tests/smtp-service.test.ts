@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -16,4 +16,5 @@ describe('SMTP secret, QR and font handling',()=>{
   it('keeps QR PNG data URIs embedded and enables inline CID conversion by default',()=>{const service=new SmtpService(createRoot()),png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',prepared=service.prepareMessage(`<img src="${png}" alt="QR">`,'fr');expect(prepared.html).toContain(`src="${png}"`);expect(prepared.attachDataUrls).toBe(true);service.save({qrEmbeddingMode:'data_uri'});expect(service.prepareMessage(`<img src="${png}">`,'fr').attachDataUrls).toBe(false);});
 
   it('returns an actionable code when AUTH PLAIN has no password in server memory',async()=>{const service=new SmtpService(createRoot());service.save({host:'smtp.example.test',username:'sari',enabled:true});await expect(service.send({to:'test@example.test',subject:'Test',text:'Test',html:'<p>Test</p>'})).rejects.toMatchObject({code:'SMTP_CREDENTIALS_MISSING'});});
+  it('honours SARI_SMTP_CONFIG_FILE outside the runtime directory',()=>{const root=createRoot(),custom=join(root,'outside','smtp.json'),previous=process.env.SARI_SMTP_CONFIG_FILE;try{process.env.SARI_SMTP_CONFIG_FILE=custom;const service=new SmtpService(root);expect(service.file).toBe(custom);service.save({host:'smtp.example.test',username:'sari',enabled:true});expect(existsSync(custom)).toBe(true);expect(existsSync(join(root,'.runtime','smtp.json'))).toBe(false);}finally{if(previous===undefined)delete process.env.SARI_SMTP_CONFIG_FILE;else process.env.SARI_SMTP_CONFIG_FILE=previous;}});
 });

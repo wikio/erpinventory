@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -40,5 +40,18 @@ describe('localized account email templates', () => {
     const raw=readFileSync(join(directory,'.runtime','email-templates.json'),'utf8');
     expect(raw).not.toContain('?activation=');
     expect(raw).not.toContain('messageHtml');
+  });
+
+  it('honours SARI_EMAIL_TEMPLATES_FILE outside the runtime directory', () => {
+    const directory=root(),custom=join(directory,'outside','email-templates.json'),previous=process.env.SARI_EMAIL_TEMPLATES_FILE;
+    try{
+      process.env.SARI_EMAIL_TEMPLATES_FILE=custom;
+      const service=new EmailTemplateService(directory);
+      expect(service.file).toBe(custom);
+      expect(existsSync(custom)).toBe(true);
+      expect(existsSync(join(directory,'.runtime','email-templates.json'))).toBe(false);
+    }finally{
+      if(previous===undefined)delete process.env.SARI_EMAIL_TEMPLATES_FILE;else process.env.SARI_EMAIL_TEMPLATES_FILE=previous;
+    }
   });
 });

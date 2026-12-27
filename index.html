@@ -90,14 +90,6 @@
           <button id="login-submit" type="submit" class="sari-btn w-full py-3 bg-sari-blue hover:bg-sari-blue-dark text-white text-sm shadow-lg"><i data-lucide="log-in" class="w-4 h-4"></i> Se connecter</button>
 
           <button type="button" onclick="auth.forgotPassword()" class="w-full text-center text-xs font-bold text-sari-blue hover:underline">Mot de passe oublié ?</button>
-          <details id="auth-demo-accounts" class="auth-demo rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-            <summary class="font-bold text-slate-600 cursor-pointer select-none">Comptes de démonstration par rôle</summary>
-            <p class="text-slate-500 mt-2 mb-2">Mot de passe commun : <code>Sari@2026</code></p>
-            <div class="grid grid-cols-3 gap-1.5">
-              <button type="button" onclick="auth.useDemoAccount('stock')">Stocks</button><button type="button" onclick="auth.useDemoAccount('import')">Import</button>
-              <button type="button" onclick="auth.useDemoAccount('tenders')">Offres</button><button type="button" onclick="auth.useDemoAccount('sales')">Ventes</button><button type="button" onclick="auth.useDemoAccount('viewer')">Lecture</button>
-            </div>
-          </details>
           <p class="text-center text-[10px] text-slate-400 flex justify-center items-center gap-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i> Session protégée • CAPTCHA à usage unique • Accès par rôle</p>
         </form>
       </div>

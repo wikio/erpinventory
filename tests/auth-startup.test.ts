@@ -40,6 +40,21 @@ describe('session restore without a login flash (refresh / reopen / server resta
     expect(app.indexOf('window.auth?.hideLogin()', workspace)).toBeGreaterThan(workspace);
   });
 
+  it('never renders demo accounts on the login page (normal username/password only)', () => {
+    const html = source('index.html');
+    const auth = source('js/auth.js');
+    const vault = source('auth-vault.js');
+    const users = source('js/modules/users.js');
+    expect(html).not.toContain('auth-demo-accounts');
+    expect(html).not.toContain('useDemoAccount');
+    expect(auth).not.toContain('useDemoAccount');
+    // A cached legacy page is cleaned up defensively at startup.
+    expect(auth).toContain("document.getElementById('auth-demo-accounts')?.remove()");
+    // The vault forces the display flag off whatever was stored/requested.
+    expect(vault).toContain('showDemoAccounts=false');
+    expect(users).not.toContain("updateAuthSetting('showDemoAccounts'");
+  });
+
   it('persists sessions server-side so a restart does not log users out', () => {
     const server = source('server.js');
     expect(server).toContain("'sessions.json'");

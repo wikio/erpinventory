@@ -1,11 +1,12 @@
 'use strict';
 
 const fs=require('fs');const path=require('path');const crypto=require('crypto');
+const { resolveRuntimeFile } = require('./storage-paths');
 function hashPassword(password,salt=crypto.randomBytes(16).toString('hex')){return{salt,hash:crypto.scryptSync(String(password),salt,64).toString('hex')};}
 function secureToken(){return crypto.randomBytes(32).toString('base64url');}function tokenHash(token){return crypto.createHash('sha256').update(String(token)).digest('hex');}
 function securePassword(length=18){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';let out='';for(let i=0;i<length;i++)out+=chars[crypto.randomInt(chars.length)];return out;}
 class AuthVault{
-  constructor(root,runtimeRoot=path.join(root,'.runtime')){this.file=path.join(runtimeRoot,'auth-vault.json');this.bootstrapFile=path.join(root,'secure','auth-bootstrap.json');this.bootstrap=JSON.parse(fs.readFileSync(this.bootstrapFile,'utf8'));this.data=this.load();this.fileMtime=this.mtime();}
+  constructor(root,runtimeRoot=path.join(root,'.runtime')){this.file=resolveRuntimeFile(root,runtimeRoot,'SARI_AUTH_VAULT_FILE','auth-vault.json');this.bootstrapFile=path.join(root,'secure','auth-bootstrap.json');this.bootstrap=JSON.parse(fs.readFileSync(this.bootstrapFile,'utf8'));this.data=this.load();this.fileMtime=this.mtime();}
   defaults(){return{version:1,settings:{showDemoAccounts:false,demoAccountsEnabled:false,activationQrSize:190},users:this.bootstrapUsers(),requests:[],tokens:[]};}
   contentHash(raw){return crypto.createHash('sha256').update(raw||'').digest('hex');}
   bootstrapUsers(){return this.bootstrap.users.map(user=>({...user,isActive:true,email:'',employeeId:'',permissionOverrides:[],createdAt:new Date().toISOString()}));}
@@ -102,7 +103,7 @@ class AuthVault{
   changePassword(id,currentPassword,newPassword){this.reloadIfChanged();const user=this.find(id);if(!user){const error=Error('User not found');error.code='USER_NOT_FOUND';throw error;}if(!this.verify(user.username,currentPassword)){const error=Error('Current password is incorrect');error.code='CURRENT_PASSWORD_INCORRECT';throw error;}const password=String(newPassword||'');if(password.length<10){const error=Error('New password must contain at least 10 characters');error.code='PASSWORD_TOO_SHORT';throw error;}if(String(currentPassword)===password){const error=Error('New password must be different from current password');error.code='PASSWORD_UNCHANGED';throw error;}Object.assign(user,hashPassword(password),{activationRequired:false,passwordChangedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});this.data.tokens.filter(token=>token.userId===user.id&&!token.usedAt).forEach(token=>{token.usedAt=new Date().toISOString();});this.persist();return this.public(user);}
   delete(id){const user=this.find(id);if(!user)throw Error('User not found');if(user.username==='admin')throw Error('The primary Administrator cannot be deleted');this.data.users=this.data.users.filter(item=>item.id!==user.id);this.persist();return{deleted:true,id:user.id};}
   touchLogin(id){const user=this.find(id);if(user){user.lastLoginAt=new Date().toISOString();this.persist();}}
-  settings(input){if(input){Object.assign(this.data.settings,input);this.persist();}return{...this.data.settings};}
+  settings(input){if(input){Object.assign(this.data.settings,input);this.data.settings.showDemoAccounts=false;this.persist();}return{...this.data.settings,showDemoAccounts:false};}
   requestReset(identifier,requestMeta={}){const user=this.find(identifier),existing=this.data.requests.find(item=>item.status==='pending'&&((user&&item.userId===user.id)||(!user&&item.username===String(identifier))));if(existing)return{id:existing.id,status:'pending'};const request={id:`reset-${crypto.randomUUID()}`,userId:user?.id||'',username:user?.username||String(identifier),email:user?.email||'',status:'pending',requestedAt:new Date().toISOString(),requestMeta};this.data.requests.push(request);this.persist();return{id:request.id,status:'pending'};}
   requests(){return this.data.requests.map(request=>({...request}));}
   issueToken(userId,purpose='reset'){const raw=secureToken(),entry={id:`token-${crypto.randomUUID()}`,userId,purpose,hash:tokenHash(raw),createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+24*60*60*1000).toISOString(),usedAt:null};this.data.tokens.push(entry);this.persist();return{raw,entry};}

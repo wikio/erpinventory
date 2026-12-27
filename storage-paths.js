@@ -20,6 +20,40 @@ const DEFINITIONS = Object.freeze({
 const LEGACY = Object.freeze({ ged: ['GED'], content: ['content'] });
 const CONFIGURABLE_KEYS = Object.freeze(Object.keys(DEFINITIONS));
 
+// Fichiers runtime individuels : chacun peut être déplacé hors du dossier
+// applicatif (volume Docker, dossier externe…) via sa propre variable .env.
+// La valeur peut être le chemin complet du fichier OU un dossier existant /
+// se terminant par un séparateur / sans extension (le nom de fichier par
+// défaut y est alors ajouté). Sans variable : <runtimeRoot>/<fichier>.
+const RUNTIME_FILES = Object.freeze({
+  authVault: { env: 'SARI_AUTH_VAULT_FILE', file: 'auth-vault.json' },
+  sessions: { env: 'SARI_SESSIONS_FILE', file: 'sessions.json' },
+  externalDbConfig: { env: 'SARI_EXTERNAL_DB_CONFIG_FILE', file: 'external-db.json' },
+  smtpConfig: { env: 'SARI_SMTP_CONFIG_FILE', file: 'smtp.json' },
+  emailTemplates: { env: 'SARI_EMAIL_TEMPLATES_FILE', file: 'email-templates.json' },
+  apiTokens: { env: 'SARI_API_TOKENS_FILE', file: 'api-tokens.json' },
+  storagePathsConfig: { env: 'SARI_STORAGE_PATHS_FILE', file: 'storage-paths.json' },
+});
+
+function resolveRuntimeFile(root, runtimeRoot, envName, fileName) {
+  const configured = String(process.env[envName] || '').trim();
+  if (!configured) return path.join(runtimeRoot, fileName);
+  if (configured.includes('\0')) throw Error(`${envName}: invalid path`);
+  const resolved = path.isAbsolute(configured) ? path.resolve(configured) : path.resolve(root, configured);
+  let isDirectory = /[\\/]$/.test(configured);
+  if (!isDirectory) {
+    try { isDirectory = fs.statSync(resolved).isDirectory(); }
+    catch (_) { isDirectory = !path.extname(resolved); }
+  }
+  return isDirectory ? path.join(resolved, fileName) : resolved;
+}
+
+function runtimeFilePath(root, runtimeRoot, key) {
+  const definition = RUNTIME_FILES[key];
+  if (!definition) throw Error(`Unknown runtime file: ${key}`);
+  return resolveRuntimeFile(root, runtimeRoot, definition.env, definition.file);
+}
+
 function copyTree(source, destination, { overwrite = false } = {}) {
   if (!fs.existsSync(source)) return { files: 0, skipped: 0 };
   fs.mkdirSync(destination, { recursive: true, mode: 0o750 });
@@ -47,13 +81,16 @@ class StoragePathManager {
       ? this.absolute(process.env.SARI_RUNTIME_DIR, 'SARI_RUNTIME_DIR')
       : envRoot ? path.join(envRoot, 'runtime') : path.join(this.appRoot, '.runtime');
     fs.mkdirSync(this.runtimeRoot, { recursive: true, mode: 0o700 });
-    this.configFile = path.join(this.runtimeRoot, 'storage-paths.json');
+    this.runtimeFiles = Object.fromEntries(Object.keys(RUNTIME_FILES).map(key => [key, runtimeFilePath(this.appRoot, this.runtimeRoot, key)]));
+    for (const file of Object.values(this.runtimeFiles)) fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    this.configFile = this.runtimeFiles.storagePathsConfig;
     this.config = this.load();
     this.paths = this.resolveAll();
     this.ensureAll();
     this.migrateLegacyData();
     this.seedPortableContent();
     this.migrateLegacyRuntime();
+    this.migrateRuntimeFiles();
   }
 
   absolute(value, label = 'path') {
@@ -119,6 +156,10 @@ class StoragePathManager {
       paths: Object.fromEntries(CONFIGURABLE_KEYS.map(key => {
         const value = this.get(key), envName = DEFINITIONS[key].env;
         return [key, { value, envName, source: process.env[envName] ? 'environment' : this.config.paths[key] ? 'configuration' : 'default', public: Boolean(DEFINITIONS[key].public), exists: fs.existsSync(value), writable: this.writable(value) }];
+      })),
+      runtimeFiles: Object.fromEntries(Object.entries(RUNTIME_FILES).map(([key, definition]) => {
+        const file = this.runtimeFiles[key];
+        return [key, { file, envName: definition.env, source: process.env[definition.env] ? 'environment' : 'runtime-default', exists: fs.existsSync(file) }];
       }))
     };
   }
@@ -163,6 +204,22 @@ class StoragePathManager {
     if (path.resolve(legacy) !== path.resolve(this.runtimeRoot)) copyTree(legacy, this.runtimeRoot, { overwrite: false });
   }
 
+  migrateRuntimeFiles() {
+    // Emplacement externe (volume Docker…) vide au premier démarrage :
+    // recopier le fichier connu le plus proche sans jamais écraser l'existant.
+    for (const [key, definition] of Object.entries(RUNTIME_FILES)) {
+      if (key === 'storagePathsConfig') continue;
+      const target = this.runtimeFiles[key], fallback = path.join(this.runtimeRoot, definition.file);
+      if (path.resolve(target) === path.resolve(fallback) || fs.existsSync(target)) continue;
+      const source = [fallback, path.join(this.appRoot, '.runtime', definition.file)]
+        .find(item => { try { return fs.statSync(item).isFile(); } catch (_) { return false; } });
+      if (source) {
+        fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+        fs.copyFileSync(source, target);
+      }
+    }
+  }
+
   safeFile(area, relativeName) {
     const root = this.get(area), raw = String(relativeName || '').replace(/\\/g, '/');
     const parts = raw.split('/').filter(Boolean);
@@ -173,4 +230,4 @@ class StoragePathManager {
   }
 }
 
-module.exports = { StoragePathManager, CONFIGURABLE_KEYS, DEFINITIONS, copyTree };
+module.exports = { StoragePathManager, CONFIGURABLE_KEYS, DEFINITIONS, RUNTIME_FILES, resolveRuntimeFile, runtimeFilePath, copyTree };

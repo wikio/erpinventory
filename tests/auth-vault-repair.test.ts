@@ -69,7 +69,8 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(script).toContain('sans le navigateur');
     const server = source('server.js');
     expect(server).toContain('[Auth] Base des comptes :');
-    expect(server).toContain("path.join(storagePaths.runtimeRoot, 'auth-vault.json')");
+    expect(server).toContain('authVault.file');
+    expect(script).toContain("resolveRuntimeFile(root, dir, 'SARI_AUTH_VAULT_FILE'");
   });
   it('stores accounts in the MySQL users table when the external database is active', () => {
     const db = source('external-db.js');

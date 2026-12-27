@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { resolveRuntimeFile } = require('./storage-paths');
 
 const FONT_OPTIONS = {
   arabic: [
@@ -19,7 +20,7 @@ const FONT_OPTIONS = {
 class SmtpService {
   constructor(root, runtimeRoot = path.join(root, '.runtime')) {
     this.root = root;
-    this.file = path.join(runtimeRoot, 'smtp.json');
+    this.file = resolveRuntimeFile(root, runtimeRoot, 'SARI_SMTP_CONFIG_FILE', 'smtp.json');
     this.fontDirectory = path.join(root, 'public', 'assets', 'fonts');
     this.sessionPassword = '';
     this.fontCache = new Map();

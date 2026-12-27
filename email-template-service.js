@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { resolveRuntimeFile } = require('./storage-paths');
 
 const TYPES = new Set(['password_reset', 'activation', 'custom']);
 const LANGUAGES = ['fr', 'ar', 'en'];
@@ -26,7 +27,7 @@ function normalizeLocalized(value, fallback = '') {
 
 class EmailTemplateService {
   constructor(root, runtimeRoot = path.join(root, '.runtime')) {
-    this.file = path.join(runtimeRoot, 'email-templates.json');
+    this.file = resolveRuntimeFile(root, runtimeRoot, 'SARI_EMAIL_TEMPLATES_FILE', 'email-templates.json');
     this.data = this.load();
   }
   defaults() {

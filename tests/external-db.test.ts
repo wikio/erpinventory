@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -101,5 +101,23 @@ describe('normalized external repository', () => {
     const stored = readFileSync(join(root, '.runtime', 'external-db.json'), 'utf8');
     expect(stored).not.toContain('secret');
     expect(JSON.parse(stored)).not.toHaveProperty('password');
+  });
+
+  it('honours SARI_EXTERNAL_DB_CONFIG_FILE outside the runtime directory', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sari-db-'));
+    temporaryRoots.push(root);
+    const custom = join(root, 'outside', 'external-db.json');
+    const previous = process.env.SARI_EXTERNAL_DB_CONFIG_FILE;
+    try {
+      process.env.SARI_EXTERNAL_DB_CONFIG_FILE = custom;
+      const repository = new ExternalDatabaseManager(root);
+      expect(repository.configFile).toBe(custom);
+      repository.save({ type: 'mysql', host: 'db', database: 'sari', username: 'erp', password: 'secret', active: false });
+      expect(existsSync(custom)).toBe(true);
+      expect(existsSync(join(root, '.runtime', 'external-db.json'))).toBe(false);
+      expect(readFileSync(custom, 'utf8')).not.toContain('secret');
+    } finally {
+      if (previous === undefined) delete process.env.SARI_EXTERNAL_DB_CONFIG_FILE; else process.env.SARI_EXTERNAL_DB_CONFIG_FILE = previous;
+    }
   });
 });

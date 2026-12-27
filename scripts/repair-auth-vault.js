@@ -25,6 +25,7 @@
 const fs = require('fs');
 const path = require('path');
 const { AuthVault } = require('../auth-vault');
+const { resolveRuntimeFile } = require('../storage-paths');
 
 const root = path.join(__dirname, '..');
 // Même chargement d'environnement que server.js (voir scripts/manage-users.js).
@@ -35,7 +36,7 @@ function runtimeRoot() {
   return path.join(root, '.runtime');
 }
 const dir = runtimeRoot();
-const file = path.join(dir, 'auth-vault.json');
+const file = resolveRuntimeFile(root, dir, 'SARI_AUTH_VAULT_FILE', 'auth-vault.json');
 
 function describe(users) {
   if (!users.length) return '  (aucun compte)';

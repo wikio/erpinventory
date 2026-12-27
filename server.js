@@ -11,7 +11,7 @@ const { FileContentRepository } = require('./file-content');
 const { AuthVault, securePassword, tokenHash } = require('./auth-vault');
 const { SmtpService } = require('./smtp-service');
 const { EmailTemplateService, sanitizeHtml } = require('./email-template-service');
-const { StoragePathManager } = require('./storage-paths');
+const { StoragePathManager, resolveRuntimeFile } = require('./storage-paths');
 const QRCode = require('qrcode');
 
 const PORT = process.env.PORT || 3000;
@@ -49,12 +49,12 @@ const authVault = new AuthVault(__dirname, storagePaths.runtimeRoot);
 const smtpService = new SmtpService(__dirname, storagePaths.runtimeRoot);
 const emailTemplates = new EmailTemplateService(__dirname, storagePaths.runtimeRoot);
 
-const TOKEN_FILE = path.join(storagePaths.runtimeRoot,'api-tokens.json');
+const TOKEN_FILE = resolveRuntimeFile(__dirname, storagePaths.runtimeRoot, 'SARI_API_TOKENS_FILE', 'api-tokens.json');
 try { for (const item of JSON.parse(fs.readFileSync(TOKEN_FILE,'utf8'))) integrationTokens.set(item.id,item); } catch (_) { /* first run */ }
 function persistApiTokens(){try{fs.mkdirSync(path.dirname(TOKEN_FILE),{recursive:true});fs.writeFileSync(TOKEN_FILE,JSON.stringify([...integrationTokens.values()],null,2));}catch(error){console.warn('[API] Could not persist token metadata:',error.message);}}
 // Sessions survive a server restart: only the user id + expiry are stored
 // (never password hashes); the full user record is rehydrated from the vault.
-const SESSIONS_FILE = path.join(storagePaths.runtimeRoot, 'sessions.json');
+const SESSIONS_FILE = resolveRuntimeFile(__dirname, storagePaths.runtimeRoot, 'SARI_SESSIONS_FILE', 'sessions.json');
 try {
   const now = Date.now();
   for (const entry of JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'))) {
@@ -598,7 +598,7 @@ setInterval(() => {
 server.listen(PORT, HOST, () => {
   console.log(`[SARI Système] Secure ERP server listening on http://${HOST}:${PORT}`);
   console.log(`[Assets] Serving ${STATIC_ROOT} with ETag + Brotli/gzip caching`);
-  console.log(`[Auth] Base des comptes : ${path.join(storagePaths.runtimeRoot, 'auth-vault.json')} (${authVault.list().length} comptes, démos ${authVault.settings().demoAccountsEnabled ? 'activés' : 'désactivés'})`);
+  console.log(`[Auth] Base des comptes : ${authVault.file} (${authVault.list().length} comptes, démos ${authVault.settings().demoAccountsEnabled ? 'activés' : 'désactivés'})`);
   mysqlUsersEnabled().then(async (enabled) => {
     if (!enabled) return;
     for (const [, session] of sessions) {

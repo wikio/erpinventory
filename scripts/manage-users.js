@@ -23,6 +23,7 @@ const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
 const { AuthVault } = require('../auth-vault');
+const { resolveRuntimeFile } = require('../storage-paths');
 
 const root = path.join(__dirname, '..');
 // Même chargement d'environnement que server.js : si .env définit
@@ -36,13 +37,13 @@ function runtimeRoot() {
   return path.join(root, '.runtime');
 }
 const dir = runtimeRoot();
-const file = path.join(dir, 'auth-vault.json');
+const file = resolveRuntimeFile(root, dir, 'SARI_AUTH_VAULT_FILE', 'auth-vault.json');
 
 let mysqlManager = null;
 async function backup() {
   if (mysqlManager) {
     const users = await mysqlManager.listMysqlUsers();
-    const target = path.join(dir, `users-mysql-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+    const target = path.join(path.dirname(file), `users-mysql-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
     fs.writeFileSync(target, JSON.stringify(users, null, 2), { mode: 0o600 });
     console.log(`Sauvegarde MySQL exportée : ${target}`);
     return;
@@ -262,10 +263,10 @@ async function main() {
 
   if (cmd === 'enable-demos' || cmd === 'disable-demos') {
     await backup();
-    if (cmd === 'enable-demos') vault.settings({ demoAccountsEnabled: true, showDemoAccounts: true });
-    else vault.settings({ demoAccountsEnabled: false });
+    if (cmd === 'enable-demos') vault.settings({ demoAccountsEnabled: true, showDemoAccounts: false });
+    else vault.settings({ demoAccountsEnabled: false, showDemoAccounts: false });
     console.log(cmd === 'enable-demos'
-      ? 'Comptes démo ACTIVÉS (connexion autorisée + boutons démo affichés sur la page de connexion).'
+      ? 'Comptes démo ACTIVÉS (connexion autorisée par saisie manuelle ; aucun compte démo n\'est affiché sur la page de connexion).'
       : 'Comptes démo DÉSACTIVÉS (les comptes démo ne peuvent plus se connecter ; les comptes permanents ne sont pas concernés).');
     return;
   }
