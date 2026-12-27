@@ -243,14 +243,14 @@ const TaxesModule = {
     };
   },
   g50FmtDA(value){const n=Math.round(Number(value||0));return n?new Intl.NumberFormat('fr-DZ').format(n):'-';},
-  g50FormCss(){return`.g50f{font-family:Arial,sans-serif;color:#000;background:#fff;font-size:11px}
+  g50FormCss(){return`.g50f{font-family:Arial,sans-serif;color:#000;background:#fff;font-size:10px}
   .g50f table{border-collapse:collapse;width:100%}
-  .g50f td,.g50f th{border:1px solid #000;padding:3px 5px;vertical-align:top}
+  .g50f td,.g50f th{border:1px solid #000;padding:2px 4px;vertical-align:top}
   .g50f .c{text-align:center}.g50f .r{text-align:right}.g50f .b{font-weight:800}
   .g50f .sec{background:#fff;font-weight:800;text-align:center}
   .g50f .tot td{background:#f1f5f9;font-weight:800;border-top:2px solid #000}
   .g50f .blank{border-bottom:1px dotted #000;min-width:90px;display:inline-block}
-  .g50f h1{font-size:15px;text-align:center;margin:4px 0}
+  .g50f h1{font-size:13px;text-align:center;margin:2px 0}
   .g50f .box{border:2px solid #000;padding:5px 7px}
   .g50-neant-bar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;background:linear-gradient(to bottom right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px)),linear-gradient(to top right,transparent calc(50% - 2px),rgba(185,28,28,.5) calc(50% - 2px),rgba(185,28,28,.5) calc(50% + 2px),transparent calc(50% + 2px))}
   .g50-neant-bar span{transform:rotate(-30deg);font-size:96px;font-weight:900;letter-spacing:10px;color:rgba(185,28,28,.32);background:rgba(255,255,255,.55);padding:2px 34px;border-top:5px solid rgba(185,28,28,.45);border-bottom:5px solid rgba(185,28,28,.45)}`;},
@@ -522,10 +522,13 @@ const TaxesModule = {
     }
     if(!parts.length)return;
     const pdf=new window.jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
-    const pageW=297,pageH=210,marginX=10,top=10,bottom=14,contentW=pageW-marginX*2,capacity=pageH-top-bottom;
+    const pageW=297,pageH=210,marginX=8,top=7,bottom=10,contentW=pageW-marginX*2,capacity=pageH-top-bottom;
     const segments=[];let page=1,used=0;
     parts.forEach((part,index)=>{
       part.imgH=part.canvas.height*(contentW/part.canvas.width);
+      part.fitScale=part.imgH>capacity&&part.imgH<=capacity*1.45?capacity/part.imgH:1;
+      part.imgW=contentW*part.fitScale;
+      part.imgH*=part.fitScale;
       part.img=part.canvas.toDataURL('image/jpeg',0.95);
       if(index>0&&used>0){page+=1;used=0;}
       let offset=0;
@@ -547,7 +550,7 @@ const TaxesModule = {
       const pageSegments=byPage.get(current)||[];
       pageSegments.forEach(segment=>{
         const part=parts[segment.index];
-        pdf.addImage(part.img,'JPEG',marginX,top+segment.y-segment.offset,contentW,part.imgH,undefined,'FAST');
+        pdf.addImage(part.img,'JPEG',marginX+(contentW-part.imgW)/2,top+segment.y-segment.offset,part.imgW,part.imgH,undefined,'FAST');
       });
       pdf.setFillColor(255,255,255);
       pdf.rect(0,0,pageW,top,'F');
