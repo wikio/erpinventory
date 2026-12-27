@@ -91,6 +91,13 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
     expect(db).toContain('Colonnes manquantes dans la table users');
     expect(db).toContain('async importVaultUsers(vaultUsers = [])');
     expect(db).toContain('findShiftedMysqlUser');
+    // The import scans EVERY row: a correct row must not hide a shifted
+    // duplicate (the live « 8 déjà correct(s) » but shifted rows visible bug).
+    expect(db).toContain('async listMysqlUserRows()');
+    expect(db).toContain('shiftedMysqlUserScore');
+    expect(db).toContain('duplicatesRemoved');
+    expect(db).toContain('async deleteMysqlUserById(mysqlId)');
+    expect(script).toContain('Base MySQL ciblée');
     expect(script).toContain('mysqlManager.importVaultUsers(vault.data.users)');
     // The generic IndexedDB sync must never write the auth-owned users table.
     expect(db).toContain('Synchronisation générique ignorée pour la table users');

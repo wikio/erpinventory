@@ -32,6 +32,55 @@ function mysqlUserRowToVaultUser(row) {
     lastLoginAt: row.last_login_at || null,
   };
 }
+function mysqlCellText(value) {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) return value.toISOString();
+  return String(value).trim();
+}
+function mysqlTextEqual(left, right, caseInsensitive = false) {
+  const a = mysqlCellText(left), b = mysqlCellText(right);
+  return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+function mysqlUserMismatchCount(mapped, expected) {
+  if (!mapped || !expected) return 99;
+  let mismatches = 0;
+  if (!mysqlTextEqual(mapped.id, expected.legacyUid, true)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.username, expected.username, true)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.name, expected.name)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.email, expected.email, true)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.description, expected.description)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.role, expected.role, true)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.employeeId, expected.employeeId)) mismatches += 1;
+  if (JSON.stringify(mapped.permissionOverrides || []) !== JSON.stringify(expected.permissionOverrides || [])) mismatches += 1;
+  if (Boolean(mapped.isDemo) !== Boolean(expected.isDemo)) mismatches += 1;
+  if (Boolean(mapped.isActive) !== Boolean(expected.isActive)) mismatches += 1;
+  if (Boolean(mapped.activationRequired) !== Boolean(expected.activationRequired)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.hash, expected.hash)) mismatches += 1;
+  if (!mysqlTextEqual(mapped.salt, expected.salt)) mismatches += 1;
+  return mismatches;
+}
+function shiftedMysqlUserScore(row, expected) {
+  // Signature d'une ligne écrite avec un décalage d'une colonne (capture réelle) :
+  // legacy_uid∈username, username∈display_name, nom∈password_hash, courriel∈role,
+  // hash∈last_login_at, sel∈created_at, rôle∈updated_at.
+  const pairs = [
+    [row?.username, expected.legacyUid, true],
+    [row?.display_name, expected.username, true],
+    [row?.password_hash, expected.name, false],
+    [row?.role, expected.email, true],
+    [row?.last_login_at, expected.hash, false],
+    [row?.created_at, expected.salt, false],
+    [row?.updated_at, expected.role, true],
+  ];
+  const matches = pairs.map(([left, right, insensitive]) => {
+    const a = mysqlCellText(left), b = mysqlCellText(right);
+    return Boolean(a && b && mysqlTextEqual(a, b, insensitive));
+  });
+  // Exiger au moins un marqueur d'identité (legacy_uid/username/nom) évite les
+  // faux positifs sur les seules paires hash/sel, p. ex. identifiants clonés.
+  if (!matches.slice(0, 3).some(Boolean)) return 0;
+  return matches.reduce((score, matched) => score + (matched ? 1 : 0), 0);
+}
 
 const STORE_TABLES = Object.freeze({
   products: 'products', warehouses: 'warehouses', suppliers: 'suppliers', shipments: 'shipments',
@@ -729,14 +778,26 @@ class ExternalDatabaseManager {
     return rows.map(mysqlUserRowToVaultUser);
   }
 
+  async listMysqlUserRows() {
+    const [rows] = await this.getMySqlPool().execute('SELECT * FROM `users` ORDER BY `id`');
+    return rows;
+  }
+
   async findMysqlUser(value) {
     const asked = String(value ?? '').trim();
     if (!asked) return null;
     const numericId = /^\d+$/.test(asked) ? Number(asked) : null;
     const [rows] = await this.getMySqlPool().execute(
-      'SELECT * FROM `users` WHERE `legacy_uid` = ? OR `username` = ? OR `id` = ? LIMIT 1',
-      [asked, asked.toLowerCase(), numericId]
+      'SELECT * FROM `users` WHERE `legacy_uid` = ? OR `username` = ? OR `id` = ? ORDER BY CASE WHEN `legacy_uid` = ? THEN 0 WHEN `username` = ? THEN 1 ELSE 2 END, `id` ASC LIMIT 1',
+      [asked, asked.toLowerCase(), numericId, asked, asked.toLowerCase()]
     );
+    return rows.length ? mysqlUserRowToVaultUser(rows[0]) : null;
+  }
+
+  async findMysqlUserById(mysqlId) {
+    const id = Number(mysqlId);
+    if (!Number.isInteger(id) || id < 1) return null;
+    const [rows] = await this.getMySqlPool().execute('SELECT * FROM `users` WHERE `id` = ? LIMIT 1', [id]);
     return rows.length ? mysqlUserRowToVaultUser(rows[0]) : null;
   }
 
@@ -747,11 +808,11 @@ class ExternalDatabaseManager {
       'INSERT INTO `users` (`legacy_uid`,`username`,`display_name`,`password_hash`,`password_salt`,`email`,`description`,`role`,`employee_id`,`permission_overrides`,`is_demo`,`is_active`,`activation_required`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
       [user.id || null, String(user.username).toLowerCase(), user.name || user.username, hash, salt, user.email || '', user.description || '', user.role || 'readonly', user.employeeId || '', JSON.stringify(user.permissionOverrides || []), user.isDemo ? 1 : 0, user.isActive === false ? 0 : 1, user.activationRequired ? 1 : 0]
     );
-    return this.findMysqlUser(result.insertId);
+    return this.findMysqlUserById(result.insertId);
   }
 
-  async updateMysqlUser(value, fields = {}) {
-    const current = await this.findMysqlUser(value);
+  async updateMysqlUserById(mysqlId, fields = {}) {
+    const current = await this.findMysqlUserById(mysqlId);
     if (!current) throw Error('User not found');
     const sets = [], params = [];
     const put = (column, val) => { sets.push(`\`${column}\` = ?`); params.push(val); };
@@ -771,15 +832,31 @@ class ExternalDatabaseManager {
       if (fields.hash !== undefined) put('password_hash', fields.hash);
       if (fields.salt !== undefined) put('password_salt', fields.salt);
     }
-    if (fields.lastLoginAt) sets.push('`last_login_at` = NOW()');
+    if (fields.lastLoginAt === null) put('last_login_at', null);
+    else if (fields.lastLoginAt) sets.push('`last_login_at` = NOW()');
+    if (fields.createdAtNow) sets.push('`created_at` = NOW()');
+    if (fields.updatedAtNow) sets.push('`updated_at` = NOW()');
     if (sets.length) { params.push(current.mysqlId); await this.getMySqlPool().execute(`UPDATE \`users\` SET ${sets.join(', ')} WHERE \`id\` = ?`, params); }
-    return this.findMysqlUser(current.mysqlId);
+    return this.findMysqlUserById(current.mysqlId);
+  }
+
+  async updateMysqlUser(value, fields = {}) {
+    const current = await this.findMysqlUser(value);
+    if (!current) throw Error('User not found');
+    return this.updateMysqlUserById(current.mysqlId, fields);
+  }
+
+  async deleteMysqlUserById(mysqlId) {
+    const id = Number(mysqlId);
+    if (!Number.isInteger(id) || id < 1) throw Error('User not found');
+    await this.getMySqlPool().execute('DELETE FROM `users` WHERE `id` = ?', [id]);
+    return { deleted: true, mysqlId: id };
   }
 
   async deleteMysqlUser(value) {
     const current = await this.findMysqlUser(value);
     if (!current) throw Error('User not found');
-    await this.getMySqlPool().execute('DELETE FROM `users` WHERE `id` = ?', [current.mysqlId]);
+    await this.deleteMysqlUserById(current.mysqlId);
     return { deleted: true, id: current.id };
   }
 
@@ -802,7 +879,7 @@ class ExternalDatabaseManager {
 
   async importVaultUsers(vaultUsers = []) {
     await this.ensureUsersTable();
-    const stats = { imported: 0, repaired: 0, skipped: 0 };
+    const stats = { imported: 0, repaired: 0, skipped: 0, duplicatesRemoved: 0 };
     for (const account of vaultUsers) {
       const expected = {
         legacyUid: account.id, username: String(account.username).toLowerCase(), name: account.name || account.username,
@@ -811,24 +888,48 @@ class ExternalDatabaseManager {
         isDemo: Boolean(account.isDemo), isActive: account.isActive !== false,
         activationRequired: Boolean(account.activationRequired), hash: account.hash || '', salt: account.salt || '',
       };
-      const existing = await this.findMysqlUser(account.id)
-        || await this.findMysqlUser(account.username)
-        || await this.findShiftedMysqlUser(account);
-      if (!existing) {
-        await this.insertMysqlUser({ ...account, password: undefined });
+      // Scan TOUTES les lignes, pas seulement la première candidate : un
+      // doublon décalé peut coexister avec la ligne correcte (le `username`
+      // décalé contient legacy_uid, donc FIND par id/T LIMIT 1 pouvait
+      // déclarer « déjà correct » en ignorant le doublon décalé).
+      const rows = await this.listMysqlUserRows();
+      const associatedById = new Map();
+      for (const row of rows) {
+        const mapped = mysqlUserRowToVaultUser(row);
+        const isCanonical = mysqlTextEqual(mapped.id, expected.legacyUid, true)
+          || mysqlTextEqual(mapped.username, expected.username, true);
+        const score = shiftedMysqlUserScore(row, expected);
+        if (!isCanonical && score < 2) continue;
+        associatedById.set(Number(row.id), { row, mapped, isCanonical, score, mismatches: mysqlUserMismatchCount(mapped, expected) });
+      }
+      const associated = [...associatedById.values()];
+      const canonical = associated.filter((entry) => entry.isCanonical)
+        .sort((a, b) => (a.mismatches - b.mismatches) || (b.score - a.score) || (a.mapped.mysqlId - b.mapped.mysqlId))[0] || null;
+      const target = canonical || associated.sort((a, b) => (b.score - a.score) || (a.mismatches - b.mismatches) || (a.mapped.mysqlId - b.mapped.mysqlId))[0] || null;
+      if (!target) {
+        const created = await this.insertMysqlUser({ ...account, password: undefined });
+        if (mysqlUserMismatchCount(created, expected) !== 0) throw Error(`Import MySQL incomplet pour « ${expected.username} » : le compte créé ne correspond pas au coffre.`);
         stats.imported += 1;
         continue;
       }
-      const needsRepair = existing.id !== expected.legacyUid
-        || existing.username !== expected.username
-        || existing.name !== expected.name
-        || existing.hash !== expected.hash
-        || existing.salt !== expected.salt
-        || existing.role !== expected.role
-        || Boolean(existing.isDemo) !== expected.isDemo
-        || Boolean(existing.isActive) !== expected.isActive;
-      if (needsRepair) {
-        await this.updateMysqlUser(existing.mysqlId, expected);
+      // Supprimer d'abord les doublons associés (décalés ou candidats en
+      // conflit d'unicité), puis réparer la ligne cible par son id brut.
+      for (const entry of associated) {
+        if (Number(entry.row.id) === Number(target.row.id)) continue;
+        await this.deleteMysqlUserById(entry.row.id);
+        stats.duplicatesRemoved += 1;
+      }
+      if (target.mismatches > 0) {
+        const repairFields = { ...expected };
+        if (target.score >= 2) {
+          // La ligne décalée a aussi pollué les colonnes horaires : les
+          // normaliser pour qu'elles ne ressemblent plus à des données décalées.
+          if (expected.hash && mysqlTextEqual(target.row.last_login_at, expected.hash)) repairFields.lastLoginAt = null;
+          if (expected.salt && mysqlTextEqual(target.row.created_at, expected.salt)) repairFields.createdAtNow = true;
+          if (expected.role && mysqlTextEqual(target.row.updated_at, expected.role, true)) repairFields.updatedAtNow = true;
+        }
+        const repaired = await this.updateMysqlUserById(target.row.id, repairFields);
+        if (mysqlUserMismatchCount(repaired, expected) !== 0) throw Error(`Réparation MySQL incomplète pour « ${expected.username} » : les colonnes restent incohérentes après UPDATE (vérifiez que la table ciblée est bien celle affichée).`);
         stats.repaired += 1;
       } else {
         stats.skipped += 1;

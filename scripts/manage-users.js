@@ -129,7 +129,7 @@ function usage() {
     '  node scripts/manage-users.js enable-demos | disable-demos        (autorise ou refuse les comptes démo)',
     '  node scripts/manage-users.js reset-demos [mot de passe]            (nouveau mot de passe pour TOUS les comptes démo)',
     '  node scripts/manage-users.js --mysql list|create|reset-password|check|activate|deactivate|reset-demos',
-    '  node scripts/manage-users.js --mysql import-vault   (copie les comptes du coffre fichier vers MySQL)',
+    '  node scripts/manage-users.js --mysql import-vault   (copie/répare les comptes du coffre fichier vers MySQL)',
     `Rôles connus : ${KNOWN_ROLES.join(', ')}`,
   ].join('\n'));
 }
@@ -273,7 +273,19 @@ async function main() {
     vault.reloadIfChanged();
     await backup();
     const stats = await mysqlManager.importVaultUsers(vault.data.users);
-    console.log(`Import terminé : ${stats.imported} créé(s), ${stats.repaired} réparé(s), ${stats.skipped} déjà correct(s). Mots de passe inchangés : les comptes importés/réparés peuvent se connecter immédiatement.`);
+    const cfg = mysqlManager.publicConfig();
+    const after = await mysqlManager.listMysqlUsers();
+    const byUsername = new Map(after.map((user) => [String(user.username || '').toLowerCase(), user]));
+    const nonConforming = vault.data.users.filter((account) => {
+      const found = byUsername.get(String(account.username || '').toLowerCase());
+      return !found || found.hash !== (account.hash || '') || found.salt !== (account.salt || '') || String(found.role || '').toLowerCase() !== String(account.role || 'readonly').toLowerCase();
+    });
+    console.log(`Base MySQL ciblée : ${cfg.host}:${cfg.port}/${cfg.database} (table users) — vérification : ${vault.data.users.length - nonConforming.length}/${vault.data.users.length} comptes du coffre présents et cohérents.`);
+    if (nonConforming.length) {
+      console.error(`Comptes non conformes dans ${cfg.database} : ${nonConforming.map((user) => user.username).join(', ')}. Vérifiez que phpMyAdmin affiche bien la base « ${cfg.database} » sur ${cfg.host}:${cfg.port}.`);
+      process.exit(1);
+    }
+    console.log(`Import terminé : ${stats.imported} créé(s), ${stats.repaired} réparé(s), ${stats.skipped} déjà correct(s)${stats.duplicatesRemoved ? `, ${stats.duplicatesRemoved} doublon(s) décalé(s) supprimé(s)` : ''}. Mots de passe inchangés : les comptes importés/réparés peuvent se connecter immédiatement.`);
     return;
   }
   // activate / deactivate
