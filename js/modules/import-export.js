@@ -9,6 +9,7 @@ const ImportExportModule = {
     shipments: [],
     suppliers: [],
     filterStatus: 'all',
+    filterType: 'all',
     searchQuery: '',
     editingId: null
   },
@@ -23,6 +24,73 @@ const ImportExportModule = {
     [this.state.customers,this.state.tenders,this.state.logisticsStatuses,this.state.incoterms]=await Promise.all(['customers','tenders','logisticsStatuses','incoterms'].map(store=>sariDB.getAll(store)));
 
     this.renderView(container);
+    window.SariIcons?.hydrate();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  /** Normalised transaction type: anything but explicit "export" is an import. */
+  shipmentTypeOf(shipment = {}) {
+    return shipment?.type === 'export' ? 'export' : 'import';
+  },
+
+  shipmentTypeLabel(type) {
+    const value = type === 'export' ? 'export' : 'import';
+    const labels = {
+      fr: { import: 'Import', export: 'Export' },
+      ar: { import: 'استيراد', export: 'تصدير' },
+      en: { import: 'Import', export: 'Export' }
+    };
+    return labels[i18n.currentLang]?.[value] || labels.fr[value];
+  },
+
+  /** Translated logistics status: configurable list label first, then UI dictionary. */
+  logisticsStatusLabel(status) {
+    if (!status) return '';
+    const row = (this.state.logisticsStatuses || []).find(item => item.id === status);
+    const name = row?.name;
+    const localized = typeof name === 'string' ? name : (name?.[i18n.currentLang] || name?.fr || name?.en);
+    if (localized) return localized;
+    const translated = i18n.t(status);
+    return translated === status ? status : translated;
+  },
+
+  logisticsStatusOptions(selected = '') {
+    const rows = (this.state.logisticsStatuses || []).filter(item => item.isActive !== false);
+    const fallback = ['orderPlaced', 'inTransit', 'customsClearance', 'received', 'exported'];
+    const source = rows.length ? rows.map(item => ({ id: item.id, label: this.logisticsStatusLabel(item.id) })) : fallback.map(id => ({ id, label: this.logisticsStatusLabel(id) }));
+    return source.map(item => `<option value="${item.id}" ${item.id === selected ? 'selected' : ''}>${SariUtils.escapeHtml(item.label)}</option>`).join('');
+  },
+
+  /** Translated country name (current language, then fr/en) with its ISO3 code. */
+  countryLabel(code) {
+    const clean = String(code || '').trim();
+    if (!clean) return '—';
+    const row = (this.state.countries || []).find(item => item.iso3 === clean || item.iso2 === clean || item.id === clean);
+    const name = row?.name;
+    const label = typeof name === 'string' ? name : (name?.[i18n.currentLang] || name?.fr || name?.en || '');
+    if (!label) return clean;
+    return row?.iso3 && row.iso3 !== label ? `${label} (${row.iso3})` : label;
+  },
+
+  shipmentStatusBadgeClass(status) {
+    if (status === 'inTransit') return 'bg-sari-blue/10 text-sari-blue border-sari-blue';
+    if (status === 'customsClearance') return 'bg-sari-amber/10 text-sari-amber border-sari-amber animate-sari-pulse';
+    if (status === 'received') return 'bg-sari-lime/20 text-sari-lime-dark border-sari-lime-dark font-bold';
+    if (status === 'exported') return 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-300';
+    return 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white';
+  },
+
+  shipmentStatusBadge(status) {
+    return `<span class="sari-badge ${this.shipmentStatusBadgeClass(status)}">${SariUtils.escapeHtml(this.logisticsStatusLabel(status) || status || '')}</span>`;
+  },
+
+  shipmentTypeBadge(shipment) {
+    const type = this.shipmentTypeOf(shipment);
+    const isExport = type === 'export';
+    const classes = isExport
+      ? 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-300'
+      : 'bg-sari-blue/10 text-sari-blue border-sari-blue';
+    return `<span class="sari-badge ${classes} inline-flex items-center gap-1"><i data-lucide="${isExport ? 'upload' : 'download'}" class="w-3.5 h-3.5"></i>${SariUtils.escapeHtml(this.shipmentTypeLabel(type))}</span>`;
   },
 
   renderView(container) {
@@ -103,7 +171,7 @@ const ImportExportModule = {
         </div>
 
         <!-- Filter & Search Bar -->
-        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Recherche Expédition</label>
             <input 
@@ -115,16 +183,24 @@ const ImportExportModule = {
             />
           </div>
           <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Filtrer par Type (Import / Export)</label>
+            <select
+              onchange="ImportExportModule.handleTypeFilter(this.value)"
+              class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue font-semibold"
+            >
+              <option value="all" ${this.state.filterType === 'all' ? 'selected' : ''}>Toutes les opérations (${this.state.shipments.length})</option>
+              <option value="import" ${this.state.filterType === 'import' ? 'selected' : ''}>Import (${this.state.shipments.filter(item => this.shipmentTypeOf(item) === 'import').length})</option>
+              <option value="export" ${this.state.filterType === 'export' ? 'selected' : ''}>Export (${this.state.shipments.filter(item => this.shipmentTypeOf(item) === 'export').length})</option>
+            </select>
+          </div>
+          <div>
             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Filtrer par Statut Logistique</label>
-            <select 
+            <select
               onchange="ImportExportModule.handleStatusFilter(this.value)"
               class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue"
             >
               <option value="all">Tous les Statuts</option>
-              <option value="orderPlaced" ${this.state.filterStatus === 'orderPlaced' ? 'selected' : ''}>Commande Passée (Order Placed)</option>
-              <option value="inTransit" ${this.state.filterStatus === 'inTransit' ? 'selected' : ''}>En Transit / Expédié (In Transit)</option>
-              <option value="customsClearance" ${this.state.filterStatus === 'customsClearance' ? 'selected' : ''}>Dédouanement en Cours (Customs)</option>
-              <option value="received" ${this.state.filterStatus === 'received' ? 'selected' : ''}>Réceptionné au Dépôt (Received)</option>
+              ${this.logisticsStatusOptions(this.state.filterStatus)}
             </select>
           </div>
         </div>
@@ -136,6 +212,7 @@ const ImportExportModule = {
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
                 ${TableSort.th('shipments','order','Ordre','ImportExportModule.render()')}
                 ${TableSort.th('shipments','referenceCode','N° Expédition / Réf','ImportExportModule.render()')}
+                ${TableSort.th('shipments','type','Type','ImportExportModule.render()')}
                 ${TableSort.th('shipments','supplierName','Fournisseur & Incoterm','ImportExportModule.render()')}
                 ${TableSort.th('shipments','status','Statut Logistique','ImportExportModule.render()')}
                 ${TableSort.th('shipments','foreignAmount','Montant Devise','ImportExportModule.render()')}
@@ -149,17 +226,13 @@ const ImportExportModule = {
             <tbody>
               ${filtered.length === 0 ? `
                 <tr>
-                  <td colspan="9" class="p-8 text-center text-slate-500">
+                  <td colspan="11" class="p-8 text-center text-slate-500">
                     <i data-lucide="ship" class="text-2xl mb-2 block"></i>
                     Aucune expédition ne correspond à vos filtres.
                   </td>
                 </tr>
               ` : filtered.map(s => {
-                let statusBadge = '';
-                if (s.status === 'orderPlaced') statusBadge = `<span class="sari-badge bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white">${i18n.t('orderPlaced')}</span>`;
-                else if (s.status === 'inTransit') statusBadge = `<span class="sari-badge bg-sari-blue/10 text-sari-blue border-sari-blue">${i18n.t('inTransit')}</span>`;
-                else if (s.status === 'customsClearance') statusBadge = `<span class="sari-badge bg-sari-amber/10 text-sari-amber border-sari-amber animate-sari-pulse">${i18n.t('customsClearance')}</span>`;
-                else if (s.status === 'received') statusBadge = `<span class="sari-badge bg-sari-lime/20 text-sari-lime-dark">${i18n.t('received')}</span>`;
+                const statusBadge = this.shipmentStatusBadge(s.status);
 
                 const docsCount = Array.isArray(s.documents) ? s.documents.length : 0;
                 const customsTotal = (Number(s.freightCost) || 0) + (Number(s.customsCost) || 0) + (Number(s.insuranceCost) || 0);
@@ -169,8 +242,9 @@ const ImportExportModule = {
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">${s.order||'—'}</td>
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">
                       ${s.referenceCode || s.id}
-                      <div class="text-[10px] text-slate-400 font-normal uppercase">${s.id} • ${s.type || 'import'}</div>
+                      <div class="text-[10px] text-slate-400 font-normal">${s.id}</div>
                     </td>
+                    <td class="p-3">${this.shipmentTypeBadge(s)}</td>
                     <td class="p-3">
                       <div class="font-bold text-slate-900 dark:text-white">${s.supplierName}</div>
                       <div class="text-xs text-slate-500">Incoterm: <strong class="text-sari-blue">${s.incoterm || 'CIF'}</strong></div>
@@ -229,10 +303,13 @@ const ImportExportModule = {
 
   getFilteredShipments() {
     return this.state.shipments.filter(s => {
+      if (this.state.filterType !== 'all' && this.shipmentTypeOf(s) !== this.state.filterType) {
+        return false;
+      }
       if (this.state.filterStatus !== 'all' && s.status !== this.state.filterStatus) {
         return false;
       }
-      if (!SariUtils.matchesAdvancedSearch(s,this.state.searchQuery,['referenceCode','id','supplierName','incoterm','status','notes'])) return false;
+      if (!SariUtils.matchesAdvancedSearch(s,this.state.searchQuery,['referenceCode','id','type','partnerName','supplierName','partnerCountryCode','incoterm','status','notes'])) return false;
       return true;
     });
   },
@@ -247,11 +324,288 @@ const ImportExportModule = {
     this.render();
   },
 
+  handleTypeFilter(val) {
+    this.state.filterType = val;
+    this.render();
+  },
+
   /**
    * Open modal to create or edit an import/export shipment
    */
-  async openDetail(id){const s=await sariDB.getById('shipments',id),root=document.getElementById('sari-modal-root'),country=this.state.countries.find(c=>c.iso3===s.partnerCountryCode),tender=(this.state.tenders||[]).find(t=>t.id===s.linkedTenderId);root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge">${s.type}</span><h3 class="text-xl font-extrabold">${s.referenceCode||s.id}</h3><p class="font-mono-tech text-xs">Ordre ${s.order||'—'} • ID technique ${s.numericId||'—'}</p></div><button onclick="app.closeModalRoot()">×</button></header><div class="grid md:grid-cols-4 gap-3 my-4"><div class="p-3 border rounded"><small>Partenaire</small><b class="block">${SariUtils.escapeHtml(s.partnerName||s.supplierName)}</b></div><div class="p-3 border rounded"><small>Pays</small><b class="block">${country?.name?.[i18n.currentLang]||s.partnerCountryCode}</b></div><div class="p-3 border rounded"><small>Statut</small><b class="block">${s.status}</b></div><div class="p-3 border rounded"><small>Coût rendu</small><b class="block">${i18n.formatCurrency(s.totalLandedCostDZD)}</b></div></div><p class="text-sm">Consultation : <b>${tender?.referenceCode||'—'}</b></p><p class="text-sm mt-3">${SariUtils.escapeHtml(s.notes||'')}</p><footer class="flex justify-end gap-2 mt-5"><button onclick="DocumentManager.open('shipment','${id}','${s.referenceCode||id}')" class="sari-btn px-4 bg-slate-800 text-white">GED</button>${auth.can('importExport','edit')?`<button onclick="app.closeModalRoot();ImportExportModule.openModal('${id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;},
+  async openDetail(id) {
+    const shipment = await sariDB.getById('shipments', id);
+    const root = document.getElementById('sari-modal-root');
+    if (!shipment || !root) return;
+    this.state.detailId = id;
+    const tender = (this.state.tenders || []).find(item => item.id === shipment.linkedTenderId);
+    const type = this.shipmentTypeOf(shipment);
+    const isExport = type === 'export';
+    const tasks = this.normalizeTasks(shipment);
+    const doneCount = tasks.filter(task => task.done).length;
+    const progress = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
+    const editable = auth.can('importExport', 'edit');
+    const documents = Array.isArray(shipment.documents) ? shipment.documents : [];
+    const infoCell = (label, value) => `<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60"><small class="block text-[11px] font-bold uppercase tracking-wide text-slate-400">${label}</small><span class="block mt-1 font-semibold text-slate-800 dark:text-white">${value}</span></div>`;
 
+    root.innerHTML = `
+    <div class="fixed inset-0 z-50 sari-modal-backdrop flex items-start justify-center p-3 overflow-y-auto">
+      <div class="sari-tile w-full max-w-6xl shadow-2xl my-4 overflow-hidden !p-0">
+        <header class="relative bg-sari-blue text-white p-6">
+          <button type="button" onclick="app.closeModalRoot()" aria-label="Fermer" class="absolute top-4 end-4 inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+          <div class="flex items-center gap-4 flex-wrap pe-14">
+            <span class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white/15"><i data-lucide="${isExport ? 'upload' : 'download'}" class="w-7 h-7"></i></span>
+            <div>
+              <p class="text-xs font-bold uppercase tracking-widest text-white/80">Import / Export • ${SariUtils.escapeHtml(this.shipmentTypeLabel(type))}</p>
+              <h3 class="text-2xl font-extrabold">${SariUtils.escapeHtml(shipment.referenceCode || shipment.id)}</h3>
+              <p class="text-xs text-white/80">Ordre ${shipment.order || '—'} • ID technique ${shipment.numericId || '—'}</p>
+            </div>
+            <div class="ms-auto flex items-center gap-2">
+              ${this.shipmentTypeBadge(shipment)}
+              ${this.shipmentStatusBadge(shipment.status)}
+            </div>
+          </div>
+        </header>
+
+        <div class="p-6 space-y-6">
+          <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-sari-blue/10 text-sari-blue"><i data-lucide="${isExport ? 'package' : 'building-2'}" class="w-5 h-5"></i></span>
+              <div><small class="block text-[11px] font-bold uppercase text-slate-400">Partenaire</small><b class="block text-slate-800 dark:text-white">${SariUtils.escapeHtml(shipment.partnerName || shipment.supplierName || '—')}</b></div>
+            </div>
+            <div class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-sari-blue/10 text-sari-blue"><i data-lucide="globe-2" class="w-5 h-5"></i></span>
+              <div><small class="block text-[11px] font-bold uppercase text-slate-400">Pays partenaire</small><b class="block text-slate-800 dark:text-white">${SariUtils.escapeHtml(this.countryLabel(shipment.partnerCountryCode))}</b></div>
+            </div>
+            <div class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-sari-blue/10 text-sari-blue"><i data-lucide="git-branch" class="w-5 h-5"></i></span>
+              <div><small class="block text-[11px] font-bold uppercase text-slate-400">Statut logistique</small><span class="mt-1 block">${this.shipmentStatusBadge(shipment.status)}</span></div>
+            </div>
+            <div class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-sari-blue/10 text-sari-blue"><i data-lucide="coins" class="w-5 h-5"></i></span>
+              <div><small class="block text-[11px] font-bold uppercase text-slate-400">Coût rendu total</small><b class="block text-sari-blue">${i18n.formatCurrency(shipment.totalLandedCostDZD || 0)}</b></div>
+            </div>
+          </section>
+
+          <section class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            ${infoCell('Type de transaction', SariUtils.escapeHtml(this.shipmentTypeLabel(type)))}
+            ${infoCell('Devise / Montant', `${SariUtils.escapeHtml(shipment.currency || '—')} • ${SariUtils.escapeHtml(shipment.foreignAmount ?? '—')}`)}
+            ${infoCell('Taux de change', SariUtils.escapeHtml(shipment.exchangeRate ?? '—'))}
+            ${infoCell('Incoterm', SariUtils.escapeHtml(shipment.incoterm || '—'))}
+            ${infoCell('Arrivée prévue', SariUtils.escapeHtml(shipment.expectedArrival || '—'))}
+            ${infoCell('Arrivée réelle', SariUtils.escapeHtml(shipment.actualArrival || '—'))}
+            ${infoCell('Consultation liée', SariUtils.escapeHtml(tender?.referenceCode || tender?.title || '—'))}
+            ${infoCell('Documents joints', documents.length ? documents.length : '0')}
+          </section>
+
+          ${documents.length ? `<section><h4 class="text-xs font-bold uppercase tracking-wide text-slate-400 mb-2">Checklist documentaire</h4><div class="flex flex-wrap gap-2">${documents.map(doc => `<span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 inline-flex items-center gap-1"><i data-lucide="file-check-2" class="w-3.5 h-3.5"></i>${SariUtils.escapeHtml(doc)}</span>`).join('')}</div></section>` : ''}
+          ${shipment.notes ? `<section class="p-4 rounded-2xl bg-amber-50 dark:bg-slate-800 border border-amber-200 dark:border-slate-700"><h4 class="text-xs font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-1">Notes</h4><p class="text-sm text-slate-700 dark:text-slate-200">${SariUtils.escapeHtml(shipment.notes)}</p></section>` : ''}
+
+          <section>
+            <div class="flex items-center gap-2 flex-wrap mb-3">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sari-blue/10 text-sari-blue"><i data-lucide="list-checks" class="w-5 h-5"></i></span>
+              <h4 class="font-extrabold text-slate-800 dark:text-white">Tâches de l'opération</h4>
+              <span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700">${doneCount}/${tasks.length} terminées</span>
+              <span class="text-xs font-bold text-sari-blue">${progress}%</span>
+            </div>
+            <div class="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden mb-4"><div class="h-full bg-sari-blue rounded-full" style="width:${progress}%"></div></div>
+            ${this.renderShipmentTasks(shipment, editable)}
+          </section>
+
+          <section>
+            <div class="flex items-center gap-2 mb-3">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sari-blue/10 text-sari-blue"><i data-lucide="history" class="w-5 h-5"></i></span>
+              <h4 class="font-extrabold text-slate-800 dark:text-white">Workflow &amp; historique daté</h4>
+            </div>
+            ${this.renderShipmentWorkflow(shipment)}
+          </section>
+        </div>
+
+        <footer class="flex flex-wrap justify-end gap-2 border-t border-slate-200 dark:border-slate-700 p-4 bg-slate-50 dark:bg-slate-800/60">
+          <button type="button" onclick="app.closeModalRoot()" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white">Fermer</button>
+          <button type="button" onclick="DocumentManager.open('shipment','${shipment.id}','${shipment.referenceCode || shipment.id}')" class="sari-btn px-4 py-2 bg-slate-800 text-white inline-flex items-center gap-2"><i data-lucide="folder-open" class="w-4 h-4"></i>GED</button>
+          ${editable ? `<button type="button" onclick="app.closeModalRoot();ImportExportModule.openModal('${shipment.id}')" class="sari-btn px-4 py-2 bg-sari-blue text-white font-bold inline-flex items-center gap-2"><i data-lucide="pencil" class="w-4 h-4"></i>Modifier</button>` : ''}
+        </footer>
+      </div>
+    </div>`;
+    window.SariIcons?.hydrate();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  /** Tasks carried by a shipment (empty for legacy rows). */
+  normalizeTasks(shipment = {}) {
+    const rows = Array.isArray(shipment?.tasks) ? shipment.tasks : [];
+    return rows.map((task, index) => ({
+      id: task.id || `task-${index + 1}`,
+      title: String(task.title || '').trim(),
+      notes: String(task.notes || ''),
+      date: task.date || '',
+      done: Boolean(task.done),
+      createdAt: task.createdAt || '',
+      updatedAt: task.updatedAt || ''
+    })).filter(task => task.title);
+  },
+
+  /** Dated workflow entries carried by a shipment (empty for legacy rows). */
+  normalizeWorkflow(shipment = {}) {
+    const rows = Array.isArray(shipment?.workflowHistory) ? shipment.workflowHistory : [];
+    return rows.map((entry, index) => ({
+      id: entry.id || `wf-${index + 1}`,
+      at: entry.at || entry.date || '',
+      kind: entry.kind || 'event',
+      label: String(entry.label || ''),
+      detail: String(entry.detail || '')
+    })).filter(entry => entry.label || entry.at);
+  },
+
+  workflowEntry(kind, label, detail = '') {
+    return {
+      id: `wf-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      at: new Date().toISOString(),
+      kind,
+      label,
+      detail
+    };
+  },
+
+  formatWorkflowDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    try {
+      return new Intl.DateTimeFormat(i18n.currentLang === 'ar' ? 'ar-DZ' : 'fr-DZ', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+    } catch { return date.toLocaleString(); }
+  },
+
+  async persistShipmentPatch(id, patch = {}, workflow = null) {
+    const current = await sariDB.getById('shipments', id);
+    if (!current) return null;
+    const payload = { ...current, ...patch, id: current.id };
+    payload.tasks = this.normalizeTasks(payload);
+    payload.workflowHistory = this.normalizeWorkflow(payload);
+    if (workflow) payload.workflowHistory = [...payload.workflowHistory, workflow];
+    await window.syncController.enqueueMutation('shipments', 'save', payload);
+    const index = this.state.shipments.findIndex(item => item.id === id);
+    if (index >= 0) this.state.shipments[index] = { ...this.state.shipments[index], ...payload };
+    return payload;
+  },
+
+  renderShipmentTasks(shipment, editable) {
+    const tasks = this.normalizeTasks(shipment);
+    const editing = tasks.find(task => task.id === this.state.editingTaskId) || null;
+    const taskForm = editable ? `
+      <div class="p-4 rounded-2xl border border-dashed border-sari-blue/40 bg-sari-blue/5 dark:bg-slate-800/60 mb-4">
+        <h5 class="text-xs font-bold uppercase tracking-wide text-sari-blue mb-3">${editing ? 'Modifier la tâche' : 'Ajouter une tâche'}</h5>
+        <div class="grid grid-cols-1 md:grid-cols-[2fr_2fr_1fr_auto] gap-3 items-end">
+          <label class="doc-label">Titre de la tâche *<input id="sh-task-title" class="doc-input" value="${SariUtils.escapeHtml(editing?.title || '')}" placeholder="Ex : Valider la déclaration D10"></label>
+          <label class="doc-label">Notes<input id="sh-task-notes" class="doc-input" value="${SariUtils.escapeHtml(editing?.notes || '')}" placeholder="Détails, responsable, pièce attendue…"></label>
+          <label class="doc-label">Date<input id="sh-task-date" type="date" class="doc-input" value="${SariUtils.escapeHtml(editing?.date || '')}"></label>
+          <label class="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200 pb-2"><input id="sh-task-done" type="checkbox" ${editing?.done ? 'checked' : ''} style="accent-color:#009CC5" class="h-5 w-5">Terminée</label>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button type="button" onclick="ImportExportModule.saveShipmentTask('${shipment.id}')" class="sari-btn px-4 py-2 bg-sari-blue text-white font-bold inline-flex items-center gap-2 min-h-[44px]"><i data-lucide="plus" class="w-4 h-4"></i>${editing ? 'Enregistrer les modifications' : 'Ajouter la tâche'}</button>
+          ${editing ? `<button type="button" onclick="ImportExportModule.state.editingTaskId=null;ImportExportModule.openDetail('${shipment.id}')" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white min-h-[44px]">Annuler l'édition</button>` : ''}
+        </div>
+      </div>` : '';
+
+    if (!tasks.length) {
+      return `${taskForm}<p class="text-sm text-slate-500 dark:text-slate-400 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 text-center">Aucune tâche pour cette opération. Ajoutez la première tâche ci-dessus.</p>`;
+    }
+
+    const rows = tasks.map(task => `
+      <li class="flex items-start gap-3 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 ${task.done ? 'bg-sari-lime/10' : 'bg-white dark:bg-slate-900'}">
+        <input type="checkbox" ${task.done ? 'checked' : ''} ${editable ? '' : 'disabled'} onchange="ImportExportModule.toggleShipmentTask('${shipment.id}','${task.id}')" style="accent-color:#009CC5" class="h-5 w-5 mt-1 shrink-0" title="${task.done ? 'Marquer en cours' : 'Marquer terminée'}">
+        <div class="flex-1 min-w-0">
+          <p class="font-bold text-sm ${task.done ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-white'}">${SariUtils.escapeHtml(task.title)}</p>
+          ${task.notes ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${SariUtils.escapeHtml(task.notes)}</p>` : ''}
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <span class="sari-badge ${task.done ? 'bg-sari-lime/20 text-sari-lime-dark border-sari-lime-dark' : 'bg-sari-amber/10 text-sari-amber border-sari-amber'}">${task.done ? 'Terminée' : 'En cours'}</span>
+            ${task.date ? `<span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 inline-flex items-center gap-1"><i data-lucide="calendar-days" class="w-3.5 h-3.5"></i>${SariUtils.escapeHtml(task.date)}</span>` : ''}
+            ${task.updatedAt ? `<span class="text-[11px] text-slate-400">MAJ ${SariUtils.escapeHtml(this.formatWorkflowDate(task.updatedAt))}</span>` : ''}
+          </div>
+        </div>
+        ${editable ? `<div class="flex gap-1 shrink-0">
+          <button type="button" title="Modifier la tâche" onclick="ImportExportModule.editShipmentTask('${shipment.id}','${task.id}')" class="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 text-sari-blue hover:bg-sari-blue/10"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+          <button type="button" title="Supprimer la tâche" onclick="ImportExportModule.deleteShipmentTask('${shipment.id}','${task.id}')" class="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+        </div>` : ''}
+      </li>`).join('');
+
+    return `${taskForm}<ul class="space-y-2">${rows}</ul>`;
+  },
+
+  renderShipmentWorkflow(shipment) {
+    const entries = [...this.normalizeWorkflow(shipment)].reverse();
+    if (!entries.length) {
+      return `<p class="text-sm text-slate-500 dark:text-slate-400 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 text-center">Aucun événement enregistré. Les créations, changements de statut et actions sur les tâches apparaîtront ici avec leur date.</p>`;
+    }
+    const icons = { created: 'sparkles', status: 'git-branch', type: 'arrow-right-left', task: 'list-checks', 'task-done': 'check-circle-2', event: 'history' };
+    return `<ol class="relative border-l-2 border-slate-200 dark:border-slate-700 ms-3 space-y-4">${entries.map(entry => `
+      <li class="relative ps-6">
+        <span class="absolute -start-[13px] top-0 inline-flex items-center justify-center w-6 h-6 rounded-full bg-sari-blue text-white"><i data-lucide="${icons[entry.kind] || icons.event}" class="w-3.5 h-3.5"></i></span>
+        <p class="text-sm font-bold text-slate-800 dark:text-white">${SariUtils.escapeHtml(entry.label)}</p>
+        ${entry.detail ? `<p class="text-xs text-slate-500 dark:text-slate-400">${SariUtils.escapeHtml(entry.detail)}</p>` : ''}
+        <p class="text-[11px] text-slate-400 mt-0.5 inline-flex items-center gap-1"><i data-lucide="calendar-days" class="w-3.5 h-3.5"></i>${SariUtils.escapeHtml(this.formatWorkflowDate(entry.at))}</p>
+      </li>`).join('')}</ol>`;
+  },
+
+  editShipmentTask(id, taskId) {
+    this.state.editingTaskId = taskId;
+    this.openDetail(id);
+  },
+
+  async saveShipmentTask(id) {
+    if (!auth.can('importExport', 'edit')) return window.app.showToast('Action non autorisée', 'error');
+    const title = (document.getElementById('sh-task-title')?.value || '').trim();
+    if (!title) return window.app.showToast('Le titre de la tâche est requis.', 'error');
+    const notes = (document.getElementById('sh-task-notes')?.value || '').trim();
+    const date = document.getElementById('sh-task-date')?.value || '';
+    const done = Boolean(document.getElementById('sh-task-done')?.checked);
+    const current = await sariDB.getById('shipments', id);
+    if (!current) return;
+    const tasks = this.normalizeTasks(current);
+    const now = new Date().toISOString();
+    const editingId = this.state.editingTaskId;
+    let savedTitle = title;
+    if (editingId && tasks.some(task => task.id === editingId)) {
+      for (const task of tasks) if (task.id === editingId) Object.assign(task, { title, notes, date, done, updatedAt: now });
+    } else {
+      tasks.push({ id: `task-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`, title, notes, date, done, createdAt: now, updatedAt: now });
+    }
+    this.state.editingTaskId = null;
+    const workflow = this.workflowEntry(done ? 'task-done' : 'task', `${editingId ? 'Tâche modifiée' : 'Tâche ajoutée'} : ${savedTitle}`, done ? 'État : terminée' : 'État : en cours');
+    await this.persistShipmentPatch(id, { tasks }, workflow);
+    window.app.showToast(i18n.t('savedSuccessfully'), 'success');
+    await this.openDetail(id);
+  },
+
+  async toggleShipmentTask(id, taskId) {
+    if (!auth.can('importExport', 'edit')) return window.app.showToast('Action non autorisée', 'error');
+    const current = await sariDB.getById('shipments', id);
+    if (!current) return;
+    const tasks = this.normalizeTasks(current);
+    const task = tasks.find(item => item.id === taskId);
+    if (!task) return;
+    task.done = !task.done;
+    task.updatedAt = new Date().toISOString();
+    const workflow = this.workflowEntry(task.done ? 'task-done' : 'task', `Tâche ${task.done ? 'terminée' : 'reprise en cours'} : ${task.title}`, `État : ${task.done ? 'terminée' : 'en cours'}`);
+    await this.persistShipmentPatch(id, { tasks }, workflow);
+    await this.openDetail(id);
+  },
+
+  async deleteShipmentTask(id, taskId) {
+    if (!auth.can('importExport', 'edit')) return window.app.showToast('Action non autorisée', 'error');
+    const current = await sariDB.getById('shipments', id);
+    if (!current) return;
+    const tasks = this.normalizeTasks(current);
+    const task = tasks.find(item => item.id === taskId);
+    if (!task) return;
+    if (!await DialogManager.confirm(`Supprimer la tâche « ${task.title} » ?`)) return;
+    const remaining = tasks.filter(item => item.id !== taskId);
+    if (this.state.editingTaskId === taskId) this.state.editingTaskId = null;
+    const workflow = this.workflowEntry('task', `Tâche supprimée : ${task.title}`);
+    await this.persistShipmentPatch(id, { tasks: remaining }, workflow);
+    window.app.showToast(i18n.t('deletedSuccessfully'), 'info');
+    await this.openDetail(id);
+  },
   async openModal(shipmentId = null) {
     this.state.editingId = shipmentId;
     const sh = shipmentId ? await window.sariDB.getById('shipments', shipmentId) : {
@@ -418,6 +772,20 @@ const ImportExportModule = {
     const landedDZD = Math.round(purchaseDZD + freight + ins + customs);
     const recordId = document.getElementById('sh-id').value.trim();
     const original = this.state.editingId ? await sariDB.getById('shipments', this.state.editingId) : {};
+    // Workflow: seed + dated status/type transitions; carried tasks are preserved.
+    const nextStatus = document.getElementById('sh-status').value;
+    const tasks = this.normalizeTasks(original);
+    const workflowHistory = this.normalizeWorkflow(original);
+    if (this.state.editingId) {
+      if (original.status && original.status !== nextStatus) {
+        workflowHistory.push(this.workflowEntry('status', `Statut : ${this.logisticsStatusLabel(original.status)} → ${this.logisticsStatusLabel(nextStatus)}`));
+      }
+      if (this.shipmentTypeOf(original) !== transactionType) {
+        workflowHistory.push(this.workflowEntry('type', `Type : ${this.shipmentTypeLabel(this.shipmentTypeOf(original))} → ${this.shipmentTypeLabel(transactionType)}`));
+      }
+    } else {
+      workflowHistory.push(this.workflowEntry('created', `Transaction créée (${this.shipmentTypeLabel(transactionType)})`, `Statut initial : ${this.logisticsStatusLabel(nextStatus)}`));
+    }
     const payload = {
       ...original,
       id: recordId,
@@ -440,7 +808,9 @@ const ImportExportModule = {
       incoterm: document.getElementById('sh-incoterm').value,
       expectedArrival: document.getElementById('sh-arrival').value,
       notes: document.getElementById('sh-notes').value.trim(),
-      documents: ['Facture Commerciale', 'Packing List', 'Certificat d\'Origine', 'Déclaration en Douane D10']
+      documents: ['Facture Commerciale', 'Packing List', 'Certificat d\'Origine', 'Déclaration en Douane D10'],
+      tasks,
+      workflowHistory
     };
 
     await window.syncController.enqueueMutation('shipments', 'save', payload);

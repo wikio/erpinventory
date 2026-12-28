@@ -135,7 +135,7 @@ const SOURCE_ALIASES = Object.freeze({
   legacy_uid: ['id'], display_order: ['order'], option_value: ['value'], sort_order: ['order', 'sortOrder'], name_json: ['name', 'nameI18n', 'label'], label_json: ['label'], items_json: ['items'],
   document_code: ['documentCode', 'code'], period_key: ['periodKey'], counter_value: ['counterValue', 'value'],
   discount_value: ['discountValue', 'value'], effective_date: ['effectiveDate', 'validFrom'], expiration_date: ['expirationDate', 'validTo'],
-  lines_json: ['lines'], documents_json: ['documents'], objectives_json: ['objectives'],
+  lines_json: ['lines'], documents_json: ['documents'], tasks_json: ['tasks'], workflow_history_json: ['workflowHistory'], objectives_json: ['objectives'],
   prerequisites_json: ['prerequisites'], custom_translations_json: ['customTranslations'],
   sub_type_options_json: ['subTypeOptions'], participant_user_ids_json: ['participantUserIds'],
   read_by_user_ids_json: ['readBy', 'readByUserIds'], linked_product_ids_json: ['linkedProductIds'],
@@ -616,6 +616,23 @@ class ExternalDatabaseManager {
     this.columns.delete(`mysql:${table}`);
   }
 
+  /** Adds the JSON columns carrying a shipment tasklist (tasks) and its dated workflow history when missing. */
+  async ensureMySqlShipmentJsonColumns(connection) {
+    const table = this.tableFor('shipments');
+    this.columns.delete(`mysql:${table}`);
+    const existing = (await this.mysqlColumns(connection, table)).map(column => column.name);
+    for (const column of ['tasks_json', 'workflow_history_json']) {
+      if (existing.includes(column)) continue;
+      try {
+        await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` JSON NULL`);
+        this.log?.('info', 'mysql.shipments.column_added', `Colonne ${column} ajoutée à la table shipments (tâches / historique workflow daté)`, { table, column });
+      } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || error))) this.log?.('warn', 'mysql.shipments.column_failed', `Ajout de la colonne ${column} impossible : la donnée restera dans IndexedDB`, { table, column, error: String(error?.message || error) });
+      }
+    }
+    this.columns.delete(`mysql:${table}`);
+  }
+
   async migrateMySql(storeName, records, result) {
     const table = this.tableFor(storeName);
     const connection = await this.getMySqlPool(false).getConnection();
@@ -623,6 +640,9 @@ class ExternalDatabaseManager {
       if (storeName === 'tenders') {
         await this.ensureMySqlTenderJsonColumns(connection);
         await this.ensureMySqlTenderLotColumns(connection);
+      }
+      if (storeName === 'shipments') {
+        await this.ensureMySqlShipmentJsonColumns(connection);
       }
       await connection.beginTransaction();
       for (const record of records) {

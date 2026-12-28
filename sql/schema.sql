@@ -151,6 +151,8 @@ CREATE TABLE `shipments` (
   `expected_arrival` DATE NULL,
   `actual_arrival` DATE NULL,
   `documents_json` JSON NULL COMMENT 'Checklist array of documents (Invoice, PL, BL, D10, CE)',
+  `tasks_json` JSON NULL COMMENT 'Tasklist per shipment (title, notes, date, done state)',
+  `workflow_history_json` JSON NULL COMMENT 'Dated workflow history (creation, status/type changes, task actions)',
   `notes` TEXT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
