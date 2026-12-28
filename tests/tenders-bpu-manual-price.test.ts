@@ -11,6 +11,8 @@ describe('BPU lines with a manually fixed unit price (no margin on purchase cost
     expect(tenders).toContain('bpuPriceCellHtml(mode, unitOffer)');
     expect(tenders).toContain('bpu-unit-price-input');
     expect(tenders).toContain('>Manuel</span>');
+    expect(tenders).toContain('>Fixer le prix</button>');
+    expect(tenders).toContain('>Calcul auto</button>');
     expect(tenders).toContain('data-price-mode="${mode}"');
     expect(tenders).toContain("data-price-mode', 'auto'");
   });
