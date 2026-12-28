@@ -16,7 +16,8 @@ const TendersModule = {
     checklistTemplates: [],
     documents: [],
     vatRates: [],
-    activeChecklistTenderId: null
+    activeChecklistTenderId: null,
+    activeItemsTenderId: null
   },
 
   tenderStatusIds: ['watching', 'inPreparation', 'submitted', 'underEvaluation', 'won', 'lost'],
@@ -270,6 +271,9 @@ const TendersModule = {
                         <button onclick="TendersModule.openBidWorkspace('${t.id}')" title="Espace Préparation Offre (Devis)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-lime-dark">
                           <i data-lucide="calculator"></i>
                         </button>
+                        <button onclick="TendersModule.openRequestedItemsModal('${t.id}')" title="Articles demandés (grille Excel)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue">
+                          <i data-lucide="table-2"></i>
+                        </button>
                         ${canWrite ? `
                           <button onclick="TendersModule.openModal('${t.id}')" title="Modifier" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue">
                             <i data-lucide="pencil"></i>
@@ -294,6 +298,8 @@ const TendersModule = {
       <div id="tender-workspace-modal"></div>
       <!-- Modal Container for Documents Checklist -->
       <div id="tender-docs-modal"></div>
+      <!-- Modal Container for Requested Items Grid -->
+      <div id="tender-items-modal"></div>
     `;
   },
 
@@ -604,6 +610,9 @@ const TendersModule = {
           <div id="bpu-summary-box" class="mt-4 p-4 bg-sari-lime/20 rounded border-2 border-sari-lime-dark flex justify-between items-center"></div>
 
           <div class="mt-5 flex justify-end gap-2">
+            <button onclick="TendersModule.exportBPUExcel()" class="sari-btn px-4 py-2 bg-emerald-600 text-white font-bold">
+              <i data-lucide="file-spreadsheet"></i> Excel
+            </button>
             <button onclick="TendersModule.printBPU()" class="sari-btn px-4 py-2 bg-slate-800 text-white font-bold">
               <i data-lucide="printer"></i> Imprimer / PDF
             </button>
@@ -859,11 +868,9 @@ const TendersModule = {
     }
   },
 
-  /** Printable BPU offer sheet (preview + PDF/print), mirroring the list style without buttons; tender details first. */
-  async printBPU() {
-    const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);
-    if (!t) return;
-    const lines = [...document.querySelectorAll('.bpu-row')].map(r => {
+  /** Current BPU editor lines with computed HT/VAT/TTC amounts (shared by print and Excel export). */
+  collectBPUEditorLines() {
+    return [...document.querySelectorAll('.bpu-row')].map(r => {
       const product = this.state.products.find(x => x.id === r.getAttribute('data-pid')) || {};
       const mode = r.getAttribute('data-price-mode') === 'manual' ? 'manual' : 'auto';
       const cost = Number(r.getAttribute('data-cost')) || 0;
@@ -877,6 +884,55 @@ const TendersModule = {
       const vat = Math.round(ht * vatPercent / 100);
       return { name: product.sku ? `${product.sku} - ${product.name}` : (product.name || r.getAttribute('data-pid') || '—'), cost, margin, mode, unitPrice, vatPercent, qty, ht, vat, ttc: ht + vat };
     });
+  },
+
+  /** Builds an .xlsx blob from sheet rows (array of arrays); CSV fallback if generation fails. */
+  async sheetFileBlob(sheetRows) {
+    try {
+      const writeExcelFile = (await import('write-excel-file/browser')).default;
+      const blob = await writeExcelFile(sheetRows).toBlob();
+      if (blob instanceof Blob) return { blob, ext: 'xlsx' };
+    } catch (error) { console.warn('[AO] Excel generation failed, CSV fallback:', error); }
+    const csv = sheetRows.map(row => row.map(value => `"${String(value ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+    return { blob: new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }), ext: 'csv' };
+  },
+
+  async downloadSheetFile(baseName, sheetRows) {
+    const { blob, ext } = await this.sheetFileBlob(sheetRows);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${baseName}.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return ext;
+  },
+
+  /** Exports the current Bordereau des Prix Unitaires table as an Excel file. */
+  async exportBPUExcel() {
+    const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);
+    const lines = this.collectBPUEditorLines();
+    const htTotal = lines.reduce((sum, l) => sum + l.ht, 0);
+    const vatTotal = lines.reduce((sum, l) => sum + l.vat, 0);
+    const sheetRows = [
+      ['Produit / Ligne', 'Coût Achat (DA)', 'Marge (%)', 'Prix Offre Unitaire (DA)', 'TVA (%)', 'Quantité (Pcs)', 'Total Ligne HT (DA)', 'Total Ligne TTC (DA)'],
+      ...lines.map(l => [l.name, l.cost, l.mode === 'manual' ? 'Manuel' : l.margin, l.unitPrice, l.vatPercent, l.qty, l.ht, l.ttc]),
+      ['', '', '', '', '', '', '', ''],
+      ['Total HT (hors TVA)', '', '', '', '', '', htTotal, ''],
+      ['Montant TVA', '', '', '', '', '', vatTotal, ''],
+      ['Montant Total TTC', '', '', '', '', '', '', htTotal + vatTotal]
+    ];
+    const ext = await this.downloadSheetFile(`BPU-${t?.referenceCode || t?.id || 'offre'}`, sheetRows);
+    app.showToast(`Bordereau des prix exporté en ${ext.toUpperCase()}.`, 'success');
+  },
+
+  /** Printable BPU offer sheet (preview + PDF/print), mirroring the list style without buttons; tender details first. */
+  async printBPU() {
+    const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);
+    if (!t) return;
+    const lines = this.collectBPUEditorLines();
     const htTotal = lines.reduce((sum, l) => sum + l.ht, 0);
     const vatTotal = lines.reduce((sum, l) => sum + l.vat, 0);
     const ttcTotal = htTotal + vatTotal;
@@ -974,6 +1030,338 @@ const TendersModule = {
   closeBidWorkspace() {
     const modalEl = document.getElementById('tender-workspace-modal');
     if (modalEl) modalEl.innerHTML = '';
+  },
+
+  /**
+   * Requested items grid ("articles demandés"): Excel-like sheet per tender
+   * with paste from Excel, file import (xlsx/csv), copy to Excel and
+   * Excel/PDF/GED exports. Rows are persisted on tender.requestedItems.
+   */
+  async openRequestedItemsModal(tenderId) {
+    const t = await window.sariDB.getById('tenders', tenderId);
+    if (!t) return;
+    this.state.activeItemsTenderId = tenderId;
+    const canWrite = auth.can('tenders', 'edit');
+    const modalEl = document.getElementById('tender-items-modal');
+    if (!modalEl) return;
+    const items = Array.isArray(t.requestedItems) ? t.requestedItems : [];
+    modalEl.innerHTML = `<div class="fixed inset-0 z-50 flex items-center justify-center p-3 sari-modal-backdrop"><div class="sari-tile w-full max-w-5xl bg-white dark:bg-slate-900 shadow-2xl max-h-[94vh] overflow-hidden flex flex-col">
+      <header class="p-5 border-b sari-grid-pattern flex justify-between items-start gap-3">
+        <div>
+          <span class="text-[10px] font-black text-sari-blue uppercase tracking-widest">Articles demandés • ${SariUtils.escapeHtml(t.referenceCode || t.id)}</span>
+          <h3 class="font-extrabold text-xl">${SariUtils.escapeHtml(t.title)}</h3>
+          <p class="text-xs text-slate-500">${SariUtils.escapeHtml(t.issuingOrganization || '')} • ${items.length} article(s) • Échéance : ${t.submissionDeadline ? i18n.formatDate(t.submissionDeadline) : '—'}</p>
+        </div>
+        <button onclick="TendersModule.closeRequestedItemsModal()" aria-label="Fermer" class="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700"><i data-lucide="x"></i></button>
+      </header>
+      <div class="px-5 pt-4 flex flex-wrap gap-2 items-center">
+        ${canWrite ? `<label class="sari-btn px-3 py-1.5 bg-slate-800 text-white text-xs cursor-pointer inline-flex items-center gap-1"><i data-lucide="upload" class="w-3.5 h-3.5"></i>Importer Excel / CSV<input type="file" accept=".csv,.xlsx" class="hidden" onchange="TendersModule.handleRequestedItemsFile(this)"></label>` : ''}
+        <button onclick="TendersModule.copyRequestedItemsToClipboard()" class="sari-btn px-3 py-1.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs inline-flex items-center gap-1"><i data-lucide="clipboard-copy" class="w-3.5 h-3.5"></i>Copier vers Excel</button>
+        <button onclick="TendersModule.exportRequestedItemsExcel()" class="sari-btn px-3 py-1.5 bg-emerald-600 text-white text-xs inline-flex items-center gap-1"><i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>Excel</button>
+        <button onclick="TendersModule.printRequestedItems()" class="sari-btn px-3 py-1.5 bg-sari-blue text-white text-xs inline-flex items-center gap-1"><i data-lucide="printer" class="w-3.5 h-3.5"></i>PDF</button>
+        <button onclick="TendersModule.saveRequestedItemsToGed()" class="sari-btn px-3 py-1.5 bg-slate-800 text-white text-xs inline-flex items-center gap-1"><i data-lucide="folder-down" class="w-3.5 h-3.5"></i>Mettre dans la GED</button>
+      </div>
+      <div class="p-5 pt-3 overflow-y-auto">
+        ${canWrite ? `<p class="text-[11px] text-slate-400 mb-2 flex items-center gap-1"><i data-lucide="clipboard-paste" class="w-3.5 h-3.5"></i> Astuce : cliquez dans la grille puis collez (Ctrl+V) des lignes copiées depuis Excel — l'en-tête est détecté automatiquement. Vous pouvez aussi importer un fichier .xlsx ou .csv.</p>` : ''}
+        <div id="requested-items-paste-zone" tabindex="0" onpaste="TendersModule.handleRequestedItemsPaste(event)" class="border rounded overflow-x-auto focus:outline-none focus:ring-2 ring-sari-blue/40">
+          <table class="w-full text-sm border-collapse min-w-[640px]">
+            <thead class="bg-slate-100 dark:bg-slate-800 font-bold uppercase text-slate-500 text-xs">
+              <tr>
+                <th class="p-2.5 w-12 text-center">#</th>
+                <th class="p-2.5 text-left">Article / Désignation</th>
+                <th class="p-2.5 w-36 text-left">Quantité</th>
+                <th class="p-2.5 text-left">Remarques</th>
+                ${canWrite ? '<th class="p-2.5 w-12"></th>' : ''}
+              </tr>
+            </thead>
+            <tbody id="requested-items-body"></tbody>
+          </table>
+        </div>
+        ${canWrite ? `<button onclick="TendersModule.addRequestedItemsRow()" class="sari-btn px-3 py-1.5 mt-3 bg-sari-blue/10 text-sari-blue text-xs inline-flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i>Ajouter une ligne</button>` : ''}
+      </div>
+      <footer class="p-4 border-t flex justify-end gap-2">
+        <button onclick="TendersModule.closeRequestedItemsModal()" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs">Fermer</button>
+        ${canWrite ? `<button onclick="TendersModule.saveRequestedItems()" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs font-bold inline-flex items-center gap-1"><i data-lucide="save" class="w-3.5 h-3.5"></i>Enregistrer la grille</button>` : ''}
+      </footer>
+    </div></div>`;
+    this.renderRequestedItemsGrid(items);
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    if (canWrite) setTimeout(() => document.getElementById('requested-items-paste-zone')?.focus({ preventScroll: true }), 60);
+  },
+
+  renderRequestedItemsGrid(items) {
+    const tbody = document.getElementById('requested-items-body');
+    if (!tbody) return;
+    const canWrite = auth.can('tenders', 'edit');
+    const rows = Array.isArray(items) && items.length ? items : [{ designation: '', quantity: '', remarks: '' }];
+    tbody.innerHTML = rows.map((item, idx) => `
+      <tr class="items-row border-t border-slate-200 dark:border-slate-800">
+        <td class="p-1.5 text-center text-slate-400 font-mono-tech text-xs bg-slate-50 dark:bg-slate-800/60">${idx + 1}</td>
+        <td class="p-1.5"><input type="text" value="${SariUtils.escapeHtml(item.designation || '')}" class="items-designation w-full px-2 py-1.5 border rounded bg-white dark:bg-slate-900" placeholder="Article / Désignation" ${canWrite ? '' : 'disabled'}></td>
+        <td class="p-1.5"><input type="number" step="any" min="0" value="${SariUtils.escapeHtml(item.quantity ?? '')}" class="items-qty w-full px-2 py-1.5 border rounded bg-white dark:bg-slate-900 text-right font-mono-tech" placeholder="0" ${canWrite ? '' : 'disabled'}></td>
+        <td class="p-1.5"><input type="text" value="${SariUtils.escapeHtml(item.remarks || '')}" class="items-remarks w-full px-2 py-1.5 border rounded bg-white dark:bg-slate-900" placeholder="Remarques / observations" ${canWrite ? '' : 'disabled'}></td>
+        ${canWrite ? `<td class="p-1.5 text-right"><button onclick="this.closest('tr').remove();TendersModule.renumberRequestedItems()" class="text-red-500 hover:text-red-700 p-1" title="Supprimer la ligne"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>` : ``}
+      </tr>`).join('');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  renumberRequestedItems() {
+    document.querySelectorAll('#requested-items-body .items-row').forEach((row, idx) => { const cell = row.querySelector('td'); if (cell) cell.textContent = idx + 1; });
+  },
+
+  addRequestedItemsRow(item = {}) {
+    const tbody = document.getElementById('requested-items-body');
+    if (!tbody) return;
+    this.renderRequestedItemsGrid([...this.collectRequestedItemsGrid(), { designation: item.designation || '', quantity: item.quantity ?? '', remarks: item.remarks || '' }]);
+    const inputs = tbody.querySelectorAll('.items-designation');
+    inputs[inputs.length - 1]?.focus();
+  },
+
+  collectRequestedItemsGrid() {
+    return [...document.querySelectorAll('#requested-items-body .items-row')].map(row => ({
+      designation: row.querySelector('.items-designation')?.value.trim() || '',
+      quantity: row.querySelector('.items-qty')?.value.trim() || '',
+      remarks: row.querySelector('.items-remarks')?.value.trim() || ''
+    })).filter(item => item.designation || item.quantity || item.remarks);
+  },
+
+  appendRequestedItemsRows(rows) {
+    this.renderRequestedItemsGrid([...this.collectRequestedItemsGrid(), ...rows]);
+    app.showToast(`${rows.length} ligne(s) importée(s) dans la grille.`, 'success');
+  },
+
+  /** Maps a spreadsheet matrix to requested items, detecting and skipping a header row when present. */
+  requestedItemsFromMatrix(matrix) {
+    const rows = (matrix || []).filter(row => Array.isArray(row) && row.some(cell => String(cell ?? '').trim() !== ''));
+    if (!rows.length) return [];
+    const normalize = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    const header = rows[0].map(normalize);
+    const findCol = keys => header.findIndex(h => keys.some(key => h.includes(key)));
+    const dIdx = findCol(['article', 'designation', 'produit', 'libelle', 'item', 'description']);
+    const qIdx = findCol(['quant', 'qty', 'qte']);
+    const rIdx = findCol(['remarque', 'observation', 'note', 'comment']);
+    const hasHeader = qIdx >= 0 || (dIdx >= 0 && rIdx >= 0);
+    const data = hasHeader ? rows.slice(1) : rows;
+    return data.map(cells => {
+      let designation, quantity, remarks;
+      if (hasHeader) {
+        designation = dIdx >= 0 ? cells[dIdx] : cells[0];
+        quantity = qIdx >= 0 ? cells[qIdx] : cells[1];
+        remarks = rIdx >= 0 ? cells[rIdx] : cells.slice(2).join(' | ');
+      } else {
+        designation = cells[0];
+        quantity = cells[1];
+        remarks = cells.slice(2).join(' | ');
+      }
+      return { designation: String(designation ?? '').trim(), quantity: String(quantity ?? '').trim(), remarks: String(remarks ?? '').trim() };
+    }).filter(item => item.designation || item.quantity || item.remarks);
+  },
+
+  /** Parses Excel clipboard text (TSV) or CSV text (comma/semicolon) into requested items. */
+  parseRequestedItemsGridText(text) {
+    const clean = String(text || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+    const lines = clean.split('\n').filter(line => line.trim() !== '');
+    if (!lines.length) return [];
+    const first = lines[0];
+    const delimiter = first.includes('\t') ? '\t' : (first.split(';').length >= first.split(',').length ? ';' : ',');
+    const splitLine = line => {
+      if (delimiter === '\t') return line.split('\t');
+      const cells = [];
+      let current = '', quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (quoted) {
+          if (ch === '"') { if (line[i + 1] === '"') { current += '"'; i++; } else quoted = false; }
+          else current += ch;
+        } else if (ch === '"' && current === '') quoted = true;
+        else if (ch === delimiter) { cells.push(current); current = ''; }
+        else current += ch;
+      }
+      cells.push(current);
+      return cells;
+    };
+    return this.requestedItemsFromMatrix(lines.map(splitLine));
+  },
+
+  handleRequestedItemsPaste(event) {
+    if (!auth.can('tenders', 'edit')) return;
+    const text = event.clipboardData?.getData('text') || '';
+    if (!text.trim()) return;
+    event.preventDefault();
+    const rows = this.parseRequestedItemsGridText(text);
+    if (rows.length) this.appendRequestedItemsRows(rows);
+    else app.showToast('Aucune ligne détectée dans le collage.', 'warning');
+  },
+
+  async handleRequestedItemsFile(input) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    let rows = [];
+    if (/\.csv$/i.test(file.name)) {
+      rows = this.parseRequestedItemsGridText(await file.text());
+    } else {
+      try {
+        const readXlsxFile = (await import('read-excel-file/browser')).default;
+        rows = this.requestedItemsFromMatrix(await readXlsxFile(file));
+      } catch (error) {
+        console.warn('[AO] Excel import failed:', error);
+        return app.showToast('Impossible de lire ce fichier Excel.', 'error');
+      }
+    }
+    if (!rows.length) return app.showToast('Aucune ligne détectée dans le fichier.', 'warning');
+    this.appendRequestedItemsRows(rows);
+  },
+
+  async copyRequestedItemsToClipboard() {
+    const rows = this.collectRequestedItemsGrid();
+    const tsv = [['Article / Désignation', 'Quantité', 'Remarques'], ...rows.map(item => [item.designation, item.quantity, item.remarks])].map(row => row.join('\t')).join('\n');
+    try {
+      await navigator.clipboard.writeText(tsv);
+      app.showToast('Grille copiée — collez-la dans Excel.', 'success');
+    } catch (error) {
+      const area = document.createElement('textarea');
+      area.value = tsv;
+      document.body.appendChild(area);
+      area.select();
+      const copied = document.execCommand('copy');
+      area.remove();
+      app.showToast(copied ? 'Grille copiée — collez-la dans Excel.' : 'Copie impossible dans ce navigateur.', copied ? 'success' : 'error');
+    }
+  },
+
+  async saveRequestedItems() {
+    if (!auth.can('tenders', 'edit')) return app.showToast('Action non autorisée.', 'error');
+    const tenderId = this.state.activeItemsTenderId;
+    if (!tenderId) return;
+    const t = await window.sariDB.getById('tenders', tenderId);
+    if (!t) return;
+    t.requestedItems = this.collectRequestedItemsGrid().map(item => ({
+      designation: item.designation,
+      quantity: item.quantity === '' || Number.isNaN(Number(item.quantity)) ? item.quantity : Number(item.quantity),
+      remarks: item.remarks
+    }));
+    await window.syncController.enqueueMutation('tenders', 'save', t);
+    app.showToast('Grille des articles demandés enregistrée.', 'success');
+    this.closeRequestedItemsModal();
+    await this.render();
+  },
+
+  async exportRequestedItemsExcel() {
+    const t = await window.sariDB.getById('tenders', this.state.activeItemsTenderId);
+    const rows = this.collectRequestedItemsGrid();
+    const ext = await this.downloadSheetFile(`Articles-demandes-${t?.referenceCode || t?.id || 'AO'}`, [
+      ['Article / Désignation', 'Quantité', 'Remarques'],
+      ...rows.map(item => [item.designation, item.quantity === '' || Number.isNaN(Number(item.quantity)) ? item.quantity : Number(item.quantity), item.remarks])
+    ]);
+    app.showToast(`Grille exportée en ${ext.toUpperCase()}.`, 'success');
+  },
+
+  async printRequestedItems() {
+    const t = await window.sariDB.getById('tenders', this.state.activeItemsTenderId);
+    if (!t) return;
+    const rows = this.collectRequestedItemsGrid();
+    const reference = t.referenceCode || t.id;
+    let root = document.getElementById('items-print-modal');
+    if (!root) { root = document.createElement('div'); root.id = 'items-print-modal'; root.dataset.globalPrintRoot = 'true'; document.body.appendChild(root); }
+    root.innerHTML = `
+      <div class="fixed inset-0 z-[70] sari-modal-backdrop flex items-center justify-center p-3">
+        <div class="sari-tile max-w-4xl w-full max-h-[95vh] overflow-y-auto p-5">
+          <header class="no-print flex justify-between mb-4">
+            <b>Aperçu • Articles demandés ${SariUtils.escapeHtml(reference)}</b>
+            <div>
+              <button onclick="SariUtils.downloadPDF('items-print-area','${SariUtils.escapeHtml(reference)}-Articles-demandes.pdf')" class="sari-btn px-4 bg-sari-lime text-slate-900">PDF</button>
+              <button onclick="SariUtils.openPrintWindow('items-print-area','A4','${SariUtils.escapeHtml(reference)} — Articles demandés')" class="sari-btn px-4 bg-sari-blue text-white">Imprimer</button>
+              <button onclick="TendersModule.closeItemsPrint()" class="px-3">×</button>
+            </div>
+          </header>
+          <div id="items-print-area" class="print-doc-area bg-white text-slate-900 p-8 border" style="width:21cm;min-height:29.7cm;max-width:100%">
+            <div class="flex justify-between border-b-2 pb-4">
+              <div>
+                <h1 class="text-2xl font-black text-sari-blue">SARI SYSTÈME</h1>
+                <p class="font-bold">Articles demandés — Appel d'offre</p>
+              </div>
+              <div class="text-right">
+                <b>${SariUtils.escapeHtml(reference)}</b>
+                <p class="text-xs">Émis le ${i18n.formatDate(new Date().toISOString())}</p>
+              </div>
+            </div>
+            <section class="grid grid-cols-2 gap-x-6 gap-y-2 mt-5 text-sm">
+              <div><small class="block text-[10px] font-bold uppercase text-slate-400">Objet du marché</small><b>${SariUtils.escapeHtml(t.title || '—')}</b></div>
+              <div><small class="block text-[10px] font-bold uppercase text-slate-400">Institution</small><b>${SariUtils.escapeHtml(t.issuingOrganization || '—')}</b></div>
+              <div><small class="block text-[10px] font-bold uppercase text-slate-400">Statut</small><b>${SariUtils.escapeHtml(this.statusLabel(t.status))}</b></div>
+              <div><small class="block text-[10px] font-bold uppercase text-slate-400">Date limite de dépôt</small><b>${t.submissionDeadline ? i18n.formatDate(t.submissionDeadline) : '—'}</b></div>
+            </section>
+            <table class="w-full text-left border-collapse text-xs mt-6">
+              <thead class="bg-slate-100 font-bold uppercase text-slate-500">
+                <tr>
+                  <th class="p-2.5 w-12 text-center">#</th>
+                  <th class="p-2.5">Article / Désignation</th>
+                  <th class="p-2.5">Quantité</th>
+                  <th class="p-2.5">Remarques</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((item, idx) => `<tr class="border-t border-slate-200">
+                  <td class="p-2.5 text-center text-slate-400 font-mono-tech">${idx + 1}</td>
+                  <td class="p-2.5 font-bold">${SariUtils.escapeHtml(item.designation)}</td>
+                  <td class="p-2.5 font-mono-tech font-bold">${SariUtils.escapeHtml(item.quantity)}</td>
+                  <td class="p-2.5">${SariUtils.escapeHtml(item.remarks)}</td>
+                </tr>`).join('') || '<tr><td colspan="4" class="p-4 text-center text-slate-400">Aucun article</td></tr>'}
+              </tbody>
+            </table>
+            <p class="text-[11px] text-slate-400 mt-8">${rows.length} article(s) demandé(s) — Document généré depuis la grille des articles demandés (SARI Système).</p>
+          </div>
+        </div>
+      </div>`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  closeItemsPrint() {
+    const root = document.getElementById('items-print-modal');
+    if (!root) return;
+    if (root.dataset.globalPrintRoot) root.remove();
+    else root.innerHTML = '';
+  },
+
+  /** Saves the current grid as an Excel file into the tender GED (documents linked to the tender). */
+  async saveRequestedItemsToGed() {
+    const tenderId = this.state.activeItemsTenderId;
+    const t = await window.sariDB.getById('tenders', tenderId);
+    if (!t) return;
+    const rows = this.collectRequestedItemsGrid();
+    if (!rows.length) return app.showToast('La grille est vide : rien à enregistrer dans la GED.', 'warning');
+    const { blob, ext } = await this.sheetFileBlob([
+      ['Article / Désignation', 'Quantité', 'Remarques'],
+      ...rows.map(item => [item.designation, item.quantity, item.remarks])
+    ]);
+    const reference = t.referenceCode || t.id;
+    const gedTypes = await window.sariDB.getAll('gedTypes').catch(() => []);
+    const doc = {
+      id: `doc-${crypto.randomUUID()}`,
+      name: `Articles-demandes-${reference}.${ext}`,
+      fileCode: reference,
+      mimeType: blob.type || (ext === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv'),
+      size: blob.size,
+      data: await SariUtils.fileToDataURL(blob),
+      documentType: gedTypes.find(x => x.isActive)?.id || '',
+      notes: `Grille des articles demandés de l'appel d'offre ${reference} (${rows.length} ligne(s)).`,
+      tags: ['articles-demandes'],
+      links: [{ recordType: 'tender', recordId: tenderId }],
+      version: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      uploaderId: auth.currentUser?.id,
+      uploaderName: auth.currentUser?.name
+    };
+    await window.sariDB.save('documents', doc);
+    app.showToast("Grille enregistrée dans la GED de l'appel d'offre.", 'success');
+  },
+
+  closeRequestedItemsModal() {
+    const el = document.getElementById('tender-items-modal');
+    if (el) el.innerHTML = '';
+    this.state.activeItemsTenderId = null;
   },
 
   /** Database-backed tender checklist detail. */
