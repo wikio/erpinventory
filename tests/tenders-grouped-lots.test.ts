@@ -223,6 +223,15 @@ describe('consultations list UI (grouped view wiring)', () => {
     }
   });
 
+  it('ships an incremental migration adding the lot columns to existing MySQL tenders tables', () => {
+    const migration = source('sql/migrations/016_tender_lot_grouping.sql');
+    expect(migration).toContain('ALTER TABLE `tenders` ADD COLUMN IF NOT EXISTS `tender_code` VARCHAR(100) NULL');
+    expect(migration).toContain('ALTER TABLE `tenders` ADD COLUMN IF NOT EXISTS `lot_number` VARCHAR(50) NULL');
+    expect(migration).toContain('ALTER TABLE `tenders` ADD COLUMN IF NOT EXISTS `lot_label` VARCHAR(255) NULL');
+    expect(migration).toContain('idx_tender_parent_group');
+    expect(migration).toContain('idx_tender_lot');
+  });
+
   it('persists lot number/designation to MySQL (tender_code/lot_number/lot_label columns)', () => {
     expect(externalSource).toContain("['tender_code', 'VARCHAR(100) NULL']");
     expect(externalSource).toContain("['lot_number', 'VARCHAR(50) NULL']");
