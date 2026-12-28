@@ -15,6 +15,7 @@ const TendersModule = {
     checklistItems: [],
     checklistTemplates: [],
     documents: [],
+    vatRates: [],
     activeChecklistTenderId: null
   },
 
@@ -73,9 +74,9 @@ const TendersModule = {
     const container = document.getElementById(containerId);
     if (!container) return;
 
-    [this.state.tenders, this.state.products, this.state.checklistItems, this.state.checklistTemplates, this.state.documents] = await Promise.all([
+    [this.state.tenders, this.state.products, this.state.checklistItems, this.state.checklistTemplates, this.state.documents, this.state.vatRates] = await Promise.all([
       window.sariDB.getAll('tenders'), window.sariDB.getAll('products'), window.sariDB.getAll('checklistItems'),
-      window.sariDB.getAll('checklistTemplates'), window.sariDB.getAll('documents')
+      window.sariDB.getAll('checklistTemplates'), window.sariDB.getAll('documents'), window.sariDB.getAll('vatRates')
     ]);
 
     this.renderView(container);
@@ -539,6 +540,7 @@ const TendersModule = {
     if (!t) return;
 
     this.state.activeBidTenderId = t.id;
+    if (!this.state.vatRates?.length) this.state.vatRates = await window.sariDB.getAll('vatRates');
     const modalEl = document.getElementById('tender-workspace-modal');
     if (!modalEl) return;
 
@@ -587,8 +589,9 @@ const TendersModule = {
                   <th class="p-2.5">Coût Achat (DA)</th>
                   <th class="p-2.5">Marge (%)</th>
                   <th class="p-2.5">Prix Offre Unitaire (DA)</th>
+                  <th class="p-2.5">TVA (%)</th>
                   <th class="p-2.5">Quantité (Pcs)</th>
-                  <th class="p-2.5">Total Ligne (DA)</th>
+                  <th class="p-2.5">Total Ligne HT (DA)</th>
                   <th class="p-2.5 text-right">Action</th>
                 </tr>
               </thead>
@@ -641,6 +644,16 @@ const TendersModule = {
     if (typeof lucide !== 'undefined') lucide.createIcons();
   },
 
+  /** Default VAT rate (%) of a BPU line: the product rate (vatRates store), else the default rate, else 19%. */
+  bpuDefaultVatPercent(product) {
+    const rates = (this.state.vatRates || []).filter(rate => rate.isActive !== false);
+    const byProduct = rates.find(rate => rate.id === product?.vatRateId);
+    if (byProduct) return Number(byProduct.percentage) || 0;
+    const byDefault = rates.find(rate => rate.isDefault) || rates[0];
+    if (byDefault) return Number(byDefault.percentage) || 0;
+    return 19;
+  },
+
   renderBPUItems(t) {
     const tbody = document.getElementById('bpu-table-body');
     if (!tbody) return;
@@ -658,6 +671,7 @@ const TendersModule = {
       const computed = Math.round(unitCost * (1 + margin / 100));
       const unitOffer = mode === 'manual' ? (Number(saved.unitPrice) || computed) : computed;
       const qty = saved.qty != null ? Number(saved.qty) : (idx === 0 ? 10 : 5);
+      const vatPercent = saved.vatRate != null ? Number(saved.vatRate) : this.bpuDefaultVatPercent(p);
       const totalLine = unitOffer * qty;
 
       return `
@@ -675,10 +689,14 @@ const TendersModule = {
             ${this.bpuPriceCellHtml(mode, unitOffer)}
           </td>
           <td class="p-2.5">
+            <input type="number" min="0" step="any" value="${vatPercent}" oninput="TendersModule.recalculateBPU()" class="bpu-vat w-16 px-2 py-1 border rounded text-center font-mono-tech font-bold" title="Taux de TVA (%) de la ligne — par défaut celui du produit, modifiable manuellement" /> %
+          </td>
+          <td class="p-2.5">
             <input type="number" value="${qty}" oninput="TendersModule.recalculateBPU()" class="bpu-qty w-16 px-2 py-1 border rounded text-center font-mono-tech font-bold" />
           </td>
-          <td class="p-2.5 font-mono-tech font-extrabold text-sari-blue bpu-line-total">
-            ${i18n.formatCurrency(totalLine)}
+          <td class="p-2.5 font-mono-tech font-extrabold text-sari-blue">
+            <span class="bpu-line-total-amount">${i18n.formatCurrency(totalLine)}</span>
+            <div class="bpu-line-vat text-[10px] font-normal text-slate-400">dont TVA : ${i18n.formatCurrency(Math.round(totalLine * vatPercent / 100))}</div>
           </td>
           <td class="p-2.5 text-right">
             <button onclick="this.closest('tr').remove(); TendersModule.recalculateBPU();" class="text-red-500 hover:text-red-700">
@@ -705,6 +723,7 @@ const TendersModule = {
     const unitCost = Number(p.purchasePrice) || 5000;
     const margin = 25;
     const unitOffer = Math.round(unitCost * (1 + margin / 100));
+    const vatPercent = this.bpuDefaultVatPercent(p);
 
     const tr = document.createElement('tr');
     tr.className = 'border-t border-slate-200 dark:border-slate-800 bpu-row';
@@ -716,8 +735,9 @@ const TendersModule = {
       <td class="p-2.5 font-mono-tech">${i18n.formatCurrency(unitCost)}</td>
       <td class="p-2.5"><input type="number" value="${margin}" oninput="TendersModule.recalculateBPU()" class="bpu-margin w-16 px-2 py-1 border rounded text-center font-bold" /> %</td>
       <td class="p-2.5 bpu-price-cell">${this.bpuPriceCellHtml('auto', unitOffer)}</td>
+      <td class="p-2.5"><input type="number" min="0" step="any" value="${vatPercent}" oninput="TendersModule.recalculateBPU()" class="bpu-vat w-16 px-2 py-1 border rounded text-center font-mono-tech font-bold" title="Taux de TVA (%) de la ligne — par défaut celui du produit, modifiable manuellement" /> %</td>
       <td class="p-2.5"><input type="number" value="10" oninput="TendersModule.recalculateBPU()" class="bpu-qty w-16 px-2 py-1 border rounded text-center font-mono-tech font-bold" /></td>
-      <td class="p-2.5 font-mono-tech font-extrabold text-sari-blue bpu-line-total">${i18n.formatCurrency(unitOffer * 10)}</td>
+      <td class="p-2.5 font-mono-tech font-extrabold text-sari-blue"><span class="bpu-line-total-amount">${i18n.formatCurrency(unitOffer * 10)}</span><div class="bpu-line-vat text-[10px] font-normal text-slate-400">dont TVA : ${i18n.formatCurrency(Math.round(unitOffer * 10 * vatPercent / 100))}</div></td>
       <td class="p-2.5 text-right"><button onclick="this.closest('tr').remove(); TendersModule.recalculateBPU();" class="text-red-500 hover:text-red-700"><i data-lucide="trash-2"></i></button></td>
     `;
     tbody.appendChild(tr);
@@ -727,13 +747,15 @@ const TendersModule = {
 
   recalculateBPU() {
     const rows = document.querySelectorAll('.bpu-row');
-    let grandTotalDZD = 0;
+    let htTotalDZD = 0;
+    let vatTotalDZD = 0;
     let totalCostDZD = 0;
     let manualCount = 0;
 
     rows.forEach(r => {
       const cost = Number(r.getAttribute('data-cost')) || 0;
       const qty = Number(r.querySelector('.bpu-qty')?.value) || 1;
+      const vatPercent = Number(r.querySelector('.bpu-vat')?.value) || 0;
       let unitOffer;
       if (r.getAttribute('data-price-mode') === 'manual') {
         manualCount++;
@@ -745,32 +767,52 @@ const TendersModule = {
         if (priceEl) priceEl.textContent = i18n.formatCurrency(unitOffer);
       }
       const lineTotal = unitOffer * qty;
+      const lineVat = Math.round(lineTotal * vatPercent / 100);
       const lineCost = cost * qty;
 
-      r.querySelector('.bpu-line-total').textContent = i18n.formatCurrency(lineTotal);
+      const totalEl = r.querySelector('.bpu-line-total-amount');
+      if (totalEl) totalEl.textContent = i18n.formatCurrency(lineTotal);
+      const vatEl = r.querySelector('.bpu-line-vat');
+      if (vatEl) vatEl.textContent = `dont TVA : ${i18n.formatCurrency(lineVat)}`;
 
-      grandTotalDZD += lineTotal;
+      htTotalDZD += lineTotal;
+      vatTotalDZD += lineVat;
       totalCostDZD += lineCost;
     });
 
-    const totalProfitDZD = grandTotalDZD - totalCostDZD;
+    const ttcTotalDZD = htTotalDZD + vatTotalDZD;
+    const totalProfitDZD = htTotalDZD - totalCostDZD;
     const profitMarginPercent = totalCostDZD > 0 ? ((totalProfitDZD / totalCostDZD) * 100).toFixed(1) : 0;
 
     const summaryBox = document.getElementById('bpu-summary-box');
     if (summaryBox) {
       summaryBox.innerHTML = `
-        <div>
-          <span class="text-xs text-slate-700 dark:text-slate-300 font-bold uppercase">Montant Total de l'Offre Financière</span>
-          <h3 class="text-2xl font-extrabold font-mono-tech text-sari-lime-dark mt-0.5">${i18n.formatCurrency(grandTotalDZD)}</h3>
-        </div>
-        <div class="text-right">
-          <span class="sari-badge bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono-tech">
-            Marge Globale Estimée : ${i18n.formatCurrency(totalProfitDZD)} (+${profitMarginPercent}%)
-          </span>
-          <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
-            Conforme au barème des marchés publics algériens
-          </p>
-          ${manualCount ? `<p class="text-[11px] text-sari-amber mt-0.5">dont ${manualCount} ligne(s) à prix unitaire fixé manuellement (sans marge sur le coût d'achat)</p>` : ''}
+        <div class="flex flex-col gap-2 w-full">
+          <div class="flex flex-wrap justify-between items-end gap-4">
+            <div>
+              <span class="text-xs text-slate-700 dark:text-slate-300 font-bold uppercase">Total HT (hors TVA)</span>
+              <h3 class="text-xl font-extrabold font-mono-tech mt-0.5">${i18n.formatCurrency(htTotalDZD)}</h3>
+            </div>
+            <div class="text-center">
+              <span class="text-xs text-slate-700 dark:text-slate-300 font-bold uppercase">Montant TVA</span>
+              <b class="block text-lg font-mono-tech mt-0.5">${i18n.formatCurrency(vatTotalDZD)}</b>
+            </div>
+            <div class="text-right">
+              <span class="text-xs text-slate-700 dark:text-slate-300 font-bold uppercase">Montant Total TTC</span>
+              <h3 class="text-2xl font-extrabold font-mono-tech text-sari-lime-dark mt-0.5">${i18n.formatCurrency(ttcTotalDZD)}</h3>
+            </div>
+          </div>
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <span class="sari-badge bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono-tech">
+              Marge Globale Estimée : ${i18n.formatCurrency(totalProfitDZD)} (+${profitMarginPercent}%)
+            </span>
+            <div class="text-right">
+              <p class="text-[11px] text-slate-600 dark:text-slate-300">
+                Conforme au barème des marchés publics algériens
+              </p>
+              ${manualCount ? `<p class="text-[11px] text-sari-amber mt-0.5">dont ${manualCount} ligne(s) à prix unitaire fixé manuellement (sans marge sur le coût d'achat)</p>` : ''}
+            </div>
+          </div>
         </div>
       `;
     }
@@ -789,10 +831,11 @@ const TendersModule = {
       const cost = Number(r.getAttribute('data-cost')) || 0;
       const margin = Number(r.querySelector('.bpu-margin')?.value) || 0;
       const qty = Number(r.querySelector('.bpu-qty')?.value) || 1;
+      const vatRate = Number(r.querySelector('.bpu-vat')?.value) || 0;
       const unitPrice = mode === 'manual'
         ? Math.round(Number(r.querySelector('.bpu-unit-price-input')?.value) || 0)
         : Math.round(cost * (1 + margin / 100));
-      bidLines.push({ productId: pid, cost, margin, qty, priceMode: mode, unitPrice });
+      bidLines.push({ productId: pid, cost, margin, qty, priceMode: mode, unitPrice, vatRate });
     });
 
     const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);

@@ -40,7 +40,7 @@ describe('BPU lines with a manually fixed unit price (no margin on purchase cost
   });
 
   it('persists bid lines (mode, margin, qty, fixed price) and restores them on reopen', () => {
-    expect(tenders).toContain('bidLines.push({ productId: pid, cost, margin, qty, priceMode: mode, unitPrice });');
+    expect(tenders).toContain('bidLines.push({ productId: pid, cost, margin, qty, priceMode: mode, unitPrice, vatRate });');
     expect(tenders).toContain('t.bidLines = bidLines;');
     expect(tenders).toContain('t.linkedProductIds = pids;');
     expect(tenders).toContain('const savedByPid = Object.fromEntries(savedLines.map(line => [line.productId, line]));');
