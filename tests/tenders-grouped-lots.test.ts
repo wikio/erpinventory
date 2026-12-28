@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 const source = (file: string) => readFileSync(join(process.cwd(), file), 'utf8');
 const tendersSource = source('js/modules/tenders.js');
+const stylesSource = source('css/styles.css');
+const externalSource = source('external-db.js');
 
 /** Loads the browser module with minimal stubs so the grouping helpers can be exercised functionally. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -138,6 +140,26 @@ describe('grouping consultations by tender with aggregates', () => {
     expect(row).toContain('partiel');
     expect(row).toContain('toggleTenderGroup(this)');
     expect(row).toContain('aria-expanded="true"');
+    expect(row).toContain('chevron-up');
+    expect(row).toContain('tender-group-toggle');
+  });
+
+  it('shows a downward arrow once the group is collapsed (after the first click)', () => {
+    const groups = mod.groupTendersByTender([lotL2, lotL1]);
+    mod.state.collapsedTenderGroups = { [groups[0].key]: true };
+    const row = mod.renderTenderGroupRow(groups[0]);
+    expect(row).toContain('aria-expanded="false"');
+    expect(row).toContain('chevron-down');
+    expect(row).not.toContain('chevron-up');
+  });
+
+  it('renders enlarged wrapping action buttons', () => {
+    const row = mod.renderTenderRow(lotL1, true, true);
+    expect(row).toContain('tender-row-actions');
+    expect(row).toContain('tender-action-btn');
+    expect(row).toContain('w-5 h-5');
+    expect(row).toContain('aria-label="Consulter"');
+    expect(row).toContain('aria-label="Supprimer"');
   });
 });
 
@@ -166,13 +188,38 @@ describe('consultations list UI (grouped view wiring)', () => {
     expect(tenders).toContain('filtered.map(t => this.renderTenderRow(t, canWrite))');
   });
 
+  it('re-hydrates icons after internal re-renders so arrows never disappear after a click', () => {
+    expect(tenders).toContain('async toggleTenderGroup(target)');
+    expect(tenders).toContain('await this.render();');
+    expect(tenders).toContain('window.SariIcons?.hydrate();');
+    expect(tenders).toContain("if (typeof lucide !== 'undefined') lucide.createIcons();");
+    expect(tenders).toContain("collapsed ? 'chevron-down' : 'chevron-up'");
+  });
+
   it('captures the parent code + lot fields in the editor form and persists them', () => {
     expect(tenders).toContain('id="ten-tender-code"');
     expect(tenders).toContain('list="ten-code-options"');
     expect(tenders).toContain('id="ten-lot-number"');
     expect(tenders).toContain('id="ten-lot-label"');
     expect(tenders).toContain("const tenderCode = document.getElementById('ten-tender-code')?.value.trim() || this.tenderCodeOf({ id, referenceCode });");
+    expect(tenders).toContain("const derivedLotNumber = this.tenderLotNumberOf({ id, lotNumber: lotNumberInput, lotLabel: lotLabelInput, title: document.getElementById('ten-title')?.value || '' });");
+    expect(tenders).toContain("const lotNumber = lotNumberInput || (derivedLotNumber !== null && derivedLotNumber !== undefined ? String(derivedLotNumber) : '');");
+    expect(tenders).toContain("const lotLabel = lotLabelInput || (lotNumber ? `Lot ${lotNumber}` : '');");
     expect(tenders).toContain('      tenderCode,\n      lotNumber,\n      lotLabel,');
+  });
+
+  it('keeps enlarged wrapping action buttons via CSS (44px targets)', () => {
+    expect(stylesSource).toContain('.tender-row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem;min-width:min(11rem,100%);max-width:100%}');
+    expect(stylesSource).toContain('.tender-action-btn,.tender-group-toggle{display:inline-flex;align-items:center;justify-content:center;width:2.75rem;height:2.75rem;min-width:2.75rem;min-height:2.75rem;');
+    expect(stylesSource).toContain('.tender-action-btn svg,.tender-group-toggle svg{width:1.25rem;height:1.25rem;flex:0 0 auto}');
+    expect(tenders).toContain('tender-actions-head');
+  });
+
+  it('persists lot number/designation to MySQL (tender_code/lot_number/lot_label columns)', () => {
+    expect(externalSource).toContain("['tender_code', 'VARCHAR(100) NULL']");
+    expect(externalSource).toContain("['lot_number', 'VARCHAR(50) NULL']");
+    expect(externalSource).toContain("['lot_label', 'VARCHAR(255) NULL']");
+    expect(externalSource).toContain('await this.ensureMySqlTenderLotColumns(connection);');
   });
 
   it('includes the parent code and lot in the CSV export', () => {

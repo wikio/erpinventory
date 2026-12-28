@@ -188,16 +188,16 @@ const TendersModule = {
     });
   },
 
-  toggleGroupedView() {
+  async toggleGroupedView() {
     this.state.groupedView = !this.state.groupedView;
-    this.render();
+    await this.render();
   },
 
-  toggleTenderGroup(target) {
+  async toggleTenderGroup(target) {
     const key = typeof target === 'string' ? target : target?.dataset?.groupKey || '';
     if (!key) return;
     this.state.collapsedTenderGroups = { ...(this.state.collapsedTenderGroups || {}), [key]: !this.state.collapsedTenderGroups?.[key] };
-    this.render();
+    await this.render();
   },
 
   renderTenderRow(t, canWrite = false, grouped = false) {
@@ -250,15 +250,15 @@ const TendersModule = {
           <div class="w-32 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mt-1 overflow-hidden"><div class="h-full bg-sari-lime-dark" style="width:${progress}%"></div></div>
           <button onclick="DocumentManager.open('tender','${t.id}','${SariUtils.escapeHtml(t.id)}')" class="text-[10px] text-slate-500 mt-1 flex items-center gap-1"><i data-lucide="paperclip" class="w-3 h-3"></i>${docsCount} documents • ${productsCount} produits</button>
         </td>
-        <td class="p-3 text-right">
-          <div class="flex justify-end gap-1">
-            <button onclick="TendersModule.openDetail('${t.id}')" title="Consulter" class="p-1.5 text-sari-blue"><i data-lucide="eye" class="w-4 h-4"></i></button>
-            <button onclick="TendersModule.openDocumentChain('${t.id}')" title="Chaîne documentaire" class="p-1.5 text-sari-amber"><i data-lucide="git-branch" class="w-4 h-4"></i></button>
-            <button onclick="TendersModule.openBidWorkspace('${t.id}')" title="Espace Préparation Offre (Devis)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-lime-dark"><i data-lucide="calculator"></i></button>
-            <button onclick="TendersModule.openRequestedItemsModal('${t.id}')" title="Articles demandés (grille Excel)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue"><i data-lucide="table-2"></i></button>
+        <td class="p-3 text-right tender-actions-cell">
+          <div class="tender-row-actions">
+            <button type="button" onclick="TendersModule.openDetail('${t.id}')" title="Consulter" aria-label="Consulter" class="tender-action-btn text-sari-blue"><i data-lucide="eye" class="w-5 h-5"></i></button>
+            <button type="button" onclick="TendersModule.openDocumentChain('${t.id}')" title="Chaîne documentaire" aria-label="Chaîne documentaire" class="tender-action-btn text-sari-amber"><i data-lucide="git-branch" class="w-5 h-5"></i></button>
+            <button type="button" onclick="TendersModule.openBidWorkspace('${t.id}')" title="Espace Préparation Offre (Devis)" aria-label="Espace Préparation Offre (Devis)" class="tender-action-btn text-sari-lime-dark"><i data-lucide="calculator" class="w-5 h-5"></i></button>
+            <button type="button" onclick="TendersModule.openRequestedItemsModal('${t.id}')" title="Articles demandés (grille Excel)" aria-label="Articles demandés (grille Excel)" class="tender-action-btn text-sari-blue"><i data-lucide="table-2" class="w-5 h-5"></i></button>
             ${canWrite ? `
-              <button onclick="TendersModule.openModal('${t.id}')" title="Modifier" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue"><i data-lucide="pencil"></i></button>
-              <button onclick="TendersModule.deleteTender('${t.id}')" title="Supprimer" class="p-1.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500"><i data-lucide="trash-2"></i></button>
+              <button type="button" onclick="TendersModule.openModal('${t.id}')" title="Modifier" aria-label="Modifier" class="tender-action-btn text-sari-blue"><i data-lucide="pencil" class="w-5 h-5"></i></button>
+              <button type="button" onclick="TendersModule.deleteTender('${t.id}')" title="Supprimer" aria-label="Supprimer" class="tender-action-btn text-red-500"><i data-lucide="trash-2" class="w-5 h-5"></i></button>
             ` : ''}
           </div>
         </td>
@@ -275,8 +275,8 @@ const TendersModule = {
     return `
       <tr class="tender-group-row border-b-2 border-slate-300 dark:border-slate-700 bg-sari-blue/5 dark:bg-sari-blue/10 hover:bg-sari-blue/10 dark:hover:bg-sari-blue/20">
         <td class="p-3">
-          <button type="button" data-group-key="${SariUtils.escapeHtml(group.key)}" onclick="TendersModule.toggleTenderGroup(this)" aria-expanded="${!collapsed}" title="${toggleLabel} — ${SariUtils.escapeHtml(group.tenderCode || '')}" class="p-1.5 rounded hover:bg-sari-blue/10 text-sari-blue">
-            <i data-lucide="${collapsed ? 'chevron-right' : 'chevron-down'}" class="w-4 h-4"></i>
+          <button type="button" data-group-key="${SariUtils.escapeHtml(group.key)}" onclick="TendersModule.toggleTenderGroup(this)" aria-expanded="${!collapsed}" title="${toggleLabel} — ${SariUtils.escapeHtml(group.tenderCode || '')}" class="tender-group-toggle text-sari-blue">
+            <i data-lucide="${collapsed ? 'chevron-down' : 'chevron-up'}" class="w-5 h-5"></i>
           </button>
         </td>
         <td class="p-3 font-mono-tech font-bold text-sari-blue">
@@ -299,7 +299,7 @@ const TendersModule = {
           <div class="text-[10px] text-slate-500 mt-1">${group.docsCount || 0} documents</div>
         </td>
         <td class="p-3 text-right">
-          <button type="button" data-group-key="${SariUtils.escapeHtml(group.key)}" onclick="TendersModule.toggleTenderGroup(this)" aria-expanded="${!collapsed}" title="${toggleLabel}" class="p-1.5 rounded hover:bg-sari-blue/10 text-sari-blue"><i data-lucide="${collapsed ? 'chevron-right' : 'chevron-down'}" class="w-4 h-4"></i></button>
+          <button type="button" data-group-key="${SariUtils.escapeHtml(group.key)}" onclick="TendersModule.toggleTenderGroup(this)" aria-expanded="${!collapsed}" title="${toggleLabel}" class="tender-group-toggle text-sari-blue"><i data-lucide="${collapsed ? 'chevron-down' : 'chevron-up'}" class="w-5 h-5"></i></button>
         </td>
       </tr>
     `;
@@ -346,6 +346,8 @@ const TendersModule = {
     });
 
     this.renderView(container);
+    window.SariIcons?.hydrate();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
   },
 
   renderView(container) {
@@ -475,7 +477,7 @@ const TendersModule = {
                 ${TableSort.th('tenders','submissionDeadline','Échéance Dépôt','TendersModule.render()')}
                 ${TableSort.th('tenders','status','Statut Soumission','TendersModule.render()')}
                 <th class="p-3">Cahier des Charges & Docs</th>
-                <th class="p-3 text-right">Actions</th>
+                <th class="p-3 text-right tender-actions-head">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -667,8 +669,11 @@ const TendersModule = {
 
     const referenceCode = orig.referenceCode || await ReferenceCodeManager.generate('CON', { date: document.getElementById('ten-deadline').value });
     const tenderCode = document.getElementById('ten-tender-code')?.value.trim() || this.tenderCodeOf({ id, referenceCode });
-    const lotNumber = document.getElementById('ten-lot-number')?.value.trim() || '';
-    const lotLabel = document.getElementById('ten-lot-label')?.value.trim() || '';
+    const lotNumberInput = document.getElementById('ten-lot-number')?.value.trim() || '';
+    const lotLabelInput = document.getElementById('ten-lot-label')?.value.trim() || '';
+    const derivedLotNumber = this.tenderLotNumberOf({ id, lotNumber: lotNumberInput, lotLabel: lotLabelInput, title: document.getElementById('ten-title')?.value || '' });
+    const lotNumber = lotNumberInput || (derivedLotNumber !== null && derivedLotNumber !== undefined ? String(derivedLotNumber) : '');
+    const lotLabel = lotLabelInput || (lotNumber ? `Lot ${lotNumber}` : '');
     const payload = {
       ...orig,
       id,
