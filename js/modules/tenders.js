@@ -610,6 +610,9 @@ const TendersModule = {
           <div id="bpu-summary-box" class="mt-4 p-4 bg-sari-lime/20 rounded border-2 border-sari-lime-dark flex justify-between items-center"></div>
 
           <div class="mt-5 flex justify-end gap-2">
+            <button onclick="TendersModule.exportBPUWord()" class="sari-btn px-4 py-2 bg-sky-700 text-white font-bold">
+              <i data-lucide="file-text"></i> Word
+            </button>
             <button onclick="TendersModule.exportBPUExcel()" class="sari-btn px-4 py-2 bg-emerald-600 text-white font-bold">
               <i data-lucide="file-spreadsheet"></i> Excel
             </button>
@@ -868,6 +871,18 @@ const TendersModule = {
     }
   },
 
+  /** Configured currency code for BPU amounts in words (app settings currency, else DZD). */
+  async bpuCurrencyCode() {
+    const settings = await window.sariDB.getById('settings', 'app-settings').catch(() => null);
+    const code = settings?.currency || settings?.mainCurrency || 'DZD';
+    return SARI_CONFIG?.CURRENCIES?.[code] ? code : 'DZD';
+  },
+
+  /** Amount spelled out in letters, in the interface language (fr/ar/en), with its currency name. */
+  bpuAmountWords(amount, currencyCode) {
+    return SariUtils.amountInWords(amount, currencyCode, i18n.currentLang);
+  },
+
   /** Current BPU editor lines with computed HT/VAT/TTC amounts (shared by print and Excel export). */
   collectBPUEditorLines() {
     return [...document.querySelectorAll('.bpu-row')].map(r => {
@@ -913,6 +928,7 @@ const TendersModule = {
   /** Exports the current Bordereau des Prix Unitaires table as an Excel file. */
   async exportBPUExcel() {
     const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);
+    const currencyCode = await this.bpuCurrencyCode();
     const lines = this.collectBPUEditorLines();
     const htTotal = lines.reduce((sum, l) => sum + l.ht, 0);
     const vatTotal = lines.reduce((sum, l) => sum + l.vat, 0);
@@ -922,16 +938,74 @@ const TendersModule = {
       ['', '', '', '', '', '', '', ''],
       ['Total HT (hors TVA)', '', '', '', '', '', htTotal, ''],
       ['Montant TVA', '', '', '', '', '', vatTotal, ''],
-      ['Montant Total TTC', '', '', '', '', '', '', htTotal + vatTotal]
+      ['Montant Total TTC', '', '', '', '', '', '', htTotal + vatTotal],
+      ['', '', '', '', '', '', '', ''],
+      ['Montant total HT en lettres', this.bpuAmountWords(htTotal, currencyCode)],
+      ['Montant TVA en lettres', this.bpuAmountWords(vatTotal, currencyCode)],
+      ['Montant Total TTC en lettres', this.bpuAmountWords(htTotal + vatTotal, currencyCode)]
     ];
     const ext = await this.downloadSheetFile(`BPU-${t?.referenceCode || t?.id || 'offre'}`, sheetRows);
     app.showToast(`Bordereau des prix exporté en ${ext.toUpperCase()}.`, 'success');
+  },
+
+  /** Exports the offer BPU as a Word (.doc) file: per line item, quantity, unit price HT and line total HT in figures and letters, then global amounts in figures and letters with the configured currency. */
+  async exportBPUWord() {
+    const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);
+    if (!t) return;
+    const lines = this.collectBPUEditorLines();
+    const currencyCode = await this.bpuCurrencyCode();
+    const htTotal = lines.reduce((sum, l) => sum + l.ht, 0);
+    const vatTotal = lines.reduce((sum, l) => sum + l.vat, 0);
+    const ttcTotal = htTotal + vatTotal;
+    const reference = t.referenceCode || t.id;
+    const words = amount => SariUtils.escapeHtml(this.bpuAmountWords(amount, currencyCode));
+    const money = amount => i18n.formatCurrency(amount, currencyCode);
+    const info = [
+      ['Objet du marché', t.title],
+      ['Institution', t.issuingOrganization],
+      ['Référence', reference],
+      ['Statut', this.statusLabel(t.status)],
+      ['Catégorie', t.category ? i18n.getCategoryName(t.category) : '—'],
+      ['Budget estimatif', i18n.formatCurrency(t.estimatedValue)],
+      ['Date limite de dépôt', t.submissionDeadline ? i18n.formatDate(t.submissionDeadline) : '—'],
+      ["Date d'ouverture des plis", t.openingDate ? i18n.formatDate(t.openingDate) : '—']
+    ];
+    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>BPU ${SariUtils.escapeHtml(reference)}</title><style>body{font-family:Arial,sans-serif;color:#0f172a}h1{color:#2563eb;font-size:20pt;margin:0}table{border-collapse:collapse;width:100%;font-size:10pt}th{background:#e2e8f0;border:1px solid #94a3b8;padding:6px;text-align:left}td{border:1px solid #cbd5e1;padding:6px}.num{text-align:right;font-family:Consolas,monospace}.lbl{color:#64748b;font-size:8pt;text-transform:uppercase}</style></head><body>
+    <h1>SARI SYSTÈME</h1>
+    <p><b>Bordereau des Prix Unitaires (BPU) — Offre Financière</b></p>
+    <p>Référence : <b>${SariUtils.escapeHtml(reference)}</b> — Émis le ${i18n.formatDate(new Date().toISOString())}</p>
+    <table>
+      ${info.map(([label, value]) => `<tr><td class="lbl" style="width:35%">${label}</td><td><b>${SariUtils.escapeHtml(value || '—')}</b></td></tr>`).join('')}
+    </table>
+    <br>
+    <table>
+      <tr><th>N°</th><th>Désignation</th><th>Quantité</th><th>Prix unitaire HT</th><th>Prix unitaire HT (lettres)</th><th>Montant total HT</th><th>Montant total HT (lettres)</th></tr>
+      ${lines.map((l, idx) => `<tr><td>${idx + 1}</td><td>${SariUtils.escapeHtml(l.name)}</td><td class="num">${l.qty}</td><td class="num">${money(l.unitPrice)}</td><td>${words(l.unitPrice)}</td><td class="num">${money(l.ht)}</td><td>${words(l.ht)}</td></tr>`).join('') || '<tr><td colspan="7">Aucune ligne</td></tr>'}
+    </table>
+    <br>
+    <p><b>Montants en chiffres et en lettres (${SariUtils.escapeHtml(currencyCode)}) :</b></p>
+    <p>Montant total HT : <b>${money(htTotal)}</b> — ${words(htTotal)}</p>
+    <p>Montant TVA : <b>${money(vatTotal)}</b> — ${words(vatTotal)}</p>
+    <p>Montant total TTC : <b>${money(ttcTotal)}</b> — ${words(ttcTotal)}</p>
+    <p style="color:#64748b;font-size:9pt">Conforme au barème des marchés publics algériens — Document généré depuis la fiche de calcul BPU (SARI Système).</p>
+    </body></html>`;
+    const blob = new Blob(['\ufeff' + html], { type: 'application/msword;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `BPU-${reference}.doc`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    app.showToast('Bordereau des prix exporté en Word.', 'success');
   },
 
   /** Printable BPU offer sheet (preview + PDF/print), mirroring the list style without buttons; tender details first. */
   async printBPU() {
     const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);
     if (!t) return;
+    const currencyCode = await this.bpuCurrencyCode();
     const lines = this.collectBPUEditorLines();
     const htTotal = lines.reduce((sum, l) => sum + l.ht, 0);
     const vatTotal = lines.reduce((sum, l) => sum + l.vat, 0);
@@ -1012,6 +1086,9 @@ const TendersModule = {
               <p class="flex justify-between border-t-2 pt-2 text-base"><span class="font-bold">Montant Total TTC</span><b class="font-mono-tech text-sari-lime-dark">${i18n.formatCurrency(ttcTotal)}</b></p>
               <p class="flex justify-between text-xs text-slate-500"><span>Marge globale estimée</span><b class="font-mono-tech">${i18n.formatCurrency(profit)} (+${profitPercent}%)</b></p>
               ${manualCount ? `<p class="text-[11px] text-sari-amber">dont ${manualCount} ligne(s) à prix unitaire fixé manuellement (sans marge sur le coût d'achat)</p>` : ''}
+              <p class="text-sm"><span class="font-bold">Montant total HT en lettres :</span> ${SariUtils.escapeHtml(this.bpuAmountWords(htTotal, currencyCode))}</p>
+              <p class="text-sm"><span class="font-bold">Montant TVA en lettres :</span> ${SariUtils.escapeHtml(this.bpuAmountWords(vatTotal, currencyCode))}</p>
+              <p class="text-sm"><span class="font-bold">Montant total TTC en lettres :</span> ${SariUtils.escapeHtml(this.bpuAmountWords(htTotal + vatTotal, currencyCode))}</p>
             </section>
             <p class="text-[11px] text-slate-400 mt-8">Conforme au barème des marchés publics algériens — Document généré depuis la fiche de calcul BPU (SARI Système).</p>
           </div>

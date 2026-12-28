@@ -107,7 +107,8 @@ const SariUtils = {
     const value = Math.round(Number(amount) || 0);
     const currencyNames = {
       fr: { DZD: ['dinar algérien', 'dinars algériens'], EUR: ['euro', 'euros'], USD: ['dollar américain', 'dollars américains'] },
-      ar: { DZD: ['دينار جزائري', 'دينار جزائري'], EUR: ['يورو', 'يورو'], USD: ['دولار أمريكي', 'دولار أمريكي'] }
+      ar: { DZD: ['دينار جزائري', 'دينار جزائري'], EUR: ['يورو', 'يورو'], USD: ['دولار أمريكي', 'دولار أمريكي'] },
+      en: { DZD: ['Algerian dinar', 'Algerian dinars'], EUR: ['euro', 'euros'], USD: ['US dollar', 'US dollars'] }
     };
     const frUnder100 = n => {
       const u=['zéro','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize'];
@@ -117,7 +118,9 @@ const SariUtils = {
     const fr = n => { if(n<100)return frUnder100(n); if(n<1000)return (n<200?'cent':`${frUnder100(Math.floor(n/100))} cent`)+(n%100?` ${frUnder100(n%100)}`:''); if(n<1e6)return (n<2000?'mille':`${fr(Math.floor(n/1000))} mille`)+(n%1000?` ${fr(n%1000)}`:''); if(n<1e9)return (n<2e6?'un million':`${fr(Math.floor(n/1e6))} millions`)+(n%1e6?` ${fr(n%1e6)}`:''); return String(n); };
     const arUnits=['صفر','واحد','اثنان','ثلاثة','أربعة','خمسة','ستة','سبعة','ثمانية','تسعة','عشرة','أحد عشر','اثنا عشر','ثلاثة عشر','أربعة عشر','خمسة عشر','ستة عشر','سبعة عشر','ثمانية عشر','تسعة عشر'];
     const ar = n => { if(n<20)return arUnits[n]; if(n<100){const t=['','','عشرون','ثلاثون','أربعون','خمسون','ستون','سبعون','ثمانون','تسعون'][Math.floor(n/10)];return n%10?`${arUnits[n%10]} و${t}`:t;} if(n<1000){const h=['','مائة','مائتان','ثلاثمائة','أربعمائة','خمسمائة','ستمائة','سبعمائة','ثمانمائة','تسعمائة'][Math.floor(n/100)];return n%100?`${h} و${ar(n%100)}`:h;} if(n<1e6){const q=Math.floor(n/1000);const lead=q===1?'ألف':q===2?'ألفان':`${ar(q)} ألف`;return n%1000?`${lead} و${ar(n%1000)}`:lead;} if(n<1e9){const q=Math.floor(n/1e6);const lead=q===1?'مليون':q===2?'مليونان':`${ar(q)} مليون`;return n%1e6?`${lead} و${ar(n%1e6)}`:lead;}return String(n);};
-    const lang = language === 'ar' ? 'ar' : 'fr'; const words = lang === 'ar' ? ar(value) : fr(value); const names=currencyNames[lang][currency]||[currency,currency];
+    const enUnder100 = n => { const u=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen']; const t=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety']; if(n<20)return u[n]; return t[Math.floor(n/10)]+(n%10?`-${u[n%10]}`:''); };
+    const en = n => { if(n<100)return enUnder100(n); if(n<1000)return `${enUnder100(Math.floor(n/100))} hundred`+(n%100?` ${enUnder100(n%100)}`:''); if(n<1e6)return `${en(Math.floor(n/1000))} thousand`+(n%1000?` ${en(n%1000)}`:''); if(n<1e9)return `${en(Math.floor(n/1e6))} million`+(n%1e6?` ${en(n%1e6)}`:''); if(n<1e12)return `${en(Math.floor(n/1e9))} billion`+(n%1e9?` ${en(n%1e9)}`:''); return String(n); };
+    const lang = language === 'ar' ? 'ar' : language === 'en' ? 'en' : 'fr'; const words = lang === 'ar' ? ar(value) : lang === 'en' ? en(value) : fr(value); const names=currencyNames[lang][currency]||[currency,currency];
     return `${words} ${value === 1 ? names[0] : names[1]}`;
   },
 
