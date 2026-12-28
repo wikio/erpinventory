@@ -614,22 +614,54 @@ const TendersModule = {
     this.renderBPUItems(t);
   },
 
+  /** Unit-price cell of a BPU row: computed from purchase cost + margin (auto) or freely fixed (manual). */
+  bpuPriceCellHtml(mode, unitOffer) {
+    if (mode === 'manual') {
+      return `<div class="flex items-center gap-1.5"><input type="number" min="0" step="1" value="${unitOffer}" oninput="TendersModule.recalculateBPU()" class="bpu-unit-price-input w-28 px-2 py-1 border-2 border-sari-amber rounded text-right font-mono-tech font-bold text-sari-blue" title="Prix unitaire fixé manuellement, sans marge sur le coût d'achat"><span class="sari-badge bg-sari-amber/15 text-sari-amber">Manuel</span><button type="button" onclick="TendersModule.setBPUPriceMode(this,'auto')" title="Revenir au prix calculé : coût d'achat + marge" class="text-slate-400 hover:text-sari-blue"><i data-lucide="calculator"></i></button></div>`;
+    }
+    return `<div class="flex items-center gap-1.5"><span class="bpu-unit-price font-mono-tech font-bold text-sari-blue">${i18n.formatCurrency(unitOffer)}</span><button type="button" onclick="TendersModule.setBPUPriceMode(this,'manual')" title="Fixer le prix unitaire manuellement, sans marge sur le coût d'achat" class="text-slate-400 hover:text-sari-amber"><i data-lucide="pencil-line"></i></button></div>`;
+  },
+
+  /** Switches one BPU line between computed price (purchase cost + margin) and manually fixed price. */
+  setBPUPriceMode(el, mode) {
+    const row = el.closest('tr');
+    if (!row) return;
+    const cost = Number(row.getAttribute('data-cost')) || 0;
+    const margin = Number(row.querySelector('.bpu-margin')?.value) || 0;
+    const computed = Math.round(cost * (1 + margin / 100));
+    row.setAttribute('data-price-mode', mode);
+    const priceCell = row.querySelector('.bpu-price-cell');
+    if (priceCell) priceCell.innerHTML = this.bpuPriceCellHtml(mode, computed);
+    const marginInput = row.querySelector('.bpu-margin');
+    if (marginInput) {
+      marginInput.disabled = mode === 'manual';
+      marginInput.classList.toggle('opacity-40', mode === 'manual');
+    }
+    this.recalculateBPU();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
   renderBPUItems(t) {
     const tbody = document.getElementById('bpu-table-body');
     if (!tbody) return;
 
-    const linkedIds = t.linkedProductIds || ['prod-001', 'prod-002'];
+    const savedLines = Array.isArray(t.bidLines) ? t.bidLines : [];
+    const savedByPid = Object.fromEntries(savedLines.map(line => [line.productId, line]));
+    const linkedIds = savedLines.length ? savedLines.map(line => line.productId) : (t.linkedProductIds || ['prod-001', 'prod-002']);
     const rowsHtml = linkedIds.map((pid, idx) => {
       const p = this.state.products.find(x => x.id === pid) || this.state.products[0];
       if (!p) return '';
-      const margin = 24; // 24% default target profit margin
-      const unitCost = Number(p.purchasePrice) || 10000;
-      const unitOffer = Math.round(unitCost * (1 + margin / 100));
-      const qty = idx === 0 ? 10 : 5;
+      const saved = savedByPid[p.id] || {};
+      const margin = saved.margin != null ? Number(saved.margin) : 24; // 24% default target profit margin
+      const unitCost = Number(saved.cost ?? p.purchasePrice) || 10000;
+      const mode = saved.priceMode === 'manual' ? 'manual' : 'auto';
+      const computed = Math.round(unitCost * (1 + margin / 100));
+      const unitOffer = mode === 'manual' ? (Number(saved.unitPrice) || computed) : computed;
+      const qty = saved.qty != null ? Number(saved.qty) : (idx === 0 ? 10 : 5);
       const totalLine = unitOffer * qty;
 
       return `
-        <tr class="border-t border-slate-200 dark:border-slate-800 bpu-row" data-pid="${p.id}" data-cost="${unitCost}">
+        <tr class="border-t border-slate-200 dark:border-slate-800 bpu-row" data-pid="${p.id}" data-cost="${unitCost}" data-price-mode="${mode}">
           <td class="p-2.5 font-bold">
             ${p.sku} - ${p.name}
           </td>
@@ -637,10 +669,10 @@ const TendersModule = {
             ${i18n.formatCurrency(unitCost)}
           </td>
           <td class="p-2.5">
-            <input type="number" value="${margin}" oninput="TendersModule.recalculateBPU()" class="bpu-margin w-16 px-2 py-1 border rounded text-center font-bold" /> %
+            <input type="number" value="${margin}" oninput="TendersModule.recalculateBPU()" class="bpu-margin w-16 px-2 py-1 border rounded text-center font-bold" ${mode === 'manual' ? 'disabled title="Marge inactive : prix fixé manuellement"' : ''} /> %
           </td>
-          <td class="p-2.5 font-mono-tech font-bold text-sari-blue bpu-unit-price">
-            ${i18n.formatCurrency(unitOffer)}
+          <td class="p-2.5 bpu-price-cell">
+            ${this.bpuPriceCellHtml(mode, unitOffer)}
           </td>
           <td class="p-2.5">
             <input type="number" value="${qty}" oninput="TendersModule.recalculateBPU()" class="bpu-qty w-16 px-2 py-1 border rounded text-center font-mono-tech font-bold" />
@@ -659,6 +691,7 @@ const TendersModule = {
 
     tbody.innerHTML = rowsHtml;
     this.recalculateBPU();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
   },
 
   addItemToBidWorkspace() {
@@ -677,33 +710,43 @@ const TendersModule = {
     tr.className = 'border-t border-slate-200 dark:border-slate-800 bpu-row';
     tr.setAttribute('data-pid', p.id);
     tr.setAttribute('data-cost', unitCost);
+    tr.setAttribute('data-price-mode', 'auto');
     tr.innerHTML = `
       <td class="p-2.5 font-bold">${p.sku} - ${p.name}</td>
       <td class="p-2.5 font-mono-tech">${i18n.formatCurrency(unitCost)}</td>
       <td class="p-2.5"><input type="number" value="${margin}" oninput="TendersModule.recalculateBPU()" class="bpu-margin w-16 px-2 py-1 border rounded text-center font-bold" /> %</td>
-      <td class="p-2.5 font-mono-tech font-bold text-sari-blue bpu-unit-price">${i18n.formatCurrency(unitOffer)}</td>
+      <td class="p-2.5 bpu-price-cell">${this.bpuPriceCellHtml('auto', unitOffer)}</td>
       <td class="p-2.5"><input type="number" value="10" oninput="TendersModule.recalculateBPU()" class="bpu-qty w-16 px-2 py-1 border rounded text-center font-mono-tech font-bold" /></td>
       <td class="p-2.5 font-mono-tech font-extrabold text-sari-blue bpu-line-total">${i18n.formatCurrency(unitOffer * 10)}</td>
       <td class="p-2.5 text-right"><button onclick="this.closest('tr').remove(); TendersModule.recalculateBPU();" class="text-red-500 hover:text-red-700"><i data-lucide="trash-2"></i></button></td>
     `;
     tbody.appendChild(tr);
     this.recalculateBPU();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
   },
 
   recalculateBPU() {
     const rows = document.querySelectorAll('.bpu-row');
     let grandTotalDZD = 0;
     let totalCostDZD = 0;
+    let manualCount = 0;
 
     rows.forEach(r => {
       const cost = Number(r.getAttribute('data-cost')) || 0;
-      const margin = Number(r.querySelector('.bpu-margin').value) || 0;
-      const qty = Number(r.querySelector('.bpu-qty').value) || 1;
-      const unitOffer = Math.round(cost * (1 + margin / 100));
+      const qty = Number(r.querySelector('.bpu-qty')?.value) || 1;
+      let unitOffer;
+      if (r.getAttribute('data-price-mode') === 'manual') {
+        manualCount++;
+        unitOffer = Math.round(Number(r.querySelector('.bpu-unit-price-input')?.value) || 0);
+      } else {
+        const margin = Number(r.querySelector('.bpu-margin')?.value) || 0;
+        unitOffer = Math.round(cost * (1 + margin / 100));
+        const priceEl = r.querySelector('.bpu-unit-price');
+        if (priceEl) priceEl.textContent = i18n.formatCurrency(unitOffer);
+      }
       const lineTotal = unitOffer * qty;
       const lineCost = cost * qty;
 
-      r.querySelector('.bpu-unit-price').textContent = i18n.formatCurrency(unitOffer);
       r.querySelector('.bpu-line-total').textContent = i18n.formatCurrency(lineTotal);
 
       grandTotalDZD += lineTotal;
@@ -727,6 +770,7 @@ const TendersModule = {
           <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
             Conforme au barème des marchés publics algériens
           </p>
+          ${manualCount ? `<p class="text-[11px] text-sari-amber mt-0.5">dont ${manualCount} ligne(s) à prix unitaire fixé manuellement (sans marge sur le coût d'achat)</p>` : ''}
         </div>
       `;
     }
@@ -736,14 +780,25 @@ const TendersModule = {
     if (!this.state.activeBidTenderId) return;
     const rows = document.querySelectorAll('.bpu-row');
     const pids = [];
+    const bidLines = [];
     rows.forEach(r => {
       const pid = r.getAttribute('data-pid');
-      if (pid) pids.push(pid);
+      if (!pid) return;
+      pids.push(pid);
+      const mode = r.getAttribute('data-price-mode') === 'manual' ? 'manual' : 'auto';
+      const cost = Number(r.getAttribute('data-cost')) || 0;
+      const margin = Number(r.querySelector('.bpu-margin')?.value) || 0;
+      const qty = Number(r.querySelector('.bpu-qty')?.value) || 1;
+      const unitPrice = mode === 'manual'
+        ? Math.round(Number(r.querySelector('.bpu-unit-price-input')?.value) || 0)
+        : Math.round(cost * (1 + margin / 100));
+      bidLines.push({ productId: pid, cost, margin, qty, priceMode: mode, unitPrice });
     });
 
     const t = await window.sariDB.getById('tenders', this.state.activeBidTenderId);
     if (t) {
       t.linkedProductIds = pids;
+      t.bidLines = bidLines;
       await window.syncController.enqueueMutation('tenders', 'save', t);
       window.app.showToast('Offre financière (BPU) enregistrée avec succès !', 'success');
       this.closeBidWorkspace();
