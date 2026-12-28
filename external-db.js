@@ -594,11 +594,36 @@ class ExternalDatabaseManager {
     this.columns.delete(`mysql:${table}`);
   }
 
+  /** Adds the scalar columns used to group consultations by parent tender (tender_code) and identify each lot. */
+  async ensureMySqlTenderLotColumns(connection) {
+    const table = this.tableFor('tenders');
+    this.columns.delete(`mysql:${table}`);
+    const existing = (await this.mysqlColumns(connection, table)).map(column => column.name);
+    const definitions = [
+      ['tender_code', 'VARCHAR(100) NULL'],
+      ['lot_number', 'VARCHAR(50) NULL'],
+      ['lot_label', 'VARCHAR(255) NULL']
+    ];
+    for (const [column, definition] of definitions) {
+      if (existing.includes(column)) continue;
+      try {
+        await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+        this.log?.('info', 'mysql.tenders.lot_column_added', `Colonne ${column} ajoutée à la table tenders (regroupement des lots par appel d'offre)`, { table, column });
+      } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || error))) this.log?.('warn', 'mysql.tenders.lot_column_failed', `Ajout de la colonne ${column} impossible : le regroupement restera local à IndexedDB`, { table, column, error: String(error?.message || error) });
+      }
+    }
+    this.columns.delete(`mysql:${table}`);
+  }
+
   async migrateMySql(storeName, records, result) {
     const table = this.tableFor(storeName);
     const connection = await this.getMySqlPool(false).getConnection();
     try {
-      if (storeName === 'tenders') await this.ensureMySqlTenderJsonColumns(connection);
+      if (storeName === 'tenders') {
+        await this.ensureMySqlTenderJsonColumns(connection);
+        await this.ensureMySqlTenderLotColumns(connection);
+      }
       await connection.beginTransaction();
       for (const record of records) {
         await connection.query('SAVEPOINT sari_record');

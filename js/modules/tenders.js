@@ -17,7 +17,9 @@ const TendersModule = {
     documents: [],
     vatRates: [],
     activeChecklistTenderId: null,
-    activeItemsTenderId: null
+    activeItemsTenderId: null,
+    groupedView: false,
+    collapsedTenderGroups: {}
   },
 
   tenderStatusIds: ['watching', 'inPreparation', 'submitted', 'underEvaluation', 'won', 'lost'],
@@ -50,6 +52,259 @@ const TendersModule = {
     return `<span class="trace-status ${this.traceStatusClass(status)}">${SariUtils.escapeHtml(this.statusLabel(status))}</span>`;
   },
 
+  /** Normalised grouping fragment: accents/case/punctuation do not create separate tender groups. */
+  normalizeTenderGroupValue(value) {
+    return String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-+|-+$/g, '');
+  },
+
+  /** Extracts a trailing lot suffix such as `-L2`, `_LOT-2` or ` Lot 2` from a code. */
+  tenderLotSuffix(value) {
+    const text = String(value || '').trim();
+    const match = text.match(/(?:^|[\s\-_/]+)(?:lot|l)\s*(?:n°|no\.?|num(?:éro)?)?\s*[-#:]?\s*(\d+)\s*$/i);
+    if (!match) return null;
+    return { number: Number(match[1]), base: text.slice(0, match.index).replace(/[\s\-_/]+$/, '') };
+  },
+
+  /** Parent tender code shared by every lot; legacy codes ending in -L1/-LOT1 are reduced to their base. */
+  tenderCodeOf(tender = {}) {
+    const explicit = String(tender.tenderCode || tender.parentTenderCode || tender.appelOffreCode || '').trim();
+    if (explicit) return explicit;
+    const id = String(tender.id || '').trim();
+    const suffix = this.tenderLotSuffix(id);
+    if (suffix?.base) return suffix.base;
+    if (id && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)) return id;
+    return String(tender.referenceCode || id || '').trim();
+  },
+
+  /** Numeric lot number from explicit fields, the consultation code, then its title. */
+  tenderLotNumberOf(tender = {}) {
+    const explicitNumber = String(tender.lotNumber ?? '').trim();
+    if (/^\d+$/.test(explicitNumber)) return Number(explicitNumber);
+    const explicitText = `${tender.lotNumber || ''} ${tender.lotLabel || ''}`.trim();
+    const explicitMatch = explicitText.match(/lot\s*(?:n°|no\.?|num(?:éro)?)?\s*[-#:]?\s*(\d+)/i);
+    if (explicitMatch) return Number(explicitMatch[1]);
+    const suffix = this.tenderLotSuffix(tender.id);
+    if (suffix) return suffix.number;
+    const titleMatch = String(tender.title || '').match(/lot\s*(?:n°|no\.?|num(?:éro)?)?\s*[-#:]?\s*(\d+)/i);
+    return titleMatch ? Number(titleMatch[1]) : null;
+  },
+
+  tenderLotLabelOf(tender = {}) {
+    const explicit = String(tender.lotLabel || '').trim();
+    if (explicit) return explicit;
+    const number = this.tenderLotNumberOf(tender);
+    if (number !== null && number !== undefined) return `Lot ${number}`;
+    return String(tender.lotNumber || '').trim();
+  },
+
+  /** One consultation = one lot; the parent group is keyed by tender code + establishment. */
+  tenderGroupKey(tender = {}) {
+    const code = this.normalizeTenderGroupValue(this.tenderCodeOf(tender));
+    const organization = this.normalizeTenderGroupValue(tender.issuingOrganization);
+    return `${code || this.normalizeTenderGroupValue(tender.id)}::${organization}`;
+  },
+
+  tenderStatusBadgeClass(status) {
+    if (status === 'watching') return 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white';
+    if (status === 'inPreparation') return 'bg-sari-blue/10 text-sari-blue border-sari-blue';
+    if (status === 'submitted') return 'bg-sari-amber/10 text-sari-amber border-sari-amber';
+    if (status === 'underEvaluation' || status === 'mixedResults') return 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-300';
+    if (status === 'partialWon' || status === 'won') return 'bg-sari-lime/20 text-sari-lime-dark border-sari-lime-dark font-bold';
+    if (status === 'partialLost' || status === 'lost') return 'bg-red-500/10 text-red-600 dark:text-red-400';
+    if (String(status || '').startsWith('partial:')) return this.tenderStatusBadgeClass(String(status).slice(8));
+    return 'bg-slate-100 text-slate-700';
+  },
+
+  /** Overall submission status derived from all lots of a parent tender. */
+  aggregateTenderStatus(tenders = []) {
+    const counts = {};
+    (tenders || []).forEach(t => { const status = t.status || 'watching'; counts[status] = (counts[status] || 0) + 1; });
+    const ordered = [...this.tenderStatusIds.filter(status => counts[status]), ...Object.keys(counts).filter(status => !this.tenderStatusIds.includes(status)).sort()];
+    const summary = ordered.map(status => `${counts[status]} × ${this.statusLabel(status) || status}`).join(' • ');
+    if (!ordered.length) return { status: 'watching', label: this.statusLabel('watching'), badgeClass: this.tenderStatusBadgeClass('watching'), summary: '', counts };
+    if (ordered.length === 1) {
+      const status = ordered[0];
+      return { status, label: this.statusLabel(status) || status, badgeClass: this.tenderStatusBadgeClass(status), summary, counts };
+    }
+    const won = counts.won || 0;
+    const lost = counts.lost || 0;
+    if (won && lost) return { status: 'mixedResults', label: i18n.t('mixedTenderResults', 'Résultats mixtes'), badgeClass: this.tenderStatusBadgeClass('mixedResults'), summary, counts };
+    if (won) return { status: 'partialWon', label: i18n.t('partiallyWon', 'Gain partiel'), badgeClass: this.tenderStatusBadgeClass('partialWon'), summary, counts };
+    if (lost) return { status: 'partialLost', label: i18n.t('partiallyLost', 'Perte partielle'), badgeClass: this.tenderStatusBadgeClass('partialLost'), summary, counts };
+    const priority = ['underEvaluation', 'submitted', 'inPreparation', 'watching'];
+    const status = priority.find(item => counts[item]) || ordered[0];
+    return { status: `partial:${status}`, label: `${this.statusLabel(status) || status} (${i18n.t('partial', 'partiel')})`, badgeClass: this.tenderStatusBadgeClass(status), summary, counts };
+  },
+
+  compareTenderLots(a, b) {
+    const aNumber = this.tenderLotNumberOf(a);
+    const bNumber = this.tenderLotNumberOf(b);
+    if (aNumber !== null && bNumber !== null && aNumber !== bNumber) return aNumber - bNumber;
+    if (aNumber !== null && bNumber === null) return -1;
+    if (aNumber === null && bNumber !== null) return 1;
+    const orderDiff = (Number(a.order) || 0) - (Number(b.order) || 0);
+    if (orderDiff) return orderDiff;
+    const aTime = Date.parse(a.submissionDeadline || '');
+    const bTime = Date.parse(b.submissionDeadline || '');
+    if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return aTime - bTime;
+    return String(a.title || '').localeCompare(String(b.title || ''));
+  },
+
+  /** Groups lot-consultations by parent tender code + establishment with dashboard aggregates. */
+  groupTendersByTender(tenders = []) {
+    const groups = new Map();
+    for (const tender of tenders || []) {
+      const key = this.tenderGroupKey(tender);
+      if (!groups.has(key)) groups.set(key, { key, tenderCode: this.tenderCodeOf(tender), issuingOrganization: String(tender.issuingOrganization || '').trim(), tenders: [] });
+      groups.get(key).tenders.push(tender);
+    }
+    return [...groups.values()].map(group => {
+      const lots = [...group.tenders].sort((a, b) => this.compareTenderLots(a, b));
+      const dated = lots.map(t => ({ tender: t, time: Date.parse(t.submissionDeadline || '') })).filter(item => Number.isFinite(item.time)).sort((a, b) => a.time - b.time);
+      const checklistItems = (this.state.checklistItems || []).filter(item => lots.some(t => t.id === item.tenderId));
+      const checklistCompleted = checklistItems.filter(item => item.status === 'done' || item.status === 'not_applicable').length;
+      const docsCount = lots.reduce((sum, tender) => sum + (this.state.documents || []).filter(d => (d.links || []).some(link => link.recordType === 'tender' && link.recordId === tender.id)).length, 0);
+      return {
+        ...group,
+        tenders: lots,
+        tenderCode: group.tenderCode || this.tenderCodeOf(lots[0] || group),
+        issuingOrganization: String(group.issuingOrganization || lots[0]?.issuingOrganization || '').trim(),
+        lotCount: lots.length,
+        earliestDeadline: dated[0]?.tender.submissionDeadline || '',
+        latestDeadline: dated.length ? dated[dated.length - 1].tender.submissionDeadline : '',
+        totalEstimatedValue: lots.reduce((sum, tender) => sum + (Number(tender.estimatedValue) || 0), 0),
+        categoryCount: new Set(lots.map(tender => tender.category).filter(Boolean)).size,
+        statusAggregate: this.aggregateTenderStatus(lots),
+        checklistCompleted,
+        checklistTotal: checklistItems.length,
+        docsCount
+      };
+    });
+  },
+
+  toggleGroupedView() {
+    this.state.groupedView = !this.state.groupedView;
+    this.render();
+  },
+
+  toggleTenderGroup(target) {
+    const key = typeof target === 'string' ? target : target?.dataset?.groupKey || '';
+    if (!key) return;
+    this.state.collapsedTenderGroups = { ...(this.state.collapsedTenderGroups || {}), [key]: !this.state.collapsedTenderGroups?.[key] };
+    this.render();
+  },
+
+  renderTenderRow(t, canWrite = false, grouped = false) {
+    const badgeClass = this.tenderStatusBadgeClass(t.status);
+    const docsCount = this.state.documents.filter(d => (d.links || []).some(l => l.recordType === 'tender' && l.recordId === t.id)).length;
+    const checklist = this.state.checklistItems.filter(item => item.tenderId === t.id);
+    const completed = checklist.filter(item => item.status === 'done' || item.status === 'not_applicable').length;
+    const progress = checklist.length ? Math.round(completed / checklist.length * 100) : 0;
+    const productsCount = Array.isArray(t.linkedProductIds) ? t.linkedProductIds.length : 0;
+    const tenderCode = this.tenderCodeOf(t);
+    const lotLabel = this.tenderLotLabelOf(t);
+    return `
+      <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 ${grouped ? 'tender-lot-row bg-slate-50/60 dark:bg-slate-800/20' : ''}">
+        <td class="p-3 font-mono-tech font-bold text-sari-blue">${grouped ? '<i data-lucide="corner-down-right" class="w-3.5 h-3.5 inline -mt-0.5 mr-1 text-sari-blue"></i>' : ''}${t.order || '—'}</td>
+        <td class="p-3 font-mono-tech font-bold text-sari-blue">
+          ${SariUtils.escapeHtml(tenderCode || '—')}
+          <div class="text-[9px] text-slate-400">Code AO parent</div>
+        </td>
+        <td class="p-3">
+          ${lotLabel ? `<span class="px-2 py-0.5 rounded bg-sari-blue/10 text-sari-blue border border-sari-blue/20 text-xs font-bold inline-flex items-center gap-1"><i data-lucide="layers" class="w-3.5 h-3.5"></i>${SariUtils.escapeHtml(lotLabel)}</span>` : '<span class="text-slate-400">—</span>'}
+        </td>
+        <td class="p-3 font-mono-tech font-bold text-sari-blue">
+          ${SariUtils.escapeHtml(t.referenceCode || t.id)}
+          <div class="text-[9px] text-slate-400">${SariUtils.escapeHtml(t.id)}</div>
+        </td>
+        <td class="p-3">
+          <div class="font-bold text-slate-900 dark:text-white" ${DynamicI18n.attributes('tenders', t.id, 'title', t.title)}>${SariUtils.escapeHtml(DynamicI18n.get('tenders', t.id, 'title', t.title))}</div>
+          <div class="text-xs text-slate-500 mt-0.5">
+            <i data-lucide="hospital" class="text-sari-blue"></i> ${SariUtils.escapeHtml(t.issuingOrganization || '')}
+          </div>
+        </td>
+        <td class="p-3 text-xs">
+          <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+            ${i18n.getCategoryName(t.category)}
+          </span>
+        </td>
+        <td class="p-3 font-mono-tech font-bold text-slate-800 dark:text-slate-200">
+          ${i18n.formatCurrency(t.estimatedValue)}
+        </td>
+        <td class="p-3 font-mono-tech font-semibold ${new Date(t.submissionDeadline) <= new Date() ? 'text-red-500' : 'text-slate-700 dark:text-slate-300'}">
+          ${i18n.formatDate(t.submissionDeadline)}
+        </td>
+        <td class="p-3">
+          <span class="sari-badge ${badgeClass}">${SariUtils.escapeHtml(this.statusLabel(t.status) || t.status || '')}</span>
+        </td>
+        <td class="p-3">
+          <button onclick="TendersModule.openDocsModal('${t.id}')" class="text-xs font-bold text-sari-blue flex items-center gap-1">
+            <i data-lucide="list-checks" class="w-3.5 h-3.5"></i> ${completed}/${checklist.length} éléments terminés
+          </button>
+          <div class="w-32 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mt-1 overflow-hidden"><div class="h-full bg-sari-lime-dark" style="width:${progress}%"></div></div>
+          <button onclick="DocumentManager.open('tender','${t.id}','${SariUtils.escapeHtml(t.id)}')" class="text-[10px] text-slate-500 mt-1 flex items-center gap-1"><i data-lucide="paperclip" class="w-3 h-3"></i>${docsCount} documents • ${productsCount} produits</button>
+        </td>
+        <td class="p-3 text-right">
+          <div class="flex justify-end gap-1">
+            <button onclick="TendersModule.openDetail('${t.id}')" title="Consulter" class="p-1.5 text-sari-blue"><i data-lucide="eye" class="w-4 h-4"></i></button>
+            <button onclick="TendersModule.openDocumentChain('${t.id}')" title="Chaîne documentaire" class="p-1.5 text-sari-amber"><i data-lucide="git-branch" class="w-4 h-4"></i></button>
+            <button onclick="TendersModule.openBidWorkspace('${t.id}')" title="Espace Préparation Offre (Devis)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-lime-dark"><i data-lucide="calculator"></i></button>
+            <button onclick="TendersModule.openRequestedItemsModal('${t.id}')" title="Articles demandés (grille Excel)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue"><i data-lucide="table-2"></i></button>
+            ${canWrite ? `
+              <button onclick="TendersModule.openModal('${t.id}')" title="Modifier" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue"><i data-lucide="pencil"></i></button>
+              <button onclick="TendersModule.deleteTender('${t.id}')" title="Supprimer" class="p-1.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500"><i data-lucide="trash-2"></i></button>
+            ` : ''}
+          </div>
+        </td>
+      </tr>
+    `;
+  },
+
+  renderTenderGroupRow(group) {
+    const collapsed = !!this.state.collapsedTenderGroups?.[group.key];
+    const aggregate = group.statusAggregate || this.aggregateTenderStatus(group.tenders || []);
+    const progress = group.checklistTotal ? Math.round((group.checklistCompleted || 0) / group.checklistTotal * 100) : 0;
+    const deadlineClass = group.earliestDeadline && new Date(group.earliestDeadline) <= new Date() ? 'text-red-500' : 'text-slate-700 dark:text-slate-300';
+    const toggleLabel = collapsed ? 'Développer les lots' : 'Réduire les lots';
+    return `
+      <tr class="tender-group-row border-b-2 border-slate-300 dark:border-slate-700 bg-sari-blue/5 dark:bg-sari-blue/10 hover:bg-sari-blue/10 dark:hover:bg-sari-blue/20">
+        <td class="p-3">
+          <button type="button" data-group-key="${SariUtils.escapeHtml(group.key)}" onclick="TendersModule.toggleTenderGroup(this)" aria-expanded="${!collapsed}" title="${toggleLabel} — ${SariUtils.escapeHtml(group.tenderCode || '')}" class="p-1.5 rounded hover:bg-sari-blue/10 text-sari-blue">
+            <i data-lucide="${collapsed ? 'chevron-right' : 'chevron-down'}" class="w-4 h-4"></i>
+          </button>
+        </td>
+        <td class="p-3 font-mono-tech font-bold text-sari-blue">
+          <span class="flex items-center gap-1.5"><i data-lucide="folder-tree" class="w-4 h-4"></i>${SariUtils.escapeHtml(group.tenderCode || '—')}</span>
+          <div class="text-[9px] text-slate-500">Appel d'offre parent</div>
+        </td>
+        <td class="p-3"><span class="px-2 py-0.5 rounded bg-sari-blue text-white text-xs font-bold inline-flex items-center gap-1"><i data-lucide="layers" class="w-3.5 h-3.5"></i>${group.lotCount} lot(s)</span></td>
+        <td class="p-3 text-xs"><span class="font-bold text-slate-800 dark:text-slate-100">${group.lotCount} consultation(s)</span><div class="text-[9px] text-slate-400">lots présentés</div></td>
+        <td class="p-3">
+          <div class="font-bold text-slate-900 dark:text-white flex items-center gap-1"><i data-lucide="hospital" class="text-sari-blue"></i>${SariUtils.escapeHtml(group.issuingOrganization || '—')}</div>
+          <div class="text-xs text-slate-500 mt-0.5">Regroupement code AO + établissement</div>
+        </td>
+        <td class="p-3 text-xs"><span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">${group.categoryCount || 0} catégorie(s)</span></td>
+        <td class="p-3 font-mono-tech font-bold text-slate-800 dark:text-slate-200">${i18n.formatCurrency(group.totalEstimatedValue || 0)}<div class="text-[9px] font-normal text-slate-400">Total estimatif des lots</div></td>
+        <td class="p-3 font-mono-tech font-semibold ${deadlineClass}">${group.earliestDeadline ? i18n.formatDate(group.earliestDeadline) : '—'}${group.earliestDeadline ? '<div class="text-[9px] font-normal">Échéance la plus proche</div>' : ''}</td>
+        <td class="p-3"><span class="sari-badge ${aggregate.badgeClass}">${SariUtils.escapeHtml(aggregate.label || '')}</span>${aggregate.summary ? `<div class="text-[10px] text-slate-500 mt-1">${SariUtils.escapeHtml(aggregate.summary)}</div>` : ''}</td>
+        <td class="p-3">
+          <div class="text-xs font-bold text-sari-blue">${group.checklistCompleted || 0}/${group.checklistTotal || 0} éléments terminés</div>
+          <div class="w-32 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mt-1 overflow-hidden"><div class="h-full bg-sari-lime-dark" style="width:${progress}%"></div></div>
+          <div class="text-[10px] text-slate-500 mt-1">${group.docsCount || 0} documents</div>
+        </td>
+        <td class="p-3 text-right">
+          <button type="button" data-group-key="${SariUtils.escapeHtml(group.key)}" onclick="TendersModule.toggleTenderGroup(this)" aria-expanded="${!collapsed}" title="${toggleLabel}" class="p-1.5 rounded hover:bg-sari-blue/10 text-sari-blue"><i data-lucide="${collapsed ? 'chevron-right' : 'chevron-down'}" class="w-4 h-4"></i></button>
+        </td>
+      </tr>
+    `;
+  },
+
   /** Opens the corresponding record sheet (fiche) from the documentary traceability. */
   traceOpenRecord(kind, id) {
     app.closeModalRoot();
@@ -80,6 +335,16 @@ const TendersModule = {
       window.sariDB.getAll('checklistTemplates'), window.sariDB.getAll('documents'), window.sariDB.getAll('vatRates')
     ]);
 
+    this.state.tenders = this.state.tenders.map(tender => {
+      const lotNumber = this.tenderLotNumberOf(tender);
+      return {
+        ...tender,
+        tenderCode: this.tenderCodeOf(tender),
+        lotNumber: lotNumber ?? tender.lotNumber ?? '',
+        lotLabel: this.tenderLotLabelOf(tender)
+      };
+    });
+
     this.renderView(container);
   },
 
@@ -87,6 +352,7 @@ const TendersModule = {
     const canWrite = window.auth && window.auth.canWrite('tenders');
     TableSort.ensure('tenders','order');
     const filtered = TableSort.apply('tenders',this.getFilteredTenders(),'order');
+    const tenderGroups = this.state.groupedView ? this.groupTendersByTender(filtered) : [];
 
     // Stats
     let wonCount = 0;
@@ -124,6 +390,10 @@ const TendersModule = {
                 <span data-i18n="addTender">${i18n.t('addTender')}</span>
               </button>
             ` : ''}
+            <button type="button" onclick="TendersModule.toggleGroupedView()" aria-pressed="${this.state.groupedView}" title="Afficher les consultations regroupées par appel d'offre (code AO + établissement), chaque consultation étant un lot" class="sari-btn px-3 py-2 text-sm ${this.state.groupedView ? 'bg-sari-blue text-white shadow-sm font-bold' : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'}">
+              <i data-lucide="list-tree"></i>
+              <span>Grouper par AO</span>
+            </button>
             <button onclick="TendersModule.openBidWorkspace('${this.state.tenders[0] ? this.state.tenders[0].id : ''}')" class="sari-btn px-4 py-2 bg-sari-lime hover:bg-sari-lime/90 text-slate-900 text-sm font-bold">
               <i data-lucide="pencil"></i>
               <span>${i18n.t('bidCalculator')}</span>
@@ -196,7 +466,9 @@ const TendersModule = {
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
                 ${TableSort.th('tenders','order','Ordre','TendersModule.render()')}
-                ${TableSort.th('tenders','referenceCode','Réf / Code AO','TendersModule.render()')}
+                ${TableSort.th('tenders','tenderCode','Code AO','TendersModule.render()')}
+                ${TableSort.th('tenders','lotNumber','Lot','TendersModule.render()')}
+                ${TableSort.th('tenders','referenceCode','Réf. ERP','TendersModule.render()')}
                 ${TableSort.th('tenders','title','Objet du Marché & Institution','TendersModule.render()')}
                 ${TableSort.th('tenders','category','Catégorie','TendersModule.render()')}
                 ${TableSort.th('tenders','estimatedValue','Montant Estimatif (DA)','TendersModule.render()')}
@@ -209,84 +481,12 @@ const TendersModule = {
             <tbody>
               ${filtered.length === 0 ? `
                 <tr>
-                  <td colspan="8" class="p-8 text-center text-slate-500">
+                  <td colspan="11" class="p-8 text-center text-slate-500">
                     <i data-lucide="file-check" class="text-2xl mb-2 block"></i>
                     Aucun appel d'offres ne correspond à vos filtres.
                   </td>
                 </tr>
-              ` : filtered.map(t => {
-                let badgeClass = 'bg-slate-100 text-slate-700';
-                if (t.status === 'watching') badgeClass = 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white';
-                if (t.status === 'inPreparation') badgeClass = 'bg-sari-blue/10 text-sari-blue border-sari-blue';
-                if (t.status === 'submitted') badgeClass = 'bg-sari-amber/10 text-sari-amber border-sari-amber';
-                if (t.status === 'won') badgeClass = 'bg-sari-lime/20 text-sari-lime-dark border-sari-lime-dark font-bold';
-                if (t.status === 'lost') badgeClass = 'bg-red-500/10 text-red-600 dark:text-red-400';
-
-                const docsCount = this.state.documents.filter(d => (d.links || []).some(l => l.recordType === 'tender' && l.recordId === t.id)).length;
-                const checklist = this.state.checklistItems.filter(item => item.tenderId === t.id);
-                const completed = checklist.filter(item => item.status === 'done' || item.status === 'not_applicable').length;
-                const progress = checklist.length ? Math.round(completed / checklist.length * 100) : 0;
-                const productsCount = Array.isArray(t.linkedProductIds) ? t.linkedProductIds.length : 0;
-
-                return `
-                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td class="p-3 font-mono-tech font-bold text-sari-blue">${t.order||'—'}</td>
-                    <td class="p-3 font-mono-tech font-bold text-sari-blue">
-                      ${t.referenceCode || t.id}
-                      <div class="text-[9px] text-slate-400">${t.id}</div>
-                    </td>
-                    <td class="p-3">
-                      <div class="font-bold text-slate-900 dark:text-white" ${DynamicI18n.attributes('tenders',t.id,'title',t.title)}>${SariUtils.escapeHtml(DynamicI18n.get('tenders',t.id,'title',t.title))}</div>
-                      <div class="text-xs text-slate-500 mt-0.5">
-                        <i data-lucide="hospital" class="text-sari-blue"></i> ${t.issuingOrganization}
-                      </div>
-                    </td>
-                    <td class="p-3 text-xs">
-                      <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
-                        ${i18n.getCategoryName(t.category)}
-                      </span>
-                    </td>
-                    <td class="p-3 font-mono-tech font-bold text-slate-800 dark:text-slate-200">
-                      ${i18n.formatCurrency(t.estimatedValue)}
-                    </td>
-                    <td class="p-3 font-mono-tech font-semibold ${new Date(t.submissionDeadline) <= new Date() ? 'text-red-500' : 'text-slate-700 dark:text-slate-300'}">
-                      ${i18n.formatDate(t.submissionDeadline)}
-                    </td>
-                    <td class="p-3">
-                      <span class="sari-badge ${badgeClass}">
-                        ${i18n.t(t.status)}
-                      </span>
-                    </td>
-                    <td class="p-3">
-                      <button onclick="TendersModule.openDocsModal('${t.id}')" class="text-xs font-bold text-sari-blue flex items-center gap-1">
-                        <i data-lucide="list-checks" class="w-3.5 h-3.5"></i> ${completed}/${checklist.length} éléments terminés
-                      </button>
-                      <div class="w-32 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mt-1 overflow-hidden"><div class="h-full bg-sari-lime-dark" style="width:${progress}%"></div></div>
-                      <button onclick="DocumentManager.open('tender','${t.id}','${SariUtils.escapeHtml(t.id)}')" class="text-[10px] text-slate-500 mt-1 flex items-center gap-1"><i data-lucide="paperclip" class="w-3 h-3"></i>${docsCount} documents • ${productsCount} produits</button>
-                    </td>
-                    <td class="p-3 text-right">
-                      <div class="flex justify-end gap-1">
-                        <button onclick="TendersModule.openDetail('${t.id}')" title="Consulter" class="p-1.5 text-sari-blue"><i data-lucide="eye" class="w-4 h-4"></i></button>
-                        <button onclick="TendersModule.openDocumentChain('${t.id}')" title="Chaîne documentaire" class="p-1.5 text-sari-amber"><i data-lucide="git-branch" class="w-4 h-4"></i></button>
-                        <button onclick="TendersModule.openBidWorkspace('${t.id}')" title="Espace Préparation Offre (Devis)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-lime-dark">
-                          <i data-lucide="calculator"></i>
-                        </button>
-                        <button onclick="TendersModule.openRequestedItemsModal('${t.id}')" title="Articles demandés (grille Excel)" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue">
-                          <i data-lucide="table-2"></i>
-                        </button>
-                        ${canWrite ? `
-                          <button onclick="TendersModule.openModal('${t.id}')" title="Modifier" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue">
-                            <i data-lucide="pencil"></i>
-                          </button>
-                          <button onclick="TendersModule.deleteTender('${t.id}')" title="Supprimer" class="p-1.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500">
-                            <i data-lucide="trash-2"></i>
-                          </button>
-                        ` : ''}
-                      </div>
-                    </td>
-                  </tr>
-                `;
-              }).join('')}
+              ` : this.state.groupedView ? tenderGroups.map(group => `${this.renderTenderGroupRow(group)}${this.state.collapsedTenderGroups?.[group.key] ? '' : group.tenders.map(t => this.renderTenderRow(t, canWrite, true)).join('')}`).join('') : filtered.map(t => this.renderTenderRow(t, canWrite)).join('')}
             </tbody>
           </table>
         </div>
@@ -308,7 +508,7 @@ const TendersModule = {
       if (this.state.filterStatus !== 'all' && t.status !== this.state.filterStatus) {
         return false;
       }
-      if (!SariUtils.matchesAdvancedSearch(t,this.state.searchQuery,['referenceCode','id','title','issuingOrganization','extendedDescription','status'])) return false;
+      if (!SariUtils.matchesAdvancedSearch(t,this.state.searchQuery,['referenceCode','id','tenderCode','lotNumber','lotLabel','title','issuingOrganization','extendedDescription','status'])) return false;
       return true;
     });
   },
@@ -334,6 +534,9 @@ const TendersModule = {
       submissionDeadline: new Date().toISOString().split('T')[0],
       openingDate: new Date().toISOString().split('T')[0],
       status: 'inPreparation',
+      tenderCode: '',
+      lotNumber: '',
+      lotLabel: '',
       linkedProductIds: [],
       documents: [
         { name: 'Cahier des Charges Original.pdf', status: 'ready' },
@@ -362,6 +565,23 @@ const TendersModule = {
 
           <form onsubmit="TendersModule.saveTender(event)" class="space-y-4 text-sm"><div class="grid md:grid-cols-2 gap-3"><label class="doc-label">ID technique (immuable)<input value="${ten.numericId||i18n.t('assignedToRecord','Attribué à l’enregistrement')}" readonly class="doc-input bg-slate-100"></label><label class="doc-label">Ordre / séquence métier<input id="ten-order" type="number" min="1" value="${ten.order||this.state.tenders.length+1}" class="doc-input"></label></div>
             <div class="p-3 rounded-xl bg-sari-blue/5 border border-sari-blue/20"><label class="doc-label">Référence ERP automatique</label><input value="${previewReference}" readonly class="doc-input font-mono-tech font-bold text-sari-blue"><p class="text-[10px] text-slate-500 mt-1">La séquence définitive est réservée lors de l’enregistrement.</p></div>
+            <div class="grid md:grid-cols-3 gap-4 p-3 rounded-xl bg-sari-lime/5 border border-sari-lime/20">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Code AO parent (regroupement des lots)</label>
+                <input type="text" id="ten-tender-code" list="ten-code-options" value="${SariUtils.escapeHtml(this.tenderCodeOf(ten))}" placeholder="Ex: AO-2026-CHU-01" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-mono-tech font-bold" />
+                <datalist id="ten-code-options">${[...new Set(this.state.tenders.map(t => this.tenderCodeOf(t)).filter(Boolean))].map(code => `<option value="${SariUtils.escapeHtml(code)}"></option>`).join('')}</datalist>
+                <p class="text-[10px] text-slate-500 mt-1">Même code + même institution pour tous les lots d’un même appel d'offre.</p>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° du lot</label>
+                <input type="text" inputmode="numeric" id="ten-lot-number" value="${SariUtils.escapeHtml(ten.lotNumber ?? this.tenderLotNumberOf(ten) ?? '')}" placeholder="1, 2, 3…" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-mono-tech" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Intitulé du lot</label>
+                <input type="text" id="ten-lot-label" value="${SariUtils.escapeHtml(ten.lotLabel || '')}" placeholder="Ex: Lot 1 — Moniteurs" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
+              </div>
+            </div>
+
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Réf / Code Appel d'Offres *</label>
@@ -446,10 +666,16 @@ const TendersModule = {
     const orig = this.state.editingId ? await window.sariDB.getById('tenders', this.state.editingId) : {};
 
     const referenceCode = orig.referenceCode || await ReferenceCodeManager.generate('CON', { date: document.getElementById('ten-deadline').value });
+    const tenderCode = document.getElementById('ten-tender-code')?.value.trim() || this.tenderCodeOf({ id, referenceCode });
+    const lotNumber = document.getElementById('ten-lot-number')?.value.trim() || '';
+    const lotLabel = document.getElementById('ten-lot-label')?.value.trim() || '';
     const payload = {
       ...orig,
       id,
       referenceCode,
+      tenderCode,
+      lotNumber,
+      lotLabel,
       order: Number(document.getElementById('ten-order').value),
       issuingOrganization: document.getElementById('ten-org').value.trim(),
       title: document.getElementById('ten-title').value.trim(),
@@ -497,7 +723,7 @@ const TendersModule = {
     await this.render();
   },
 
-  async openDetail(id){const t=await sariDB.getById('tenders',id),items=(await sariDB.getAll('checklistItems')).filter(x=>x.tenderId===id),root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge trace-status ${this.traceStatusClass(t.status)}">${SariUtils.escapeHtml(this.statusLabel(t.status))}</span><h3 class="text-xl font-extrabold mt-2" ${DynamicI18n.attributes('tenders',t.id,'title',t.title)}>${SariUtils.escapeHtml(DynamicI18n.get('tenders',t.id,'title',t.title))}</h3><p class="font-mono-tech text-sari-blue">${t.referenceCode||t.id} • Ordre ${t.order||'—'} • ID technique ${t.numericId||'—'}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="grid md:grid-cols-3 gap-3 my-4"><div class="p-3 border rounded"><small>Institution</small><b class="block">${SariUtils.escapeHtml(t.issuingOrganization)}</b></div><div class="p-3 border rounded"><small>Échéance</small><b class="block">${i18n.formatDate(t.submissionDeadline)}</b></div><div class="p-3 border rounded"><small>Checklist</small><b class="block">${items.filter(x=>x.status==='done').length}/${items.length}</b></div></div><div class="rich-content">${RichTextEditor.sanitize(t.extendedDescription||t.notes||'')}</div><footer class="flex justify-end gap-2 mt-5"><button onclick="app.closeModalRoot();TendersModule.openDocsModal('${id}')" class="sari-btn px-4 bg-slate-800 text-white">Checklist</button><button onclick="app.closeModalRoot();TendersModule.openDocumentChain('${id}')" class="sari-btn px-4 bg-sari-amber">Traçabilité</button>${auth.can('tenders','edit')?`<button onclick="app.closeModalRoot();TendersModule.openModal('${id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
+  async openDetail(id){const t=await sariDB.getById('tenders',id),items=(await sariDB.getAll('checklistItems')).filter(x=>x.tenderId===id),root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge trace-status ${this.traceStatusClass(t.status)}">${SariUtils.escapeHtml(this.statusLabel(t.status))}</span><h3 class="text-xl font-extrabold mt-2" ${DynamicI18n.attributes('tenders',t.id,'title',t.title)}>${SariUtils.escapeHtml(DynamicI18n.get('tenders',t.id,'title',t.title))}</h3><p class="font-mono-tech text-sari-blue">${t.referenceCode||t.id} • Code AO ${SariUtils.escapeHtml(this.tenderCodeOf(t) || '—')}${this.tenderLotLabelOf(t) ? ` • ${SariUtils.escapeHtml(this.tenderLotLabelOf(t))}` : ''} • Ordre ${t.order||'—'} • ID technique ${t.numericId||'—'}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="grid md:grid-cols-3 gap-3 my-4"><div class="p-3 border rounded"><small>Institution</small><b class="block">${SariUtils.escapeHtml(t.issuingOrganization)}</b></div><div class="p-3 border rounded"><small>Échéance</small><b class="block">${i18n.formatDate(t.submissionDeadline)}</b></div><div class="p-3 border rounded"><small>Checklist</small><b class="block">${items.filter(x=>x.status==='done').length}/${items.length}</b></div></div><div class="rich-content">${RichTextEditor.sanitize(t.extendedDescription||t.notes||'')}</div><footer class="flex justify-end gap-2 mt-5"><button onclick="app.closeModalRoot();TendersModule.openDocsModal('${id}')" class="sari-btn px-4 bg-slate-800 text-white">Checklist</button><button onclick="app.closeModalRoot();TendersModule.openDocumentChain('${id}')" class="sari-btn px-4 bg-sari-amber">Traçabilité</button>${auth.can('tenders','edit')?`<button onclick="app.closeModalRoot();TendersModule.openModal('${id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
   /** One traceability document: colour-coded code, translated status badge, record sheet + GED files. */
   traceDocumentCard(item, kind) {
     const code = item.referenceCode || item.id;
@@ -529,7 +755,13 @@ const TendersModule = {
   },
 
   exportCSV() {
-    SariUtils.exportToCSV(this.state.tenders, 'sari-systeme-appels-offres.csv');
+    const rows = this.state.tenders.map(t => ({
+      ...t,
+      tenderCode: this.tenderCodeOf(t),
+      lotNumber: this.tenderLotNumberOf(t) ?? t.lotNumber ?? '',
+      lotLabel: this.tenderLotLabelOf(t)
+    }));
+    SariUtils.exportToCSV(rows, 'sari-systeme-appels-offres.csv');
   },
 
   /**

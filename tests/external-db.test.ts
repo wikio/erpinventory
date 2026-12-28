@@ -156,3 +156,42 @@ describe('tender requested items / bid lines MySQL JSON columns', () => {
     expect(queries).toHaveLength(0);
   });
 });
+
+describe('tender parent code / lot MySQL columns', () => {
+  it('maps tender_code, lot_number and lot_label columns to the camel-case record fields', () => {
+    const row = { tenderCode: 'AO-2026-CHU-01', lotNumber: 2, lotLabel: 'Lot 2' };
+    expect(relationalSourceValue('tenders', row, 'tender_code')).toBe('AO-2026-CHU-01');
+    expect(relationalSourceValue('tenders', row, 'lot_number')).toBe(2);
+    expect(relationalSourceValue('tenders', row, 'lot_label')).toBe('Lot 2');
+    expect(sourceValue(row, 'tender_code')).toBe('AO-2026-CHU-01');
+  });
+
+  it('adds missing tender_code / lot_number / lot_label columns to the MySQL tenders table', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sari-db-'));
+    temporaryRoots.push(root);
+    const repository = new ExternalDatabaseManager(root);
+    const queries: string[] = [];
+    let columnRows: Array<{ name: string; dataType: string }> = [{ name: 'id', dataType: 'bigint' }, { name: 'reference_code', dataType: 'varchar' }];
+    const connection = {
+      execute: async () => [columnRows],
+      query: async (sql: string) => {
+        queries.push(sql);
+        const added = sql.match(/ADD COLUMN `(\w+)`/);
+        if (added && !columnRows.some(c => c.name === added[1])) {
+          columnRows = [...columnRows, { name: added[1], dataType: sql.includes('VARCHAR') ? 'varchar' : 'json' }];
+        }
+      }
+    };
+    await repository.ensureMySqlTenderLotColumns(connection);
+    expect(queries.some(q => q.includes('ADD COLUMN `tender_code` VARCHAR(100) NULL'))).toBe(true);
+    expect(queries.some(q => q.includes('ADD COLUMN `lot_number` VARCHAR(50) NULL'))).toBe(true);
+    expect(queries.some(q => q.includes('ADD COLUMN `lot_label` VARCHAR(255) NULL'))).toBe(true);
+    const names = (await repository.mysqlColumns(connection, 'tenders')).map((c: { name: string }) => c.name);
+    expect(names).toContain('tender_code');
+    expect(names).toContain('lot_number');
+    expect(names).toContain('lot_label');
+    queries.length = 0;
+    await repository.ensureMySqlTenderLotColumns(connection);
+    expect(queries).toHaveLength(0);
+  });
+});

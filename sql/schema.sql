@@ -164,6 +164,9 @@ CREATE TABLE `tenders` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   `title` VARCHAR(255) NOT NULL,
   `issuing_organization` VARCHAR(200) NOT NULL COMMENT 'e.g., CHU Mustapha Pacha, DSP Blida, EHS CPMC',
+  `tender_code` VARCHAR(100) NULL COMMENT 'Parent tender code shared by all lots of the same consultation',
+  `lot_number` VARCHAR(50) NULL COMMENT 'Lot number within the parent tender',
+  `lot_label` VARCHAR(255) NULL COMMENT 'Human-readable lot label',
   `category` VARCHAR(64) NOT NULL,
   `estimated_value` DECIMAL(18, 2) NOT NULL DEFAULT 0.00 COMMENT 'Estimated Budget in DZD',
   `submission_deadline` DATE NOT NULL,
@@ -176,7 +179,9 @@ CREATE TABLE `tenders` (
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX `idx_tender_status` (`status`),
   INDEX `idx_tender_deadline` (`submission_deadline`),
-  INDEX `idx_tender_org` (`issuing_organization`)
+  INDEX `idx_tender_org` (`issuing_organization`),
+  INDEX `idx_tender_parent_group` (`tender_code`, `issuing_organization`),
+  INDEX `idx_tender_lot` (`tender_code`, `lot_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Public & Private Algerian Medical Consultations / Tenders';
 
 -- 6. CUSTOMERS TABLE (Clients, Hôpitaux CHU/EHS & Pharmacies / العملاء والمستشفيات)
