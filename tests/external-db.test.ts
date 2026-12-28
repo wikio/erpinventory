@@ -121,3 +121,38 @@ describe('normalized external repository', () => {
     }
   });
 });
+
+describe('tender requested items / bid lines MySQL JSON columns', () => {
+  it('maps requested_items and bid_lines columns to the camel-case record fields', () => {
+    const row = { requestedItems: [{ designation: 'Moniteur', quantity: 2, remarks: '' }], bidLines: [{ productId: 'p1', priceMode: 'manual', unitPrice: 100 }] };
+    expect(relationalSourceValue('tenders', row, 'requested_items')).toEqual(row.requestedItems);
+    expect(relationalSourceValue('tenders', row, 'bid_lines')).toEqual(row.bidLines);
+    expect(sourceValue(row, 'requested_items')).toEqual(row.requestedItems);
+    expect(sourceValue(row, 'bid_lines')).toEqual(row.bidLines);
+  });
+
+  it('adds missing JSON columns to the MySQL tenders table and refreshes the column cache', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sari-db-'));
+    temporaryRoots.push(root);
+    const repository = new ExternalDatabaseManager(root);
+    const queries: string[] = [];
+    let columnRows: Array<{ name: string; dataType: string }> = [{ name: 'id', dataType: 'bigint' }, { name: 'reference_code', dataType: 'varchar' }];
+    const connection = {
+      execute: async () => [columnRows],
+      query: async (sql: string) => {
+        queries.push(sql);
+        if (/ADD COLUMN `requested_items`/.test(sql)) columnRows = [...columnRows, { name: 'requested_items', dataType: 'json' }];
+        if (/ADD COLUMN `bid_lines`/.test(sql)) columnRows = [...columnRows, { name: 'bid_lines', dataType: 'json' }];
+      }
+    };
+    await repository.ensureMySqlTenderJsonColumns(connection);
+    expect(queries.some(q => q.includes('ADD COLUMN `requested_items` JSON NULL'))).toBe(true);
+    expect(queries.some(q => q.includes('ADD COLUMN `bid_lines` JSON NULL'))).toBe(true);
+    const names = (await repository.mysqlColumns(connection, 'tenders')).map((c: { name: string }) => c.name);
+    expect(names).toContain('requested_items');
+    expect(names).toContain('bid_lines');
+    queries.length = 0;
+    await repository.ensureMySqlTenderJsonColumns(connection);
+    expect(queries).toHaveLength(0);
+  });
+});

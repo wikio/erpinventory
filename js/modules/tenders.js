@@ -1325,6 +1325,7 @@ const TendersModule = {
   },
 
   /** Saves the current grid as an Excel file into the tender GED (documents linked to the tender). */
+  /** Saves the current grid as an Excel file in the tender GED, with an automatic designation, then shows the tender files. */
   async saveRequestedItemsToGed() {
     const tenderId = this.state.activeItemsTenderId;
     const t = await window.sariDB.getById('tenders', tenderId);
@@ -1336,26 +1337,31 @@ const TendersModule = {
       ...rows.map(item => [item.designation, item.quantity, item.remarks])
     ]);
     const reference = t.referenceCode || t.id;
+    const now = new Date();
+    const designation = `Articles demandés — ${reference} — ${i18n.formatDate(now.toISOString())}`;
     const gedTypes = await window.sariDB.getAll('gedTypes').catch(() => []);
+    const gedType = gedTypes.find(x => x.isActive && /tender/i.test(x.id || '')) || gedTypes.find(x => x.isActive);
     const doc = {
       id: `doc-${crypto.randomUUID()}`,
-      name: `Articles-demandes-${reference}.${ext}`,
+      name: designation,
+      fileName: `Articles-demandes-${reference}.${ext}`,
       fileCode: reference,
       mimeType: blob.type || (ext === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv'),
       size: blob.size,
       data: await SariUtils.fileToDataURL(blob),
-      documentType: gedTypes.find(x => x.isActive)?.id || '',
+      documentType: gedType?.id || '',
       notes: `Grille des articles demandés de l'appel d'offre ${reference} (${rows.length} ligne(s)).`,
       tags: ['articles-demandes'],
       links: [{ recordType: 'tender', recordId: tenderId }],
       version: 1,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
       uploaderId: auth.currentUser?.id,
       uploaderName: auth.currentUser?.name
     };
     await window.sariDB.save('documents', doc);
-    app.showToast("Grille enregistrée dans la GED de l'appel d'offre.", 'success');
+    app.showToast(`« ${designation} » enregistré dans les fichiers associés de l'appel d'offre.`, 'success');
+    await DocumentManager.open('tender', tenderId, reference);
   },
 
   closeRequestedItemsModal() {

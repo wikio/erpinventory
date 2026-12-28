@@ -577,10 +577,28 @@ class ExternalDatabaseManager {
     }
   }
 
+  /** Adds the JSON columns carrying the tender grid (requested_items) and BPU lines (bid_lines) when missing. */
+  async ensureMySqlTenderJsonColumns(connection) {
+    const table = this.tableFor('tenders');
+    this.columns.delete(`mysql:${table}`);
+    const existing = (await this.mysqlColumns(connection, table)).map(column => column.name);
+    for (const column of ['requested_items', 'bid_lines']) {
+      if (existing.includes(column)) continue;
+      try {
+        await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` JSON NULL`);
+        this.log?.('info', 'mysql.tenders.column_added', `Colonne ${column} ajoutée à la table tenders (grille articles demandés / lignes BPU)`, { table, column });
+      } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || error))) this.log?.('warn', 'mysql.tenders.column_failed', `Ajout de la colonne ${column} impossible : la donnée restera dans IndexedDB`, { table, column, error: String(error?.message || error) });
+      }
+    }
+    this.columns.delete(`mysql:${table}`);
+  }
+
   async migrateMySql(storeName, records, result) {
     const table = this.tableFor(storeName);
     const connection = await this.getMySqlPool(false).getConnection();
     try {
+      if (storeName === 'tenders') await this.ensureMySqlTenderJsonColumns(connection);
       await connection.beginTransaction();
       for (const record of records) {
         await connection.query('SAVEPOINT sari_record');

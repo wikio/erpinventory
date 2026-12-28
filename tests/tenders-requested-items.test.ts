@@ -84,5 +84,9 @@ describe('BPU and requested-items exports (Excel file, PDF, GED)', () => {
     expect(tenders).toContain('SariUtils.fileToDataURL(blob)');
     expect(tenders).toContain("links: [{ recordType: 'tender', recordId: tenderId }]");
     expect(tenders).toContain('Mettre dans la GED');
+    expect(tenders).toContain('const designation = `Articles demandés — ${reference} — ${i18n.formatDate(now.toISOString())}`;');
+    expect(tenders).toContain('name: designation,');
+    expect(tenders).toContain('fileName: `Articles-demandes-${reference}.${ext}`,');
+    expect(tenders).toContain("await DocumentManager.open('tender', tenderId, reference);");
   });
 });
