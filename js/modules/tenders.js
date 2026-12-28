@@ -18,6 +18,57 @@ const TendersModule = {
     activeChecklistTenderId: null
   },
 
+  tenderStatusIds: ['watching', 'inPreparation', 'submitted', 'underEvaluation', 'won', 'lost'],
+
+  /** Status <option>s labelled in the current interface language (list filter & editor form). */
+  statusOptions(selected = '') {
+    return this.tenderStatusIds.map(status => `<option value="${status}" ${status === selected ? 'selected' : ''}>${SariUtils.escapeHtml(i18n.t(status))}</option>`).join('');
+  },
+
+  /** Translated status label: configurable document statuses first, then the UI dictionary. */
+  statusLabel(status) {
+    if (!status) return '';
+    const catalogLabel = window.OptionCatalog?.label('documentStatus', status);
+    if (catalogLabel && catalogLabel !== status) return catalogLabel;
+    const translated = i18n.t(status);
+    return translated === status ? status : translated;
+  },
+
+  /** Colour family of a status badge (traceability sheet & tender detail). */
+  traceStatusClass(status) {
+    if (['won', 'paid', 'delivered', 'invoiced', 'confirmed', 'approved', 'done'].includes(status)) return 'st-lime';
+    if (['lost', 'cancelled', 'rejected'].includes(status)) return 'st-red';
+    if (['inPreparation', 'received', 'orderPlaced'].includes(status)) return 'st-blue';
+    if (['submitted', 'quoted', 'inTransit', 'customsClearance'].includes(status)) return 'st-amber';
+    if (status === 'underEvaluation') return 'st-violet';
+    return 'st-slate';
+  },
+
+  traceStatusBadge(status) {
+    return `<span class="trace-status ${this.traceStatusClass(status)}">${SariUtils.escapeHtml(this.statusLabel(status))}</span>`;
+  },
+
+  /** Opens the corresponding record sheet (fiche) from the documentary traceability. */
+  traceOpenRecord(kind, id) {
+    app.closeModalRoot();
+    if (kind === 'purchase') {
+      if (!document.getElementById('purchase-modal')) {
+        const root = document.createElement('div');
+        root.id = 'purchase-modal';
+        document.body.appendChild(root);
+      }
+      return PurchasesModule.openDetail(id);
+    }
+    if (kind === 'sale') return SalesModule.viewOrder(id);
+    return this.openDetail(id);
+  },
+
+  /** Opens the GED files attached to a traceability document. */
+  traceOpenGed(kind, id, label) {
+    const recordType = kind === 'purchase' ? 'purchaseDocument' : kind === 'sale' ? 'order' : 'tender';
+    return DocumentManager.open(recordType, id, label);
+  },
+
   async render(containerId = 'sari-main-view') {
     const container = document.getElementById(containerId);
     if (!container) return;
@@ -131,13 +182,8 @@ const TendersModule = {
               onchange="TendersModule.handleStatusFilter(this.value)"
               class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue font-semibold"
             >
-              <option value="all">Tous les Statuts d'Appels d'Offres</option>
-              <option value="watching" ${this.state.filterStatus === 'watching' ? 'selected' : ''}>Sous Surveillance (Watching)</option>
-              <option value="inPreparation" ${this.state.filterStatus === 'inPreparation' ? 'selected' : ''}>En Préparation (In Preparation)</option>
-              <option value="submitted" ${this.state.filterStatus === 'submitted' ? 'selected' : ''}>Soumission Déposée (Submitted)</option>
-              <option value="underEvaluation" ${this.state.filterStatus === 'underEvaluation' ? 'selected' : ''}>En Évaluation (Under Evaluation)</option>
-              <option value="won" ${this.state.filterStatus === 'won' ? 'selected' : ''}>Attribué / Gagné (Won)</option>
-              <option value="lost" ${this.state.filterStatus === 'lost' ? 'selected' : ''}>Non Retenu / Perdu (Lost)</option>
+              <option value="all">${i18n.t('allStatuses', 'Tous les statuts')}</option>
+              ${this.statusOptions(this.state.filterStatus)}
             </select>
           </div>
         </div>
@@ -341,12 +387,7 @@ const TendersModule = {
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Statut Soumission *</label>
                 <select id="ten-status" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-semibold">
-                  <option value="watching" ${ten.status === 'watching' ? 'selected' : ''}>Sous Surveillance</option>
-                  <option value="inPreparation" ${ten.status === 'inPreparation' ? 'selected' : ''}>En Préparation</option>
-                  <option value="submitted" ${ten.status === 'submitted' ? 'selected' : ''}>Soumission Déposée</option>
-                  <option value="underEvaluation" ${ten.status === 'underEvaluation' ? 'selected' : ''}>En Évaluation</option>
-                  <option value="won" ${ten.status === 'won' ? 'selected' : ''}>Attribué / Gagné (Won)</option>
-                  <option value="lost" ${ten.status === 'lost' ? 'selected' : ''}>Non Retenu / Perdu (Lost)</option>
+                  ${this.statusOptions(ten.status)}
                 </select>
               </div>
             </div>
@@ -449,8 +490,36 @@ const TendersModule = {
     await this.render();
   },
 
-  async openDetail(id){const t=await sariDB.getById('tenders',id),items=(await sariDB.getAll('checklistItems')).filter(x=>x.tenderId===id),root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge">${i18n.t(t.status)}</span><h3 class="text-xl font-extrabold mt-2" ${DynamicI18n.attributes('tenders',t.id,'title',t.title)}>${SariUtils.escapeHtml(DynamicI18n.get('tenders',t.id,'title',t.title))}</h3><p class="font-mono-tech text-sari-blue">${t.referenceCode||t.id} • Ordre ${t.order||'—'} • ID technique ${t.numericId||'—'}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="grid md:grid-cols-3 gap-3 my-4"><div class="p-3 border rounded"><small>Institution</small><b class="block">${SariUtils.escapeHtml(t.issuingOrganization)}</b></div><div class="p-3 border rounded"><small>Échéance</small><b class="block">${i18n.formatDate(t.submissionDeadline)}</b></div><div class="p-3 border rounded"><small>Checklist</small><b class="block">${items.filter(x=>x.status==='done').length}/${items.length}</b></div></div><div class="rich-content">${RichTextEditor.sanitize(t.extendedDescription||t.notes||'')}</div><footer class="flex justify-end gap-2 mt-5"><button onclick="app.closeModalRoot();TendersModule.openDocsModal('${id}')" class="sari-btn px-4 bg-slate-800 text-white">Checklist</button><button onclick="app.closeModalRoot();TendersModule.openDocumentChain('${id}')" class="sari-btn px-4 bg-sari-amber">Traçabilité</button>${auth.can('tenders','edit')?`<button onclick="app.closeModalRoot();TendersModule.openModal('${id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
-  async openDocumentChain(tenderId){const tender=await sariDB.getById('tenders',tenderId),orders=(await sariDB.getAll('orders')).filter(o=>o.linkedTenderId===tenderId),purchases=(await sariDB.getAll('purchaseDocuments')).filter(d=>d.linkedTenderId===tenderId),root=document.getElementById('sari-modal-root');const stages=[{title:'Consultation',icon:'file-check-2',items:[tender]},{title:'Approvisionnement',icon:'shopping-cart',items:purchases},{title:'Vente & livraison',icon:'truck',items:orders},{title:'Clôture',icon:'badge-check',items:[...purchases,...orders].filter(x=>['paid','closed'].includes(x.status))}];root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-6xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-4"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">Traçabilité documentaire</span><h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(tender.title)}</h3><p class="font-mono-tech text-xs text-sari-blue">${tender.referenceCode||tender.id}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="trace-flow mt-6">${stages.map((stage,index)=>`<section class="trace-step" style="animation-delay:${index*.08}s"><div class="trace-node"><i data-lucide="${stage.icon}"></i><span>${index+1}</span></div><div class="trace-content"><h4>${stage.title}</h4>${stage.items.length?stage.items.map(item=>`<button onclick="${item.documentType?.startsWith('purchase')||item.documentType==='goods_receipt'?`app.closeModalRoot();PurchasesModule.openDetail('${item.id}')`:item.customerId?`app.closeModalRoot();SalesModule.openPrintModal('${item.id}','facture')`:'void 0'}" class="trace-document"><b>${item.referenceCode||item.id}</b><small>${item.status||'active'} • ${item.supplierName||item.customerName||item.issuingOrganization||''}</small></button>`).join(''):'<p class="text-xs text-slate-400">Aucun document à cette étape</p>'}</div></section>`).join('')}</div></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
+  async openDetail(id){const t=await sariDB.getById('tenders',id),items=(await sariDB.getAll('checklistItems')).filter(x=>x.tenderId===id),root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge trace-status ${this.traceStatusClass(t.status)}">${SariUtils.escapeHtml(this.statusLabel(t.status))}</span><h3 class="text-xl font-extrabold mt-2" ${DynamicI18n.attributes('tenders',t.id,'title',t.title)}>${SariUtils.escapeHtml(DynamicI18n.get('tenders',t.id,'title',t.title))}</h3><p class="font-mono-tech text-sari-blue">${t.referenceCode||t.id} • Ordre ${t.order||'—'} • ID technique ${t.numericId||'—'}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="grid md:grid-cols-3 gap-3 my-4"><div class="p-3 border rounded"><small>Institution</small><b class="block">${SariUtils.escapeHtml(t.issuingOrganization)}</b></div><div class="p-3 border rounded"><small>Échéance</small><b class="block">${i18n.formatDate(t.submissionDeadline)}</b></div><div class="p-3 border rounded"><small>Checklist</small><b class="block">${items.filter(x=>x.status==='done').length}/${items.length}</b></div></div><div class="rich-content">${RichTextEditor.sanitize(t.extendedDescription||t.notes||'')}</div><footer class="flex justify-end gap-2 mt-5"><button onclick="app.closeModalRoot();TendersModule.openDocsModal('${id}')" class="sari-btn px-4 bg-slate-800 text-white">Checklist</button><button onclick="app.closeModalRoot();TendersModule.openDocumentChain('${id}')" class="sari-btn px-4 bg-sari-amber">Traçabilité</button>${auth.can('tenders','edit')?`<button onclick="app.closeModalRoot();TendersModule.openModal('${id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
+  /** One traceability document: colour-coded code, translated status badge, record sheet + GED files. */
+  traceDocumentCard(item, kind) {
+    const code = item.referenceCode || item.id;
+    const party = item.supplierName || item.customerName || item.issuingOrganization || '';
+    const date = item.documentDate || item.createdAt || '';
+    return `<div class="trace-document trace-${kind}">
+      <button type="button" class="trace-doc-main" title="${i18n.t('openRecordSheet', 'Ouvrir la fiche')}" onclick="TendersModule.traceOpenRecord('${kind}','${item.id}')">
+        <span class="trace-code">${SariUtils.escapeHtml(code)}</span>
+        <span class="trace-meta">${this.traceStatusBadge(item.status || 'active')}${party ? `<span class="trace-party">${SariUtils.escapeHtml(party)}</span>` : ''}${date ? `<span class="trace-party">${i18n.formatDate(date)}</span>` : ''}</span>
+      </button>
+      <button type="button" class="trace-doc-ged" title="${i18n.t('openGedFiles', 'Fichiers GED')} • ${SariUtils.escapeHtml(code)}" aria-label="${i18n.t('openGedFiles', 'Fichiers GED')}" onclick="TendersModule.traceOpenGed('${kind}','${item.id}','${SariUtils.escapeHtml(code)}')"><i data-lucide="paperclip"></i></button>
+    </div>`;
+  },
+
+  async openDocumentChain(tenderId) {
+    const tender = await sariDB.getById('tenders', tenderId);
+    if (!tender) return;
+    const orders = (await sariDB.getAll('orders')).filter(o => o.linkedTenderId === tenderId);
+    const purchases = (await sariDB.getAll('purchaseDocuments')).filter(d => d.linkedTenderId === tenderId);
+    const root = document.getElementById('sari-modal-root');
+    const stages = [
+      { title: i18n.t('traceStepConsultation', 'Consultation'), icon: 'file-check-2', items: [{ ...tender, _kind: 'tender' }] },
+      { title: i18n.t('traceStepSupply', 'Approvisionnement'), icon: 'shopping-cart', items: purchases.map(d => ({ ...d, _kind: 'purchase' })) },
+      { title: i18n.t('traceStepSalesDelivery', 'Vente & livraison'), icon: 'truck', items: orders.map(o => ({ ...o, _kind: 'sale' })) },
+      { title: i18n.t('traceStepClosing', 'Clôture'), icon: 'badge-check', items: [...purchases.map(d => ({ ...d, _kind: 'purchase' })), ...orders.map(o => ({ ...o, _kind: 'sale' }))].filter(x => ['paid', 'closed'].includes(x.status)) }
+    ];
+    root.innerHTML = `<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-6xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-4"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('documentaryTraceability', 'Traçabilité documentaire')}</span><h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(tender.title)}</h3><p class="trace-code">${SariUtils.escapeHtml(tender.referenceCode || tender.id)}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="trace-flow mt-6">${stages.map((stage, index) => `<section class="trace-step" style="animation-delay:${index * .08}s"><div class="trace-node"><i data-lucide="${stage.icon}"></i><span>${index + 1}</span></div><div class="trace-content"><h4>${stage.title}</h4>${stage.items.length ? stage.items.map(item => this.traceDocumentCard(item, item._kind)).join('') : `<p class="text-xs text-slate-400">${i18n.t('noDocumentAtThisStage', 'Aucun document à cette étape')}</p>`}</div></section>`).join('')}</div></div></div>`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
 
   exportCSV() {
     SariUtils.exportToCSV(this.state.tenders, 'sari-systeme-appels-offres.csv');
@@ -700,13 +769,13 @@ const TendersModule = {
     modalEl.innerHTML = `<div class="fixed inset-0 z-50 flex items-center justify-center p-3 sari-modal-backdrop"><div class="sari-tile w-full max-w-4xl bg-white dark:bg-slate-900 shadow-2xl max-h-[94vh] overflow-hidden flex flex-col">
       <header class="p-5 border-b sari-grid-pattern flex justify-between"><div><span class="text-[10px] font-black text-sari-blue uppercase tracking-widest">Dossier interactif • ${SariUtils.escapeHtml(t.id)}</span><h3 class="font-extrabold text-xl">${SariUtils.escapeHtml(t.title)}</h3><div class="flex items-center gap-3 mt-2"><div class="w-56 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden"><div class="h-full bg-sari-lime-dark transition-all" style="width:${progress}%"></div></div><b class="text-xs text-sari-lime-dark">${completed}/${items.length} terminés (${progress}%)</b></div></div><button onclick="TendersModule.closeDocsModal()" aria-label="Fermer"><i data-lucide="x"></i></button></header>
       <div class="p-5 overflow-y-auto space-y-3">${items.length ? items.map(item => this.checklistRow(item, canWrite)).join('') : `<div class="p-8 text-center border-2 border-dashed rounded-xl text-slate-400"><i data-lucide="list-plus" class="w-8 h-8 mx-auto"></i><p class="font-bold mt-2">Checklist vide</p><p class="text-xs">Ajoutez un élément ou appliquez un modèle.</p></div>`}</div>
-      <footer class="p-4 border-t flex flex-col sm:flex-row justify-between gap-3">${canWrite?`<form onsubmit="TendersModule.addChecklistItem(event)" class="flex flex-1 flex-col sm:flex-row gap-2"><input id="check-new-label" class="doc-input flex-1" placeholder="Nouvel élément…" required><input id="check-new-due" type="date" class="doc-input sm:w-40"><button class="sari-btn px-4 bg-sari-blue text-white text-xs"><i data-lucide="plus" class="w-4 h-4"></i>Ajouter</button></form>`:''}<button onclick="DocumentManager.open('tender','${t.id}','${SariUtils.escapeHtml(t.id)}')" class="sari-btn px-4 py-2 bg-slate-800 text-white text-xs"><i data-lucide="folder-open" class="w-4 h-4"></i>Documents du dossier</button></footer>
+      <footer class="p-4 border-t flex flex-col sm:flex-row justify-between gap-3">${canWrite?`<form onsubmit="TendersModule.addChecklistItem(event)" class="check-add-form"><input id="check-new-label" class="doc-input check-add-label" placeholder="Nouvel élément…" required><input id="check-new-due" type="date" class="doc-input check-add-date"><button class="sari-btn px-4 bg-sari-blue text-white text-xs"><i data-lucide="plus" class="w-4 h-4"></i>Ajouter</button></form>`:''}<button onclick="DocumentManager.open('tender','${t.id}','${SariUtils.escapeHtml(t.id)}')" class="sari-btn px-4 py-2 bg-slate-800 text-white text-xs"><i data-lucide="folder-open" class="w-4 h-4"></i>Documents du dossier</button></footer>
     </div></div>`;
     if (typeof lucide !== 'undefined') lucide.createIcons();
   },
 
   checklistRow(item, canWrite) {
-    const statuses = [{id:'todo',label:'À faire'},{id:'in_progress',label:'En cours'},{id:'done',label:'Terminé'},{id:'not_applicable',label:'Non applicable'}];
+    const statuses = ['todo', 'in_progress', 'done', 'not_applicable'].map(id => ({ id, label: i18n.t(id) }));
     const docCount = this.state.documents.filter(d => (d.links||[]).some(l=>l.recordType==='checklistItem'&&l.recordId===item.id)).length;
     return `<article class="p-3 rounded-xl border bg-slate-50 dark:bg-slate-800/60 grid grid-cols-1 md:grid-cols-[1fr_150px_130px_auto] gap-3 items-center"><div><h4 class="font-bold text-sm ${item.status==='done'?'line-through opacity-60':''}">${SariUtils.escapeHtml(item.label)}</h4><p class="text-xs text-slate-500 mt-1">${SariUtils.escapeHtml(item.notes||'Sans notes')}</p></div><select onchange="TendersModule.updateChecklistStatus('${item.id}',this.value)" class="doc-input" ${canWrite?'':'disabled'}>${statuses.map(s=>`<option value="${s.id}" ${s.id===item.status?'selected':''}>${s.label}</option>`).join('')}</select><div class="text-xs"><i data-lucide="calendar" class="w-3 h-3 inline"></i> ${item.dueDate?i18n.formatDate(item.dueDate):'Sans échéance'}</div><div class="flex justify-end gap-1"><button onclick="DocumentManager.open('checklistItem','${item.id}','${SariUtils.escapeHtml(item.label)}')" class="doc-action relative"><i data-lucide="paperclip" class="w-4 h-4"></i>${docCount}</button>${canWrite?`<button onclick="TendersModule.editChecklistItem('${item.id}')" class="doc-action"><i data-lucide="pencil" class="w-4 h-4"></i></button><button onclick="TendersModule.deleteChecklistItem('${item.id}')" class="doc-action text-red-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`:''}</div></article>`;
   },

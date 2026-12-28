@@ -269,6 +269,12 @@ const TRANSLATIONS = {
     delivered: "Livré (BL Émis)",
     invoiced: "Facturé",
     paid: "Payé",
+    closed: "Clôturé",
+    draft: "Brouillon",
+    todo: "À faire",
+    in_progress: "En cours",
+    done: "Terminé",
+    not_applicable: "Non applicable",
 
     // Messages
     noDataFound: "Aucun enregistrement ne correspond à vos critères de recherche.",
@@ -416,6 +422,12 @@ const TRANSLATIONS = {
     delivered: "تم التسليم (BL)",
     invoiced: "تمت الفوترة",
     paid: "مدفوع",
+    closed: "مغلق",
+    draft: "مسودة",
+    todo: "للقيام به",
+    in_progress: "قيد التنفيذ",
+    done: "منجز",
+    not_applicable: "لا ينطبق",
 
     // Messages
     noDataFound: "لم يتم العثور على سجلات تطابق معايير البحث.",
@@ -563,6 +575,12 @@ const TRANSLATIONS = {
     delivered: "Delivered (BL Issued)",
     invoiced: "Invoiced",
     paid: "Paid",
+    closed: "Closed",
+    draft: "Draft",
+    todo: "To do",
+    in_progress: "In progress",
+    done: "Done",
+    not_applicable: "Not applicable",
 
     // Messages
     noDataFound: "No records found matching your filter criteria.",
@@ -592,6 +610,9 @@ Object.assign(TRANSLATIONS.fr,reportKeysFr);Object.assign(TRANSLATIONS.ar,report
 Object.assign(TRANSLATIONS.fr,{documentTypeFilter:'Type de document',allDocumentTypes:'Tous les types de documents',paymentMethod:'Mode de règlement',salesStatistics:'Statistiques des ventes',recognizedRevenue:'Chiffre d’affaires reconnu',documentCount:'Nombre de documents',averageOrderValue:'Panier moyen',topProduct:'Produit vedette',monthlyTrend:'Tendance mensuelle',documentLifecycle:'Cycle de vie du document',lifecycleEvents:'événement(s)',lifecycleEvent:'Événement',viewLifecycle:'Voir le processus complet',purchaseWorkflow:'Workflow des achats',country:'Pays',allCountries:'Tous les pays',notes:'Notes',loadingModule:'Chargement du module',documentNotFound:'Document introuvable.',close:'Fermer'});
 Object.assign(TRANSLATIONS.en,{documentTypeFilter:'Document type',allDocumentTypes:'All document types',paymentMethod:'Payment method',salesStatistics:'Sales statistics',recognizedRevenue:'Recognized revenue',documentCount:'Document count',averageOrderValue:'Average order value',topProduct:'Top product',monthlyTrend:'Monthly trend',documentLifecycle:'Document lifecycle',lifecycleEvents:'event(s)',lifecycleEvent:'Event',viewLifecycle:'View full process',purchaseWorkflow:'Purchase workflow',country:'Country',allCountries:'All countries',notes:'Notes',loadingModule:'Loading module',documentNotFound:'Document not found.',close:'Close'});
 Object.assign(TRANSLATIONS.ar,{documentTypeFilter:'نوع الوثيقة',allDocumentTypes:'كل أنواع الوثائق',paymentMethod:'طريقة الدفع',salesStatistics:'إحصائيات المبيعات',recognizedRevenue:'رقم الأعمال المعترف به',documentCount:'عدد الوثائق',averageOrderValue:'متوسط قيمة الطلب',topProduct:'المنتج الأكثر مبيعاً',monthlyTrend:'الاتجاه الشهري',documentLifecycle:'دورة حياة الوثيقة',lifecycleEvents:'حدث',lifecycleEvent:'حدث',viewLifecycle:'عرض المسار الكامل',purchaseWorkflow:'مسار المشتريات',country:'البلد',allCountries:'كل البلدان',notes:'ملاحظات',loadingModule:'تحميل الوحدة',documentNotFound:'الوثيقة غير موجودة.',close:'إغلاق'});
+Object.assign(TRANSLATIONS.fr,{documentaryTraceability:'Traçabilité documentaire',traceStepConsultation:'Consultation',traceStepSupply:'Approvisionnement',traceStepSalesDelivery:'Vente & livraison',traceStepClosing:'Clôture',noDocumentAtThisStage:'Aucun document à cette étape',openRecordSheet:'Ouvrir la fiche',openGedFiles:'Fichiers GED'});
+Object.assign(TRANSLATIONS.ar,{documentaryTraceability:'التتبع الوثائقي',traceStepConsultation:'الاستشارة',traceStepSupply:'التموين',traceStepSalesDelivery:'البيع والتسليم',traceStepClosing:'الإغلاق',noDocumentAtThisStage:'لا توجد وثائق في هذه المرحلة',openRecordSheet:'فتح البطاقة',openGedFiles:'ملفات GED'});
+Object.assign(TRANSLATIONS.en,{documentaryTraceability:'Document traceability',traceStepConsultation:'Consultation',traceStepSupply:'Procurement',traceStepSalesDelivery:'Sales & delivery',traceStepClosing:'Closing',noDocumentAtThisStage:'No document at this stage',openRecordSheet:'Open the record',openGedFiles:'GED files'});
 Object.assign(TRANSLATIONS.fr,{startDate:'Date début',endDate:'Date fin',customer:'Client',allCustomers:'Tous les clients',purchaseStatistics:'Statistiques avancées des achats',purchaseSpendTrend:'Dépenses et performance fournisseurs',supplier:'Fournisseur',allSuppliers:'Tous les fournisseurs',status:'Statut',allStatuses:'Tous les statuts',totalSpend:'Dépenses totales',averagePurchase:'Achat moyen',topSupplier:'Fournisseur principal',topPurchasedProduct:'Produit le plus acheté',taxInspectionOffice:'Inspection fiscale',paymentProof:'Preuve de paiement',remainingBalance:'Solde restant'});
 Object.assign(TRANSLATIONS.en,{startDate:'Start date',endDate:'End date',customer:'Customer',allCustomers:'All customers',purchaseStatistics:'Advanced purchase statistics',purchaseSpendTrend:'Spend and supplier performance',supplier:'Supplier',allSuppliers:'All suppliers',status:'Status',allStatuses:'All statuses',totalSpend:'Total spend',averagePurchase:'Average purchase',topSupplier:'Top supplier',topPurchasedProduct:'Top purchased product',taxInspectionOffice:'Tax inspection office',paymentProof:'Payment proof',remainingBalance:'Remaining balance'});
 Object.assign(TRANSLATIONS.fr,{technicalIdImmutable:'ID technique (immuable)',technicalId:'ID technique',businessOrder:'Ordre / séquence métier',orderLabel:'Ordre',expected:'Attendu',counted:'Compté',variance:'Écart',searchSelectLot:'Rechercher ou sélectionner un numéro de lot',selectLotTraceability:'Sélectionnez un numéro de lot pour afficher sa traçabilité et sa conformité',selectAll:'Tout sélectionner',searchSelectProduct:'Rechercher ou sélectionner un produit'});
