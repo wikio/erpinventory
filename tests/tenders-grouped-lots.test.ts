@@ -6,6 +6,7 @@ const source = (file: string) => readFileSync(join(process.cwd(), file), 'utf8')
 const tendersSource = source('js/modules/tenders.js');
 const stylesSource = source('css/styles.css');
 const externalSource = source('external-db.js');
+const iconSetSource = source('src/icon-set.ts');
 
 /** Loads the browser module with minimal stubs so the grouping helpers can be exercised functionally. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -213,6 +214,13 @@ describe('consultations list UI (grouped view wiring)', () => {
     expect(stylesSource).toContain('.tender-action-btn,.tender-group-toggle{display:inline-flex;align-items:center;justify-content:center;width:2.75rem;height:2.75rem;min-width:2.75rem;min-height:2.75rem;');
     expect(stylesSource).toContain('.tender-action-btn svg,.tender-group-toggle svg{width:1.25rem;height:1.25rem;flex:0 0 auto}');
     expect(tenders).toContain('tender-actions-head');
+  });
+
+  it('registers chevron-up (and the other grouped-list icons) in the curated Lucide set', () => {
+    // Cause of the invisible upward arrow: createIcons only knows icons listed in src/icon-set.ts.
+    for (const icon of ['ChevronUp', 'ChevronDown', 'Layers', 'CornerDownRight', 'FolderTree', 'ListTree', 'ClipboardCopy', 'ClipboardPaste', 'FolderDown', 'PencilLine']) {
+      expect(iconSetSource).toContain(`  ${icon},`);
+    }
   });
 
   it('persists lot number/designation to MySQL (tender_code/lot_number/lot_label columns)', () => {
