@@ -387,7 +387,7 @@ ALTER TABLE `configurable_options` ADD COLUMN IF NOT EXISTS `template_html_i18n_
 CREATE TABLE IF NOT EXISTS `shareholders` (
   `id` BIGINT UNSIGNED NOT NULL PRIMARY KEY, `legacy_uid` VARCHAR(255) UNIQUE,
   `reference_code` VARCHAR(150) UNIQUE, `display_order` INT DEFAULT 0,
-  `name` VARCHAR(200) NOT NULL, `type` VARCHAR(40), `national_id` VARCHAR(100),
+  `name` VARCHAR(200) NOT NULL, `type` VARCHAR(40), `function` VARCHAR(100), `national_id` VARCHAR(100),
   `email` VARCHAR(180), `phone` VARCHAR(60), `address` VARCHAR(500),
   `parts` DECIMAL(18,4) DEFAULT 0, `capital_value` DECIMAL(18,2) DEFAULT 0,
   `status` VARCHAR(32), `notes_html` MEDIUMTEXT, `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
