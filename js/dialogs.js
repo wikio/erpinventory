@@ -19,7 +19,7 @@ const DialogManager = {
       if (typeof lucide !== 'undefined') lucide.createIcons(); setTimeout(() => root.querySelector('input,textarea,select')?.focus(), 50);
     });
   },
-  resolveAutocomplete(input,name){const list=document.getElementById(input.getAttribute('list')),option=[...(list?.options||[])].find(x=>x.value===input.value),hidden=input.form?.elements[name];if(hidden)hidden.value=option?.dataset.code||'';input.setCustomValidity(option?'':'Sélectionnez une valeur dans la liste.');},
+  resolveAutocomplete(input,name){const list=document.getElementById(input.getAttribute('list')),option=[...(list?.options||[])].find(x=>x.value===input.value),hidden=input.form?.elements[name];if(hidden)hidden.value=option?.dataset.code||'';input.setCustomValidity(!input.value||option?'':'Sélectionnez une valeur dans la liste.');},
   confirm(message, options = {}) { return this.open({ title: options.title || 'Confirmation', message, confirmText: options.confirmText || 'Confirmer', danger: options.danger !== false, icon: 'help-circle' }); },
   alert(message, options = {}) { return this.open({ title: options.title || 'Information', message, fields: [], confirmText: 'Fermer', cancelText: 'Fermer', icon: options.icon || 'info' }); },
   form(title, fields, options = {}) { return this.open({ title, fields, message: options.message || '', confirmText: options.confirmText || 'Enregistrer', danger: options.danger || false, wide: options.wide ?? fields.length >= 4 }); }
