@@ -92,9 +92,9 @@ const InventoryModule = {
                 value="${this.state.searchQuery}"
                 oninput="InventoryModule.state.searchQuery=this.value" onkeydown="SariUtils.searchKeyHandler(event,()=>InventoryModule.render())"
                 placeholder="${i18n.t('searchProducts')}" data-i18n-placeholder="searchProducts"
-                class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue"
+                class="w-full ps-10 pe-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue"
               />
-              <i data-lucide="search" class="absolute right-3 top-2.5 text-slate-400 text-xs"></i>
+              <i data-lucide="search" class="absolute left-3 top-2.5 text-slate-400 text-xs pointer-events-none"></i>
             </div>
           </div>
 
