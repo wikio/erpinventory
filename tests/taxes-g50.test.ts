@@ -88,8 +88,9 @@ describe('official G50 generation (principal / annexe registers)', () => {
       expect(registerEditor).toContain(field);
     }
     const moduleSource = taxes();
-    expect(moduleSource).toContain('register?.wilaya');
-    expect(moduleSource).toContain('register?.directionImpots');
+    expect(moduleSource).toContain('fiscalRegister?.wilaya');
+    expect(moduleSource).toContain('fiscalRegister?.directionImpots');
+    expect(moduleSource).toContain('resolveFiscalIdentifiersAt');
     expect(moduleSource).toContain('Direction des Impôts de');
     expect(moduleSource).toContain('Inspection des impôts de');
     expect(moduleSource).toContain('Recette des impôts de');

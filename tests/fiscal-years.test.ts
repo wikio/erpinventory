@@ -244,7 +244,9 @@ describe('application wiring', () => {
     // The route registry entry is what makes navigate('fiscalYears') resolve to
     // the module instead of falling back to the dashboard.
     expect(app).toContain("'documentDetail', 'bankAccountDetail', 'fiscalYears'");
-    expect(app).toContain("items:['reports','fiscalYears','ged','taxes','cnas','casnos']");
+    expect(app).toContain("items:['taxes','cnas','casnos','fiscalYears']");
+    expect(app).toContain("{id:'fiscalite'");
+    expect(app).toContain('sidebar-menu-search');
     expect(app).toContain('FiscalYearManager');
     const html = source('index.html');
     expect(html).toContain('id="sari-fiscal-year-selector"');

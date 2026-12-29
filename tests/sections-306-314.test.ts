@@ -145,7 +145,9 @@ describe('section 310 — payslip NIF / NAI / NIS / RC from settings and trade r
     expect(payslips).toContain('NAI');
     expect(source('js/db.js')).toContain("id:'trade-register-main'");
     expect(source('js/db.js')).toContain("nai:'1602409876'");
-    expect(source('js/modules/commerce-direction.js')).toContain('name:\'nai\'');
+    expect(source('js/modules/commerce-direction.js')).toContain('id="rc-nai"');
+    expect(source('js/modules/commerce-direction.js')).toContain('rcNaiPicked');
+    expect(source('js/modules/commerce-direction.js')).toContain('rcInspectionPicked');
     expect(source('sql/migrations/010_payslip_reference_fiscal.sql')).toContain('ADD COLUMN `rc_id`');
     expect(source('external-db.js')).toContain("rc_id: 'trade_registers'");
   });

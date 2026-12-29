@@ -664,7 +664,7 @@ const SettingsModule = {
             <!-- Fiscal & Legal Identifiers (Algeria) -->
             <div class="space-y-4">
               <h4 class="text-xs font-bold uppercase tracking-wider text-sari-lime-dark border-b pb-2">${i18n.t('fiscalBankIdentifiers','Identifiants fiscaux & bancaires (Algérie)')}</h4>
-              <div class="p-3 rounded-xl border bg-sari-blue/5"><div class="flex justify-between gap-2 items-start"><label class="block text-xs font-bold mb-1">Registre de commerce géré par la Direction de Commerce</label><button type="button" onclick="SettingsModule.openTradeRegisterManager()" class="doc-action"><i data-lucide="landmark"></i>Gérer les RC</button></div>${ManagedAutocomplete.html({id:'cfg-rc-autocomplete',items:this.state.tradeRegisters.filter(item=>item.status==='active'),selected:this.state.tradeRegisters.some(item=>item.id===s.selectedTradeRegisterId)?s.selectedTradeRegisterId:(this.state.tradeRegisters.find(item=>item.isDefault)?.id||this.state.tradeRegisters.find(item=>item.registerKind==='principal')?.id||''),required:false,labelFor:item=>`${item.registerNumber||item.referenceCode||item.id} — ${item.legalName||''}${item.registerKind==='principal'?' • Principal':''}${item.isDefault?' • Par défaut':''}`,valueFor:item=>item.id,onChange:"SettingsModule.applyTradeRegister(document.getElementById('cfg-rc-autocomplete').value)"})}<small class="text-slate-500">Liste issue directement de Direction de Commerce → Registres de commerce. La sélection préremplit les champs ci-dessous; ils restent modifiables.</small><label class="flex items-center gap-2 mt-3 text-xs font-bold"><input id="cfg-show-fiscal-hr" type="checkbox" ${s.showFiscalOnHrDocuments!==false?'checked':''}> Afficher par défaut les informations fiscales sur les documents RH</label></div>
+              <div class="p-3 rounded-xl border bg-sari-blue/5"><div class="flex justify-between gap-2 items-start"><label class="block text-xs font-bold mb-1">Registre de commerce géré par la Direction de Commerce</label><button type="button" onclick="SettingsModule.openTradeRegisterManager()" class="doc-action"><i data-lucide="landmark"></i>Gérer les RC</button></div>${ManagedAutocomplete.html({id:'cfg-rc-autocomplete',items:this.state.tradeRegisters.filter(item=>item.status==='active'),selected:this.state.tradeRegisters.some(item=>item.id===s.selectedTradeRegisterId)?s.selectedTradeRegisterId:(this.state.tradeRegisters.find(item=>item.isDefault)?.id||this.state.tradeRegisters.find(item=>item.registerKind==='principal')?.id||''),required:false,labelFor:item=>`${item.registerNumber||item.referenceCode||item.id} — ${item.legalName||''}${item.registerKind==='principal'?' • Principal':''}${item.isDefault?' • Par défaut':''}`,valueFor:item=>item.id,onChange:"SettingsModule.applyTradeRegister(document.getElementById('cfg-rc-autocomplete').value)"})}<small class="text-slate-500">Liste issue directement de Direction de Commerce → Registres de commerce. La sélection préremplit les champs ci-dessous; ils restent modifiables.</small><label class="flex items-center gap-2 mt-3 text-xs font-bold"><input id="cfg-show-fiscal-hr" type="checkbox" ${s.showFiscalOnHrDocuments!==false?'checked':''}> Afficher par défaut les informations fiscales sur les documents RH</label><label class="doc-label mt-3">Changement des informations fiscales du RC<select id="cfg-fiscal-mismatch" class="doc-input mt-1"><option value="alert" ${(s.fiscalMismatchBehavior||'alert')==='alert'?'selected':''}>Alerter par modal (choix : infos du document ou dernières infos du RC)</option><option value="document" ${s.fiscalMismatchBehavior==='document'?'selected':''}>Automatique : informations à la date du document</option><option value="latest" ${s.fiscalMismatchBehavior==='latest'?'selected':''}>Automatique : dernières informations du RC</option></select><small class="text-slate-400">Quand les identifiants fiscaux d’un RC ont changé (historique daté dans Direction de Commerce → RC), chaque document utilise les informations valides à sa propre date, sauf choix contraire.</small></label></div>
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">${i18n.t('taxIdNumber','NIF (Numéro d’identification fiscale)')}</label>
@@ -995,6 +995,7 @@ const SettingsModule = {
       selectedTradeRegisterId: document.getElementById('cfg-rc-autocomplete')?.value || '',
       fiscalSource: document.getElementById('cfg-rc-autocomplete')?.value ? 'rc' : 'auto',
       showFiscalOnHrDocuments: document.getElementById('cfg-show-fiscal-hr')?.checked!==false,
+      fiscalMismatchBehavior: document.getElementById('cfg-fiscal-mismatch')?.value||'alert',
       nif: document.getElementById('cfg-nif').value.trim(),
       rc: document.getElementById('cfg-rc').value.trim(),
       ai: document.getElementById('cfg-ai').value.trim(),
@@ -1406,7 +1407,7 @@ const SettingsModule = {
 
   async recalculateAllLotCodes() {
     if (auth.currentRole !== 'admin') return app.showToast('Accès Administrateur requis.', 'error');
-    if (!confirm('Script (admin) : recalculer le code de référence de TOUS les lots selon le masque LOT actuel ? Les codes auto-générés (gelés) seront mis à jour au nouveau format, en local et dans MySQL (synchro).')) return;
+    if (!await DialogManager.confirm('Script (admin) : recalculer le code de référence de TOUS les lots selon le masque LOT actuel ? Les codes auto-générés (gelés) seront mis à jour au nouveau format, en local et dans MySQL (synchro).')) return;
     const lots = await sariDB.getAll('productLots');
     const products = await sariDB.getAll('products');
     const productById = new Map(products.map(item => [item.id, item]));
@@ -1431,7 +1432,7 @@ const SettingsModule = {
     if (auth.currentRole !== 'admin') return app.showToast('Accès Administrateur requis.', 'error');
     const categories = (await sariDB.getAll('productCategories')).slice().sort((a, b) => String(a.order ?? a.code ?? '').localeCompare(String(b.order ?? b.code ?? ''), undefined, { numeric: true }) || String(a.name?.fr || '').localeCompare(String(b.name?.fr || '')));
     if (!categories.length) return app.showToast('Aucune catégorie produit.', 'error');
-    if (!confirm(`Script (admin) : renuméroter les ${categories.length} catégories produit en 01, 02, … sans doublon ? Les produits référencent la catégorie par son ID (inchangé) ; seuls le code et l'ordre changent, en local et dans MySQL (synchro).`)) return;
+    if (!await DialogManager.confirm(`Script (admin) : renuméroter les ${categories.length} catégories produit en 01, 02, … sans doublon ? Les produits référencent la catégorie par son ID (inchangé) ; seuls le code et l'ordre changent, en local et dans MySQL (synchro).`)) return;
     let fixed = 0;
     for (let index = 0; index < categories.length; index += 1) {
       const nextCode = String(index + 1).padStart(2, '0');

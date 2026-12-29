@@ -46,6 +46,70 @@ export function resolveFiscalIdentifiers(settings: Record<string, unknown> = {},
   };
 }
 
+export interface FiscalHistoryEntry {
+  eventDate?: string;
+  snapshot?: Record<string, unknown> | null;
+}
+
+export interface FiscalResolution extends FiscalIdentifiers {
+  /** Register snapshot actually used (history version at the document date, or the current register). */
+  register: Record<string, unknown> | null;
+  /** Effective date of the snapshot used ('' when the current register applies without history). */
+  snapshotDate: string;
+  /** True when the fiscal identifiers valid at the document date differ from the current register. */
+  changed: boolean;
+}
+
+const fiscalKey = (register: Record<string, unknown> | null, key: string): string =>
+  String(register?.[key] ?? (key === 'nai' ? register?.ai : undefined) ?? '').trim();
+
+/**
+ * Pick the trade-register snapshot valid on `asOfDate` from its history
+ * (latest event on or before that date; earliest snapshot when the document
+ * predates every entry). Falls back to the current register when there is
+ * no usable history.
+ */
+export function fiscalSnapshotAt(
+  register: Record<string, unknown> | null,
+  history: FiscalHistoryEntry[] = [],
+  asOfDate = ''
+): FiscalSnapshotSelection {
+  const entries = (history || [])
+    .filter((entry) => entry && entry.snapshot && entry.eventDate)
+    .map((entry) => ({ date: String(entry.eventDate).slice(0, 10), snapshot: entry.snapshot as Record<string, unknown> }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (!register || !entries.length) return { register, snapshotDate: '', changed: false };
+  const asOf = String(asOfDate || '').slice(0, 10);
+  const eligible = asOf ? entries.filter((entry) => entry.date <= asOf) : [];
+  const picked = eligible.length ? eligible[eligible.length - 1] : entries[0];
+  const keys = ['nif', 'nai', 'nis', 'registerNumber'];
+  const changed = keys.some((key) => fiscalKey(picked.snapshot, key) !== fiscalKey(register, key));
+  return { register: picked.snapshot, snapshotDate: picked.date, changed };
+}
+
+export interface FiscalSnapshotSelection {
+  register: Record<string, unknown> | null;
+  snapshotDate: string;
+  changed: boolean;
+}
+
+/**
+ * Resolve the fiscal identifiers of a trade register as they were valid on
+ * `asOfDate`, using its dated history snapshots. `changed` tells callers
+ * that the identifiers differ from the register's current ones, so they can
+ * ask the user (or follow the configured behaviour) before printing.
+ */
+export function resolveFiscalIdentifiersAt(
+  settings: Record<string, unknown> = {},
+  register: Record<string, unknown> | null = null,
+  history: FiscalHistoryEntry[] = [],
+  asOfDate = ''
+): FiscalResolution {
+  const selection = fiscalSnapshotAt(register, history, asOfDate);
+  const base = resolveFiscalIdentifiers(settings, selection.register || register);
+  return { ...base, register: selection.register || register, snapshotDate: selection.snapshotDate, changed: selection.changed };
+}
+
 export function calculatePayslip(input: PayslipAmounts) {
   const gross=['baseSalary','seniorityAllowance','performanceBonus','otherBonuses','transportAllowance','housingAllowance','mealAllowance','overtimeAmount','otherAllowances','workedHolidayAmount'].reduce((sum,key)=>sum+amount(input[key as keyof PayslipAmounts]),0);
   const cnasEmployee=input.cnasEmployee===undefined?Math.round(gross*.09*100)/100:amount(input.cnasEmployee);

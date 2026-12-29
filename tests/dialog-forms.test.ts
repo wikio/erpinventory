@@ -46,8 +46,8 @@ describe('shared dialog forms (readable, responsive, charter-styled)', () => {
       expect(moduleSource).toContain(`'${code}'`);
     }
     // The legalForm field is a select with help text, not a free-text input.
-    expect(moduleSource).toContain("name:'legalForm'");
-    expect(moduleSource).toContain("type:'select',value:old.legalForm");
+    expect(moduleSource).toContain('id="rc-legalForm"');
+    expect(moduleSource).toContain('legalFormOptions(old.legalForm');
     expect(moduleSource).toContain('legalFormHelp');
     expect(moduleSource).toContain('selectLegalForm');
     // Legacy free-text values are preserved as a selectable option.
