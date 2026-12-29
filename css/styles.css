@@ -737,11 +737,15 @@ h2 { font-size: clamp(1.15rem, calc(1rem + .6vw), 1.5rem); }
 @media(max-width:640px){.payslip-editor-section .doc-label{grid-template-columns:1fr}.payslip-consultation-body{padding:.8rem}.payslip-info-panel dl{grid-template-columns:1fr}.payslip-print-default{width:100%;min-height:0;padding:1rem}.payslip-print-grid{grid-template-columns:1fr}}
 
 /* Consultation-style one-page payslip print sheet (compact typography) */
-.payslip-print-sheet{width:100%;max-width:190mm;margin:0 auto;background:#fff;color:#0f172a;font-family:'Plus Jakarta Sans','IBM Plex Sans Arabic',Arial,sans-serif;font-size:10.5px;line-height:1.35;padding:5mm 5mm 3mm;box-sizing:border-box}
-.pps-header{border-bottom:2px solid #009cc5;padding-bottom:7px;margin-bottom:9px}
-.pps-badge{display:inline-block;background:#052e3b;color:#fff;font-size:8px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:4px}
-.pps-header h1{font-size:15px;font-weight:900;margin:3px 0 1px}
-.pps-header p{margin:0;font-size:10px;color:#334155}
+.payslip-print-sheet{width:100%;background:#fff;color:#0f172a;font-family:'Plus Jakarta Sans','IBM Plex Sans Arabic',Arial,sans-serif;font-size:10.5px;line-height:1.35;padding:4mm;box-sizing:border-box}
+.pps-head{border-bottom:2px solid #009cc5;padding-bottom:6px;margin-bottom:8px;text-align:center}
+.pps-company{display:flex;align-items:center;gap:8px;text-align:left}
+.pps-company img{max-width:120px;max-height:36px;object-fit:contain}
+.pps-company-name{display:block;font-size:12px;font-weight:800}
+.pps-company small{display:block;font-size:8px;color:#64748b;line-height:1.35}
+.pps-title{font-size:23px;font-weight:900;letter-spacing:.03em;text-transform:uppercase;margin:5px 0 1px}
+.pps-subtitle{margin:0;font-size:11px;font-weight:700;color:#0f172a}
+.pps-meta{margin:1px 0 0;font-size:9.5px;color:#64748b}
 .pps-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:9px}
 .pps-kpi{border:1px solid #cbd5e1;border-radius:6px;padding:5px 7px;background:#f0f9ff}
 .pps-kpi small{display:block;font-size:7.5px;letter-spacing:.06em;text-transform:uppercase;color:#64748b;font-weight:700}
@@ -765,6 +769,9 @@ h2 { font-size: clamp(1.15rem, calc(1rem + .6vw), 1.5rem); }
 .pps-fiscal b{font-size:10px;overflow-wrap:anywhere}
 .pps-qr{display:flex;justify-content:flex-end;margin-top:4px}
 .payslip-print-sheet table{font-size:9.5px}
+.payslip-print-sheet .payslip-grid-table td,.payslip-print-sheet .payslip-grid-table th{padding:1.1mm 1.5mm!important}
+.payslip-print-sheet .payslip-grid-table td:first-child,.payslip-print-sheet .payslip-grid-table th:first-child{width:auto}
+.payslip-print-sheet .payslip-grid-table td:last-child,.payslip-print-sheet .payslip-grid-table th:last-child{width:auto}
 @media print{.payslip-print-sheet{padding:0;max-width:none}}
 
 /* Universal phone/tablet containment and adaptive typography. */
