@@ -1231,7 +1231,8 @@ const SettingsModule = {
     else if (action.type === 'create_document') params = `<select data-param="targetType" class="doc-input" ${dis}>${[['purchase_invoice', 'Facture achat'], ['purchase_order', 'Commande achat'], ['goods_receipt', 'Bon de réception'], ['sales_delivery', 'Bon de livraison'], ['sales_invoice', 'Facture vente'], ['sales_order', 'Commande vente']].map(([value, label]) => `<option value="${value}" ${action.targetType === value ? 'selected' : ''}>${label}</option>`).join('')}</select><span class="text-xs text-slate-400">Brouillon créé depuis la pièce courante, une seule fois.</span>`;
     else if (action.type === 'set_status') params = txt('targetStatus', action.targetStatus, 'Nouveau statut (ex : received, closed, paid)', 'min-w-[180px]');
     const helpBtn = ['notify_email', 'notify_webhook'].includes(action.type) ? `<button type="button" class="sari-btn px-2 py-1 bg-slate-200 dark:bg-slate-700 text-xs" onclick="SettingsModule.showProcessHelp(this)">Modèle & aide</button>` : '';
-    return `<div class="process-action-row" data-type="${action.type}">
+    return `<div class="process-action-row" data-type="${action.type}" ondragover="SettingsModule.dragOverProcessAction(event)">
+      <span class="process-drag-handle" title="Glisser pour réordonner les sous-étapes de cette étape" draggable="true" ondragstart="SettingsModule.dragStartProcessAction(event)" ondragend="SettingsModule.dragEndProcessAction(event)">⋮⋮</span>
       <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sari-blue/10 text-sari-blue shrink-0"><i data-lucide="${meta.icon}" class="w-5 h-5"></i></span>
       <b class="text-sm text-slate-700 dark:text-slate-200">${meta.label}</b>
       <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-action-enabled h-5 w-5" style="accent-color:#009CC5" ${action.enabled === false ? '' : 'checked'} ${dis}>Active</label>
@@ -1247,8 +1248,7 @@ const SettingsModule = {
     const cfg = ProcessConfig.normalize(this.state.settings?.productProcess || {});
     const typeOptions = Object.entries(this.processActionMeta()).map(([value, meta]) => `<option value="${value}">${meta.label}</option>`).join('');
     const stepsHtml = cfg.steps.map((step, index) => `
-      <div class="process-step-row" data-step-key="${step.key}" ondragover="SettingsModule.dragOverProcessStep(event)" style="animation-delay:${index * 70}ms;border-inline-start:6px solid ${SariUtils.escapeHtml(step.color || '#009CC5')}">
-        <span class="process-drag-handle" title="Glisser pour réordonner les étapes" draggable="true" ondragstart="SettingsModule.dragStartProcessStep(event)" ondragend="SettingsModule.dragEndProcessStep(event)">⋮⋮</span>
+      <div class="process-step-row" data-step-key="${step.key}" style="animation-delay:${index * 70}ms;border-inline-start:6px solid ${SariUtils.escapeHtml(step.color || '#009CC5')}">
         <div class="flex-1 min-w-[180px]">
           <b class="text-sm text-slate-800 dark:text-white">${SariUtils.escapeHtml(step.label?.[i18n.currentLang] || step.label?.fr || step.key)}</b>
           <span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-500 ms-1">${step.key}</span>
@@ -1282,7 +1282,7 @@ const SettingsModule = {
       ${scriptsCard}
       <section class="sari-tile p-6">
         <h3 class="font-extrabold text-lg">Processus produits, lots & commercial</h3>
-        <p class="text-sm text-slate-500 mt-1">Suite commerciale complète : Devis → Commande → Réception / Bon de livraison → Facture → Paiement. Chaque étape possède ses <b>sous-étapes (actions)</b> configurables : notification interne, e-mail, appel API webhook, entrée/sortie de stock, création de lots, création de document si absent, changement de statut. Glissez les étapes par la poignée ⋮⋮ pour changer l'ordre logique.</p>
+        <p class="text-sm text-slate-500 mt-1">Suite commerciale complète : Devis → Commande → Réception / Bon de livraison → Facture → Paiement. Chaque étape possède ses <b>sous-étapes (actions)</b> configurables : notification interne, e-mail, appel API webhook, entrée/sortie de stock, création de lots, création de document si absent, changement de statut. Les étapes principales gardent un ordre fixe ; glissez les <b>sous-étapes</b> par leur poignée ⋮⋮ pour changer leur ordre d'exécution dans l'étape.</p>
         <p class="text-xs text-slate-400 mt-2">Les jetons <b>{{referenceCode}}</b>, <b>{{stepKey}}</b>, <b>{{total}}</b>, <b>{{currency}}</b>, <b>{{supplierName}}</b>, <b>{{customerName}}</b>, <b>{{status}}</b>, <b>{{date}}</b>, <b>{{documentType}}</b>, <b>{{documentId}}</b>, <b>{{itemsCount}}</b> sont remplacés automatiquement dans les URL, corps et messages selon la pièce en cours.</p>
       </section>
       <section class="sari-tile p-6">
@@ -1345,30 +1345,27 @@ const SettingsModule = {
   },
 
   closeProcessHelp() { const root = document.getElementById('pp-help-modal'); if (root) root.innerHTML = ''; },
-  _ppDraggedRow: null,
-  dragStartProcessStep(event) {
-    const row = event.currentTarget.closest('.process-step-row');
-    this._ppDraggedRow = row;
+  _ppDraggedAction: null,
+  dragStartProcessAction(event) {
+    const row = event.currentTarget.closest('.process-action-row');
+    this._ppDraggedAction = row;
     row?.classList.add('dragging');
-    if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', 'process-step'); } catch (_) {} try { if (row && event.dataTransfer.setDragImage) event.dataTransfer.setDragImage(row, 12, 12); } catch (_) {} }
+    if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', 'process-action'); } catch (_) {} try { if (row && event.dataTransfer.setDragImage) event.dataTransfer.setDragImage(row, 12, 12); } catch (_) {} }
   },
-  dragOverProcessStep(event) {
+  dragOverProcessAction(event) {
     event.preventDefault();
-    const row = event.currentTarget.closest('.process-step-row');
-    const dragged = this._ppDraggedRow;
-    if (!row || !dragged || row === dragged || !row.parentNode) return;
-    document.querySelectorAll('.process-step-row.drag-over').forEach(el => { if (el !== row) el.classList.remove('drag-over'); });
-    row.classList.add('drag-over');
+    const row = event.currentTarget.closest('.process-action-row');
+    const dragged = this._ppDraggedAction;
+    // Sub-steps can only be reordered within their own main step.
+    if (!row || !dragged || row === dragged || row.parentNode !== dragged.parentNode) return;
     const rect = row.getBoundingClientRect();
     if (event.clientY > rect.top + rect.height / 2) row.parentNode.insertBefore(dragged, row.nextSibling);
     else row.parentNode.insertBefore(dragged, row);
   },
-  dragEndProcessStep() {
-    this._ppDraggedRow?.classList.remove('dragging');
-    document.querySelectorAll('.process-step-row.drag-over').forEach(el => el.classList.remove('drag-over'));
-    this._ppDraggedRow = null;
+  dragEndProcessAction() {
+    this._ppDraggedAction?.classList.remove('dragging');
+    this._ppDraggedAction = null;
   },
-
   async saveProductProcess(event) {
     event.preventDefault();
     if (!auth.can('settings', 'edit')) return app.showToast('Accès non autorisé.', 'error');

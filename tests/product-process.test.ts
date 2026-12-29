@@ -269,8 +269,10 @@ describe('process configuration wiring (source)', () => {
   it('exposes the Processus tab with drag & drop steps and save', () => {
     expect(settingsSource).toContain("setTab('productProcess')");
     expect(settingsSource).toContain('renderProductProcessTab');
-    expect(settingsSource).toContain('dragStartProcessStep');
-    expect(settingsSource).toContain('dragOverProcessStep');
+    expect(settingsSource).toContain('dragStartProcessAction');
+    expect(settingsSource).toContain('dragOverProcessAction');
+    expect(settingsSource).not.toContain('dragStartProcessStep');
+    expect(settingsSource).toContain('réordonner les sous-étapes');
     expect(settingsSource).toContain('saveProductProcess');
     expect(settingsSource).toContain('window.ProcessConfig = ProcessConfig');
     expect(stylesSource).toContain('.process-step-row');

@@ -775,3 +775,7 @@ body{font-size:max(14px,1rem)}label,.doc-label{font-size:max(14px,.8125rem)}.sar
 @keyframes processStepIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 
 .process-action-row{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.55rem .75rem;border:1px dashed color-mix(in srgb,#009CC5 45%,transparent);border-radius:.8rem;background:color-mix(in srgb,#009CC5 5%,transparent);animation:processStepIn .3s ease both}
+
+.process-action-row.dragging{opacity:.45;outline:2px dashed #009CC5;outline-offset:2px}
+.process-action-row .process-drag-handle{cursor:grab}
+.process-action-row .process-drag-handle:active{cursor:grabbing}
