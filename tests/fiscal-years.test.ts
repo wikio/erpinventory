@@ -251,7 +251,11 @@ describe('application wiring', () => {
     expect(app).toContain('navigateDeep');
     expect(app).toContain('syncDeepNav');
     expect(app).toContain('data-nav-sub');
-    for (const mod of ['taxes', 'cnas', 'casnos', 'commerce-direction', 'company-minutes']) {
+    for (const mod of ['taxes', 'cnas', 'casnos']) {
+      expect(source(`js/modules/${mod}.js`)).not.toContain('sari-deep-tabs');
+      expect(source(`js/modules/${mod}.js`)).toContain(`syncDeepNav('${mod}')`);
+    }
+    for (const mod of ['commerce-direction', 'company-minutes']) {
       expect(source(`js/modules/${mod}.js`)).toContain('sari-deep-tabs');
     }
     expect(app).toContain('sidebar-menu-search');
