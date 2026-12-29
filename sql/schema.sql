@@ -450,6 +450,26 @@ CREATE TABLE IF NOT EXISTS `casnos_payments` (
   INDEX `idx_casnos_payment_declaration` (`declaration_uid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `cnas_declaration_history` (
+  `id` BIGINT UNSIGNED NOT NULL PRIMARY KEY, `legacy_uid` VARCHAR(255) UNIQUE,
+  `reference_code` VARCHAR(150), `declaration_uid` VARCHAR(255) NOT NULL,
+  `action` VARCHAR(32), `changed_at` DATETIME,
+  `period` VARCHAR(30), `status` VARCHAR(32), `amount_due` DECIMAL(18,2) DEFAULT 0,
+  `snapshot_json` JSON, `payload_json` JSON,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP, `updated_at` TIMESTAMP NULL,
+  INDEX `idx_cnas_declaration_history` (`declaration_uid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `casnos_declaration_history` (
+  `id` BIGINT UNSIGNED NOT NULL PRIMARY KEY, `legacy_uid` VARCHAR(255) UNIQUE,
+  `reference_code` VARCHAR(150), `declaration_uid` VARCHAR(255) NOT NULL,
+  `action` VARCHAR(32), `changed_at` DATETIME,
+  `period` VARCHAR(30), `status` VARCHAR(32), `amount_due` DECIMAL(18,2) DEFAULT 0,
+  `snapshot_json` JSON, `payload_json` JSON,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP, `updated_at` TIMESTAMP NULL,
+  INDEX `idx_casnos_declaration_history` (`declaration_uid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `social_accounts` (
   `id` BIGINT UNSIGNED NOT NULL PRIMARY KEY, `legacy_uid` VARCHAR(255) UNIQUE,
   `reference_code` VARCHAR(150) UNIQUE, `display_order` INT DEFAULT 0,

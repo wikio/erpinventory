@@ -6,10 +6,12 @@
 
 class SariDB {
   // Previous schema marker retained for migration diagnostics: version = 21
+  // version 24 adds the cnasDeclarationHistory / casnosDeclarationHistory stores
+  // (full change history of CNAS/CASNOS declarations — every save/delete appends a snapshot).
   // version 23 adds the companyTypes store (configurable company/legal types).
   // version 22 adds the fiscalYears / fiscalYearReports stores (logical
   // separation of commercial pieces by fiscal year, see docs/fiscal-years.md).
-  constructor(dbName = 'SariSystemeDB', version = 23) {
+  constructor(dbName = 'SariSystemeDB', version = 24) {
     this.dbName = dbName;
     this.version = version;
     this.db = null;
@@ -71,7 +73,7 @@ class SariDB {
           'salesStages', 'productLots', 'stockMovements', 'inventoryCounts',
           'importProfiles', 'apiTokens', 'apiEndpoints', 'logisticsStatuses', 'incoterms', 'paymentTransactions', 'reportAnnotations',
           'entityTranslations', 'translationTexts', 'gedCategories', 'gedModules', 'gedTags', 'gedTypes', 'configurableOptions', 'userProfiles', 'recordSequences', 'barcodeLabelSettings',
-          'cnasDeclarations', 'cnasPayments', 'casnosDeclarations', 'casnosPayments', 'shareholders', 'shareholderHistory', 'companyRegisters', 'socialAccounts', 'companyMinutes', 'tradeRegisters', 'tradeRegisterHistory', 'commerceRequests', 'payslips',
+          'cnasDeclarations', 'cnasPayments', 'cnasDeclarationHistory', 'casnosDeclarations', 'casnosPayments', 'casnosDeclarationHistory', 'shareholders', 'shareholderHistory', 'companyRegisters', 'socialAccounts', 'companyMinutes', 'tradeRegisters', 'tradeRegisterHistory', 'commerceRequests', 'payslips',
           'leaveTypes', 'publicHolidays', 'leaveRequests', 'workedHolidays', 'paymentTypes', 'employmentContracts', 'ruleAcceptances', 'conflictDeclarations', 'workRules', 'occasionalWorkers', 'workerAssignments', 'onboardingStates', 'positionFunctions', 'workCertificates', 'certificateTemplates', 'contractTemplates', 'conflictDeclarationTemplates', 'jobPositions',
           'fiscalYears', 'fiscalYearReports'
         ];

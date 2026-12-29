@@ -108,6 +108,7 @@ const STORE_TABLES = Object.freeze({
   barcodeLabelSettings: 'barcode_label_settings',
   cnasDeclarations: 'cnas_declarations', cnasPayments: 'cnas_payments',
   casnosDeclarations: 'casnos_declarations', casnosPayments: 'casnos_payments',
+  cnasDeclarationHistory: 'cnas_declaration_history', casnosDeclarationHistory: 'casnos_declaration_history',
   shareholders: 'shareholders', shareholderHistory: 'shareholder_history', companyRegisters: 'company_registers',
   socialAccounts: 'social_accounts', companyMinutes: 'company_minutes', tradeRegisters: 'trade_registers',
   tradeRegisterHistory: 'trade_register_history', commerceRequests: 'commerce_requests', payslips: 'payslips',
