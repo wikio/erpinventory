@@ -249,6 +249,11 @@ describe('application wiring', () => {
     expect(app).toContain("tab:'tradeRegisters'");
     expect(app).toContain("run:'manageInspections'");
     expect(app).toContain('navigateDeep');
+    expect(app).toContain('syncDeepNav');
+    expect(app).toContain('data-nav-sub');
+    for (const mod of ['taxes', 'cnas', 'casnos', 'commerce-direction', 'company-minutes']) {
+      expect(source(`js/modules/${mod}.js`)).toContain('sari-deep-tabs');
+    }
     expect(app).toContain('sidebar-menu-search');
     expect(app).toContain('FiscalYearManager');
     const html = source('index.html');

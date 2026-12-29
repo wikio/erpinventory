@@ -234,7 +234,7 @@ class SariApp {
       {id:'directionCommerce',key:'menuDirectionCommerce',label:i18n.t('menuDirectionCommerce','Direction de Commerce'),icon:'building-2',hideModules:['commerceDirection','companyMinutes'],entries:[
         {key:'menuTradeRegisters',fallback:'Registres de commerce',module:'commerceDirection',tab:'tradeRegisters'},
         {key:'menuSocialAccounts',fallback:'Comptes sociaux',module:'commerceDirection',tab:'socialAccounts'},
-        {key:'menuMinutes',fallback:'Procès-verbaux',module:'companyMinutes'}]},
+        {key:'menuMinutes',fallback:'Procès-verbaux',module:'companyMinutes',tab:'minutes'}]},
       {id:'fiscalite',key:'menuFiscaliteAlgerienne',label:i18n.t('menuFiscaliteAlgerienne','Fiscalité algérienne'),icon:'landmark',hideModules:['taxes'],entries:[
         {key:'menuTaxInspections',fallback:'Inspections fiscales',module:'taxes',run:'manageInspections'},
         {key:'menuG50',fallback:'G50',module:'taxes',tab:'g50'},
@@ -258,7 +258,7 @@ class SariApp {
     const saved=JSON.parse(localStorage.getItem('sari_submenus')||'{}');
     const searchBox=document.createElement('div');searchBox.className='sidebar-menu-search';searchBox.innerHTML=`<i data-lucide="search" class="w-4 h-4"></i><input id="sidebar-menu-search" type="search" placeholder="${i18n.t('menuSearch','Rechercher un menu, une action…')}" autocomplete="off"><button type="button" class="sidebar-menu-clear" title="Effacer" hidden><i data-lucide="x" class="w-3.5 h-3.5"></i></button>`;root.prepend(searchBox);
     groups.forEach(group=>{const wrapper=document.createElement('div');wrapper.className='sidebar-submenu';wrapper.dataset.menuGroup=group.id;const expanded=saved[group.id]!==false;wrapper.innerHTML=`<button class="sidebar-submenu-toggle sari-sidebar-item w-full" aria-expanded="${expanded}" title="${group.label}"><i data-lucide="${group.icon}" class="w-4 h-4"></i><span class="sari-nav-label" data-i18n="${group.key}">${group.label}</span><i data-lucide="chevron-down" class="submenu-chevron w-3 h-3"></i></button><div class="sidebar-submenu-items ${expanded?'':'collapsed'}"></div>`;const items=wrapper.querySelector('.sidebar-submenu-items');(group.items||[]).forEach(module=>{const item=root.querySelector(`[data-nav-item="${module}"]`);if(item){item.classList.add('sidebar-child-item');items.appendChild(item);}});
-    (group.entries||[]).forEach(entry=>{const btn=document.createElement('button');btn.type='button';btn.className='sari-sidebar-item sidebar-child-item w-full';btn.dataset.navItem=entry.module;btn.innerHTML=`<span class="sari-nav-label">${i18n.t(entry.key,entry.fallback)}</span>`;btn.onclick=()=>this.navigateDeep(entry.module,entry.tab||'',entry.run||'');items.appendChild(btn);});
+    (group.entries||[]).forEach(entry=>{const btn=document.createElement('button');btn.type='button';btn.className='sari-sidebar-item sidebar-child-item w-full';btn.dataset.navItem=entry.module;btn.dataset.navModule=entry.module;btn.dataset.navSub=entry.run?('run:'+entry.run):('tab:'+(entry.tab||''));btn.innerHTML=`<span class="sari-nav-label">${i18n.t(entry.key,entry.fallback)}</span>`;btn.onclick=()=>this.navigateDeep(entry.module,entry.tab||'',entry.run||'');items.appendChild(btn);});
     (group.hideModules||[]).forEach(module=>{const item=root.querySelector(`[data-nav-item="${module}"]`);if(item){item.classList.add('sidebar-source-hidden');item.style.display='none';}});wrapper.querySelector('.sidebar-submenu-toggle').onclick=()=>this.toggleSubmenu(group.id);root.appendChild(wrapper);});
     const emptyMsg=document.createElement('div');emptyMsg.className='sidebar-menu-empty';emptyMsg.textContent=i18n.t('menuSearchEmpty','Aucun menu trouvé');emptyMsg.hidden=true;root.appendChild(emptyMsg);const searchInput=searchBox.querySelector('#sidebar-menu-search'),clearBtn=searchBox.querySelector('.sidebar-menu-clear');searchInput.addEventListener('input',()=>this.onMenuSearch(searchInput.value));clearBtn.onclick=()=>{searchInput.value='';this.onMenuSearch('');searchInput.focus();};
     root.querySelectorAll('.sidebar-section-label').forEach(label=>label.remove());this.refreshNavigationTooltips();if(typeof lucide!=='undefined')lucide.createIcons();
@@ -267,7 +267,8 @@ class SariApp {
   toggleSubmenu(id){const group=document.querySelector(`[data-menu-group="${id}"]`),items=group?.querySelector('.sidebar-submenu-items');if(!items)return;const collapsed=items.classList.toggle('collapsed');group.querySelector('.sidebar-submenu-toggle').setAttribute('aria-expanded',String(!collapsed));const saved=JSON.parse(localStorage.getItem('sari_submenus')||'{}');saved[id]=!collapsed;localStorage.setItem('sari_submenus',JSON.stringify(saved));}
 
   moduleObject(moduleName){return ({taxes:window.TaxesModule,cnas:window.CNASModule,casnos:window.CASNOSModule,commerceDirection:window.CommerceDirectionModule,companyMinutes:window.CompanyMinutesModule})[moduleName]||null;}
-  async navigateDeep(moduleName,tab='',run=''){await this.navigate(moduleName);const mod=this.moduleObject(moduleName);try{if(run&&mod&&typeof mod[run]==='function')await mod[run]();else if(tab&&mod&&mod.state){mod.state.tab=tab;await mod.render();}}catch(error){console.warn('[navigateDeep]',error);}this.closeMobileSidebar();}
+  async navigateDeep(moduleName,tab='',run=''){this._deepSelection={module:moduleName,key:run?('run:'+run):('tab:'+(tab||''))};await this.navigate(moduleName);const mod=this.moduleObject(moduleName);try{if(run&&mod&&typeof mod[run]==='function')await mod[run]();else if(tab&&mod&&mod.state){mod.state.tab=tab;await mod.render();}}catch(error){console.warn('[navigateDeep]',error);}this.syncDeepNav(moduleName);this._deepSelection=null;this.closeMobileSidebar();}
+  syncDeepNav(moduleName){const mod=this.moduleObject(moduleName);let key='';if(this._deepSelection&&this._deepSelection.module===moduleName)key=this._deepSelection.key;else if(mod&&mod.state&&mod.state.tab)key='tab:'+mod.state.tab;document.querySelectorAll('[data-nav-sub]').forEach(el=>{const match=el.getAttribute('data-nav-module')===moduleName&&el.getAttribute('data-nav-sub')===key;el.classList.toggle('active',match);if(match){const group=el.closest('.sidebar-submenu');if(group){group.querySelector('.sidebar-submenu-items')?.classList.remove('collapsed');group.querySelector('.sidebar-submenu-toggle')?.setAttribute('aria-expanded','true');}}});}
   onMenuSearch(query){const q=String(query||'').trim().toLowerCase(),saved=JSON.parse(localStorage.getItem('sari_submenus')||'{}');let anyVisible=false;document.querySelectorAll('#mobile-sidebar [data-nav-item]').forEach(item=>{if(item.classList.contains('sidebar-source-hidden')){item.style.display='none';return;}const label=(item.querySelector('.sari-nav-label')?.textContent||item.dataset.navItem||'').toLowerCase();const show=!q||label.includes(q)||String(item.dataset.navItem||'').toLowerCase().includes(q);item.style.display=show?'':'none';if(show)anyVisible=true;});document.querySelectorAll('#mobile-sidebar [data-menu-group]').forEach(group=>{const itemsEl=group.querySelector('.sidebar-submenu-items'),visible=[...group.querySelectorAll('[data-nav-item]')].some(item=>item.style.display!=='none');group.style.display=!q||visible?'':'none';if(itemsEl)itemsEl.classList.toggle('collapsed',q?false:saved[group.dataset.menuGroup]===false);group.querySelector('.sidebar-submenu-toggle')?.setAttribute('aria-expanded',String(q?visible:!itemsEl?.classList.contains('collapsed')));});const empty=document.querySelector('.sidebar-menu-empty');if(empty)empty.hidden=!q||anyVisible;const clear=document.querySelector('.sidebar-menu-clear');if(clear)clear.hidden=!q;}
   refreshNavigationTooltips(){document.querySelectorAll('[data-nav-item]').forEach(item=>{const label=item.querySelector('.sari-nav-label')?.textContent.trim()||item.dataset.navItem;item.title=label;item.setAttribute('aria-label',label);});}
 
@@ -373,6 +374,7 @@ class SariApp {
 
     // Highlight sidebar menu items
     document.querySelectorAll('[data-nav-item]').forEach(el => {
+      if (el.hasAttribute('data-nav-sub')) return;
       const navModule = el.getAttribute('data-nav-item');
       if (navModule === moduleName) {
         el.classList.add('active');
@@ -401,6 +403,7 @@ class SariApp {
       }
     }
     if (mod && typeof mod.render === 'function') await mod.render('sari-main-view');
+    this.syncDeepNav(moduleName);
     await new Promise(resolve => requestAnimationFrame(resolve));
 
     this.enhanceSearchInputs();
