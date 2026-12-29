@@ -110,6 +110,24 @@ describe('LOT reference mask (configurable like the existing types)', () => {
     expect(manager.render(definition, 3, { date: '2026-01-15', subType: '1' })).toBe('LOT-2026-01-00003');
   });
 
+  it('links the lot code to the product SKU via the {PRODUCT} token', () => {
+    const { manager, definition } = loadReferenceCodeManager('SARI-LOT-{PRODUCT}-{SEQ}');
+    expect(manager.render(definition, 7, { productCode: 'PPE-MSK-050' })).toBe('SARI-LOT-PPE-MSK-050-00007');
+  });
+
+  it('supports the full product reference via {PRODUCTREF} and sanitises values', () => {
+    const { manager, definition } = loadReferenceCodeManager('LOT-{PRODUCTREF}-{SEQ}');
+    expect(manager.render(definition, 3, { productRef: 'SARI-PRO01-00042' })).toBe('LOT-SARI-PRO01-00042-00003');
+    const other = loadReferenceCodeManager('SARI-LOT-{PRODUCT}-{SEQ}');
+    expect(other.manager.render(other.definition, 1, { productCode: 'ppe msk/050' })).toBe('SARI-LOT-PPEMSK050-00001');
+    expect(other.manager.render(other.definition, 1, {})).toBe('SARI-LOT-NA-00001');
+  });
+
+  it('exposes the product category code as {SUBTYPE} in lot masks', () => {
+    const { manager, definition } = loadReferenceCodeManager('SARI-LOT{SUBTYPE}-{PRODUCT}-{SEQ}');
+    expect(manager.render(definition, 9, { subType: '01', productCode: 'PPE-MSK-050' })).toBe('SARI-LOT01-PPE-MSK-050-00009');
+  });
+
   it('generate() consumes the LOT preview sequence', async () => {
     const { manager } = loadReferenceCodeManager();
     expect(await manager.generate('LOT', { date: '2026-03-05' })).toBe('SARI-LOT26-00001');
@@ -152,7 +170,11 @@ describe('lot number auto-generation in the lot form', () => {
 
 describe('LOT type wiring (types list, derivation, MySQL)', () => {
   it('derives the LOT reference for productLots from the manufacturing date', () => {
-    expect(dbSource).toContain("storeName==='productLots'){code='LOT';context.date=record.manufacturingDate||record.createdAt;}");
+    expect(dbSource).toContain("storeName==='productLots'){code='LOT';context.date=record.manufacturingDate||record.createdAt;");
+    // The lot context carries the linked product code/reference and its category sub-type.
+    expect(dbSource).toContain("context.productCode=product?.sku||product?.referenceCode||''");
+    expect(dbSource).toContain("context.productRef=product?.referenceCode||''");
+    expect(dbSource).toContain("context.subType=category?.code||'01'");
   });
 
   it('seeds LOT for fresh databases and creates it for existing ones', () => {

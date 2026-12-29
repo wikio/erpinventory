@@ -13,13 +13,17 @@ const ReferenceCodeManager = {
     // employee's own reference-code sequence (EMP type, 5 digits).
     const paytype=String(context.paymentType || 'MO').replace(/[^a-z]/gi,'').toUpperCase().padEnd(2,'X').slice(0,2);
     const empseq=this.pad(context.employeeSequence ?? sequence, 5);
+    // Product-linked tokens (lot codes): {PRODUCT} = product SKU/code, {PRODUCTREF} = full product reference.
+    const productCode=String(context.productCode||context.product||'').replace(/[^a-z0-9\-]/gi,'').toUpperCase()||'NA';
+    const productRef=String(context.productRef||'').replace(/[^a-z0-9\-]/gi,'').toUpperCase()||productCode;
     // Fiscal-year tokens (docs/fiscal-years.md): {FY} = fiscal year code, {SEQ} restarts per fiscal year.
     const fiscalYear=String(context.fiscalYearCode||context.fiscalYear||yyyy).trim();
     return String(def.mask || '{PREFIX}{YY}-{SEQ}')
       .replaceAll('{PREFIX}',def.code).replaceAll('{YY}',yy).replaceAll('{YYYY}',yyyy).replaceAll('{FY}',fiscalYear).replaceAll('{FISCAL_YEAR}',fiscalYear).replaceAll('{MM}',mm).replaceAll('{DD}',dd)
       .replaceAll('{SEQ}',this.pad(sequence,def.sequenceMinDigits)).replaceAll('{SUBTYPE}',subtype)
       .replaceAll('{COUNTRY3}',country).replaceAll('{TEMPLATE3}',template).replaceAll('{REGISTRY}',registry)
-      .replaceAll('{PAYTYPE}',paytype).replaceAll('{EMPSEQ}',empseq);
+      .replaceAll('{PAYTYPE}',paytype).replaceAll('{EMPSEQ}',empseq)
+      .replaceAll('{PRODUCTREF}',productRef).replaceAll('{PRODUCT}',productCode);
   },
   async preview(code, context = {}) {
     const def=await this.getDefinition(code); if(!def)return `${code}-${Date.now()}`;
