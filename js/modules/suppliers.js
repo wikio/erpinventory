@@ -8,6 +8,8 @@ const SuppliersModule = {
   state: {
     suppliers: [],
     filterType: 'all',
+    filterCompanyType: 'all',
+    companyTypes: [],
     filterCountry: 'all',
     searchQuery: '',
     editingId: null
@@ -18,7 +20,7 @@ const SuppliersModule = {
     if (!container) return;
 
     this.state.suppliers = await window.sariDB.getAll('suppliers');
-    [this.state.purchaseDocuments,this.state.supplierTypes,this.state.countries] = await Promise.all(['purchaseDocuments','supplierTypes','countries'].map(s=>sariDB.getAll(s)));
+    [this.state.purchaseDocuments,this.state.supplierTypes,this.state.companyTypes,this.state.countries] = await Promise.all(['purchaseDocuments','supplierTypes','companyTypes','countries'].map(s=>sariDB.getAll(s)));
     this.renderView(container);
   },
 
@@ -57,7 +59,7 @@ const SuppliersModule = {
         </div>
 
         <!-- Filter Bar -->
-        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Recherche Fournisseur</label>
             <input 
@@ -81,6 +83,13 @@ const SuppliersModule = {
           <div>
             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">${i18n.t('country','Pays')}</label>
             <select onchange="SuppliersModule.handleCountryFilter(this.value)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue"><option value="all">${i18n.t('allCountries','Tous les pays')}</option>${this.countryOptions()}</select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Type d’entreprise</label>
+            <select onchange="SuppliersModule.handleCompanyTypeFilter(this.value)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue">
+              <option value="all">Tous les types d’entreprise</option>
+              ${(this.state.companyTypes||[]).filter(x=>x.isActive).map(x=>`<option value="${x.id}" ${this.state.filterCompanyType===x.id?'selected':''}>${x.name?.[i18n.currentLang]||x.name?.fr}</option>`).join('')}
+            </select>
           </div>
         </div>
 
@@ -123,8 +132,9 @@ const SuppliersModule = {
                     </td>
                     <td class="p-3">
                       <span class="sari-badge ${badgeColor}">
-                        ${s.type}
+                        ${(()=>{const r=(this.state.supplierTypes||[]).find(x=>x.id===s.type);return r?(r.name?.[i18n.currentLang]||r.name?.fr||s.type):(s.type||'—');})()}
                       </span>
+                      ${s.companyType?`<div class="mt-1"><span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">${SariUtils.escapeHtml((()=>{const r=(this.state.companyTypes||[]).find(x=>x.id===s.companyType);return r?(r.name?.[i18n.currentLang]||r.name?.fr||s.companyType):s.companyType;})())}</span></div>`:''}
                       <div class="text-xs font-mono-tech font-bold mt-1 text-slate-600 dark:text-slate-300">
                         Devise: <strong class="text-sari-blue">${s.currency}</strong>
                       </div>
@@ -183,6 +193,7 @@ const SuppliersModule = {
   getFilteredSuppliers() {
     return this.state.suppliers.filter(s => {
       if (this.state.filterType !== 'all' && s.type !== this.state.filterType) return false;
+      if (this.state.filterCompanyType !== 'all' && s.companyType !== this.state.filterCompanyType) return false;
       if(this.state.filterCountry!=='all'&&this.supplierCountryCode(s)!==this.state.filterCountry)return false;
       if (!SariUtils.matchesAdvancedSearch(s,this.state.searchQuery,['referenceCode','name','country','certifications','richDetails'])) return false;
       return true;
@@ -196,6 +207,11 @@ const SuppliersModule = {
 
   handleTypeFilter(val) {
     this.state.filterType = val;
+    this.render();
+  },
+
+  handleCompanyTypeFilter(val) {
+    this.state.filterCompanyType = val;
     this.render();
   },
   handleCountryFilter(val){this.state.filterCountry=val;this.render();},
@@ -241,10 +257,14 @@ const SuppliersModule = {
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Type de Fournisseur</label>
                 ${ManagedAutocomplete.html({id:'sup-type',items:(this.state.supplierTypes||[]).filter(x=>x.isActive),selected:sup.type||'',valueFor:x=>x.id,labelFor:x=>x.name?.[i18n.currentLang]||x.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Type d’entreprise</label>
+                ${ManagedAutocomplete.html({id:'sup-company-type',items:(this.state.companyTypes||[]).filter(x=>x.isActive),selected:sup.companyType||'',valueFor:x=>x.id,labelFor:x=>x.name?.[i18n.currentLang]||x.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Devise Utilisée</label>
@@ -313,6 +333,7 @@ const SuppliersModule = {
       countryCode: countryRecord.iso3,
       country: countryRecord.name?.fr || countryRecord.iso3,
       type: supplierType,
+      companyType: (()=>{const v=document.getElementById('sup-company-type')?.value.trim()||'';const rec=(this.state.companyTypes||[]).find(x=>x.id===v||[x.name?.fr,x.name?.ar,x.name?.en].includes(v));return rec?rec.id:'';})(),
       currency: document.getElementById('sup-currency').value,
       incoterms: document.getElementById('sup-incoterm').value,
       certifications: document.getElementById('sup-cert').value.trim(),

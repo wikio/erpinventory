@@ -11,7 +11,7 @@
  */
 const ProcessConfig = {
   defaultSteps() {
-    const step = (key, fr, ar, en, color) => ({ key, label: { fr, ar, en }, color, enabled: true, mode: 'manual', notifyInternal: false, notifyExternal: false, externalChannel: 'email', externalRecipients: '' });
+    const step = (key, fr, ar, en, color) => ({ key, label: { fr, ar, en }, color, enabled: true, mode: 'manual', notifyInternal: false, notifyExternal: false, externalChannel: 'email', externalRecipients: '', externalUrl: '', externalMethod: 'POST', externalBody: '', emailSubject: '', emailBody: '' });
     return [
       step('purchase_quote', 'Devis achat', 'عرض شراء', 'Purchase quote', '#64748B'),
       step('purchase_order', 'Commande achat', 'طلبية شراء', 'Purchase order', '#EBB51A'),
@@ -39,11 +39,29 @@ const ProcessConfig = {
     const base = this.defaults();
     const savedSteps = Array.isArray(saved.steps) ? saved.steps : [];
     const defByKey = new Map(base.steps.map(def => [def.key, def]));
-    // Preserve the saved (drag & drop) order; append any missing default steps at the end.
+    const savedByKey = new Map(savedSteps.filter(item => item && item.key).map(item => [item.key, item]));
+    const migrateActions = (def, savedStep) => {
+      if (Array.isArray(savedStep?.actions)) return savedStep.actions;
+      const actions = [];
+      const stockInAuto = (saved.stockOnReception || 'auto') === 'auto';
+      const stockSaleAuto = (saved.stockOnSale || 'auto') === 'auto';
+      if (def.key === 'purchase_reception') {
+        if (stockInAuto) actions.push({ type: 'stock_in', enabled: true, requireLot: Boolean(saved.receptionRequiresLot), createLotIfAbsent: saved.createLotOnReceptionIfAbsent !== false });
+        if (savedByKey.get('purchase_invoice')?.mode === 'auto-create-if-absent') actions.push({ type: 'create_document', enabled: true, targetType: 'purchase_invoice' });
+      }
+      if ((def.key === 'sales_delivery' || def.key === 'sales_invoice') && stockSaleAuto) actions.push({ type: 'stock_out', enabled: true, allocation: saved.lotAllocationOnSale || 'none' });
+      if ((def.key === 'sales_invoice' || def.key === 'sales_order') && savedStep?.mode === 'auto-create-if-absent') actions.push({ type: 'create_document', enabled: true, targetType: 'sales_delivery' });
+      if (savedStep?.notifyInternal) actions.push({ type: 'notify_internal', enabled: true, messageTemplate: '' });
+      if (savedStep?.notifyExternal) {
+        if (savedStep.externalChannel === 'webhook') actions.push({ type: 'notify_webhook', enabled: true, urlTemplate: savedStep.externalUrl || savedStep.externalRecipients || '', method: savedStep.externalMethod || 'POST', bodyTemplate: savedStep.externalBody || '' });
+        else actions.push({ type: 'notify_email', enabled: true, recipients: savedStep.externalRecipients || '', subjectTemplate: savedStep.emailSubject || '', bodyTemplate: savedStep.emailBody || '' });
+      }
+      return actions;
+    };
     const ordered = savedSteps
       .filter(item => item && defByKey.has(item.key))
-      .map(item => ({ ...defByKey.get(item.key), ...item, label: item.label || defByKey.get(item.key).label }));
-    const missing = base.steps.filter(def => !ordered.some(item => item.key === def.key));
+      .map(item => { const def = defByKey.get(item.key); return { ...def, ...item, label: item.label || def.label, actions: migrateActions(def, item) }; });
+    const missing = base.steps.filter(def => !ordered.some(item => item.key === def.key)).map(def => ({ ...def, actions: migrateActions(def, null) }));
     const extras = savedSteps.filter(item => item && item.key && !defByKey.has(item.key));
     return { ...base, ...saved, steps: [...ordered, ...missing, ...extras] };
   },
@@ -58,20 +76,100 @@ const ProcessConfig = {
     return settings.productProcess;
   },
   step(config, key) { return (config.steps || []).find(item => item.key === key) || null; },
+  tokenContext(event = {}) {
+    const doc = event.document || {};
+    return {
+      referenceCode: event.referenceCode || doc.referenceCode || doc.id || '',
+      documentType: event.documentType || doc.documentType || '',
+      documentId: event.documentId || doc.id || '',
+      stepKey: event.stepKey || '',
+      date: new Date().toISOString(),
+      total: doc.total ?? '',
+      currency: doc.currency || '',
+      supplierName: doc.supplierName || '',
+      customerName: doc.customerName || '',
+      status: doc.status || '',
+      itemsCount: Array.isArray(doc.items) ? doc.items.length : 0
+    };
+  },
+  substitute(template, context) {
+    return String(template || '').replace(/\{\{(\w+)\}\}/g, (match, key) => context[key] ?? '');
+  },
+  async sendInternalNotification({ title, message, event = {} }) {
+    const record = {
+      id: `notif-${crypto.randomUUID()}`, type: 'process', channel: 'internal', targetUserId: null,
+      title, titleI18n: { fr: title }, message: message || '',
+      stepKey: event.stepKey || '', documentType: event.documentType || '', documentId: event.documentId || '',
+      referenceCode: event.referenceCode || '', isRead: false, createdAt: new Date().toISOString()
+    };
+    await sariDB.save('notifications', record);
+    return record;
+  },
+  async sendEmailAction(params = {}, event = {}) {
+    const context = this.tokenContext(event);
+    const subject = this.substitute(params.subjectTemplate || event.title || 'Notification', context);
+    const bodyText = this.substitute(params.bodyTemplate || event.message || '', context);
+    const record = {
+      id: `notif-${crypto.randomUUID()}`, type: 'process', channel: 'external', externalChannel: 'email',
+      targetUserId: null, title: subject, titleI18n: { fr: subject }, message: bodyText,
+      stepKey: event.stepKey || '', documentType: event.documentType || '', documentId: event.documentId || '',
+      referenceCode: event.referenceCode || '', recipients: params.recipients || '', status: 'queued',
+      isRead: false, createdAt: new Date().toISOString()
+    };
+    await sariDB.save('notifications', record);
+    try {
+      const response = await window.fetch('/api/process/email', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: params.recipients || '', subject, text: bodyText, html: `<pre style="font-family:sans-serif;white-space:pre-wrap">${bodyText.replace(/</g, '&lt;')}</pre>` })
+      });
+      const payload = await response.json().catch(() => ({}));
+      record.status = response.ok ? 'sent' : 'failed';
+      record.detail = response.ok ? '' : (payload.error || `HTTP ${response.status}`);
+    } catch (error) { record.status = 'failed'; record.detail = error.message; }
+    await sariDB.save('notifications', record);
+    return record;
+  },
+  async sendWebhookAction(params = {}, event = {}) {
+    const context = this.tokenContext(event);
+    const url = this.substitute(params.urlTemplate || '', context);
+    const body = this.substitute(params.bodyTemplate || '', context);
+    const record = {
+      id: `notif-${crypto.randomUUID()}`, type: 'process', channel: 'external', externalChannel: 'webhook',
+      targetUserId: null, title: event.title || 'Webhook', titleI18n: { fr: event.title || 'Webhook' },
+      message: event.message || '', stepKey: event.stepKey || '', documentType: event.documentType || '',
+      documentId: event.documentId || '', referenceCode: event.referenceCode || '',
+      recipients: params.urlTemplate || '', externalUrl: url, status: 'queued',
+      isRead: false, createdAt: new Date().toISOString()
+    };
+    await sariDB.save('notifications', record);
+    if (!url) return record;
+    const method = String(params.method || 'POST').toUpperCase();
+    try {
+      const response = await window.fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : (body || undefined) });
+      record.status = response.ok ? 'sent' : 'failed';
+      record.detail = `HTTP ${response.status}`;
+    } catch (error) {
+      try {
+        await window.fetch(url, { method, mode: 'no-cors', headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : (body || undefined) });
+        record.status = 'sent';
+        record.detail = 'Envoyé (mode no-cors, réponse opaque)';
+      } catch (second) { record.status = 'failed'; record.detail = second.message || error.message; }
+    }
+    await sariDB.save('notifications', record);
+    return record;
+  },
   async notify(stepKey, event = {}) {
     try {
       const config = await this.get();
       const step = this.step(config, stepKey);
       if (!step || step.enabled === false) return false;
       const title = event.title || step.label?.fr || stepKey;
-      const base = {
-        type: 'process', targetUserId: null, title, titleI18n: { fr: title },
-        message: event.message || '', stepKey,
-        documentType: event.documentType || '', documentId: event.documentId || '',
-        referenceCode: event.referenceCode || '', isRead: false, createdAt: new Date().toISOString()
-      };
-      if (step.notifyInternal) await sariDB.save('notifications', { ...base, id: `notif-${crypto.randomUUID()}`, channel: 'internal' });
-      if (step.notifyExternal) await sariDB.save('notifications', { ...base, id: `notif-${crypto.randomUUID()}`, channel: 'external', status: 'queued', externalChannel: step.externalChannel || 'email', recipients: step.externalRecipients || '' });
+      const evt = { ...event, stepKey };
+      if (step.notifyInternal) await this.sendInternalNotification({ title, message: event.message || '', event: evt });
+      if (step.notifyExternal) {
+        if (step.externalChannel === 'webhook') await this.sendWebhookAction({ urlTemplate: step.externalUrl || step.externalRecipients || '', method: step.externalMethod || 'POST', bodyTemplate: step.externalBody || '' }, { ...evt, title, message: event.message || '' });
+        else await this.sendEmailAction({ recipients: step.externalRecipients || '', subjectTemplate: step.emailSubject || title, bodyTemplate: step.emailBody || event.message || '' }, { ...evt, title, message: event.message || '' });
+      }
       return true;
     } catch { return false; }
   },
@@ -159,15 +257,14 @@ const ProcessConfig = {
   },
   async afterReceptionValidated(doc) {
     if (!doc) return [];
-    const config = await this.get();
-    const ids = await this.applyReceptionStock(doc, config);
-    await this.notify('purchase_reception', { title: 'Réception validée', message: `${doc.referenceCode || doc.id} — entrée de stock ${ids.length ? `(${ids.length} mouvement(s))` : ''}`, documentType: doc.documentType, documentId: doc.id, referenceCode: doc.referenceCode });
-    await this.maybeAutoCreateInvoice(doc, config);
-    return ids;
+    const results = await this.executeStepActions('purchase_reception', { document: doc, store: 'purchaseDocuments', documentType: doc.documentType, documentId: doc.id, referenceCode: doc.referenceCode });
+    const stock = results.find(item => item.type === 'stock_in' && item.ok);
+    return stock?.result || [];
   },
-  async applySaleStock(order, items) {
+  async applySaleStock(order, items, allocationOverride = null) {
     const config = await this.get();
-    if (config.stockOnSale !== 'auto') return [];
+    if (!allocationOverride && config.stockOnSale !== 'auto') return [];
+    const allocationMode = allocationOverride || config.lotAllocationOnSale;
     const lots = await sariDB.getAll('productLots');
     const applied = [];
     for (const item of items || []) {
@@ -180,12 +277,12 @@ const ProcessConfig = {
         const movement = await this.applyMovement({ type: 'out', quantity: qty, productId: item.productId, lotId: lotId || '', warehouseId: product.warehouseId || '', reason, sourceType: 'salesDocument', sourceId: order.id });
         applied.push(movement.id);
       };
-      if (config.lotAllocationOnSale === 'manual') {
+      if (allocationMode === 'manual') {
         let lot = null;
         if (item.lotId) lot = lots.find(entry => entry.id === item.lotId);
         else if (item.lotNumber) lot = lots.find(entry => entry.productId === item.productId && entry.lotNumber === item.lotNumber);
         if (lot) { await pushOut(remaining, lot.id); remaining = 0; }
-      } else if (config.lotAllocationOnSale === 'fefo') {
+      } else if (allocationMode === 'fefo') {
         const candidates = lots
           .filter(entry => entry.productId === item.productId && (entry.status || 'active') === 'active' && Number(entry.quantity || 0) > 0)
           .sort((a, b) => {
@@ -202,7 +299,7 @@ const ProcessConfig = {
       if (remaining > 0) await pushOut(remaining, '');
     }
     const stepKey = order.documentType === 'delivery_note' ? 'sales_delivery' : 'sales_invoice';
-    await this.notify(stepKey, { title: 'Document de vente', message: `${order.referenceCode || order.id} — sortie de stock`, documentType: order.documentType, documentId: order.id, referenceCode: order.referenceCode });
+    if (!allocationOverride) await this.notify(stepKey, { title: 'Document de vente', message: `${order.referenceCode || order.id} — sortie de stock`, documentType: order.documentType, documentId: order.id, referenceCode: order.referenceCode });
     return applied;
   },
   async maybeAutoDeliveryNote(order) {
@@ -222,6 +319,94 @@ const ProcessConfig = {
     await sariDB.save('orders', draft);
     await this.notify('sales_delivery', { title: 'Bon de livraison créé automatiquement', message: `${draft.referenceCode || draft.id} (depuis ${order.referenceCode || order.id})`, documentType: draft.documentType, documentId: draft.id, referenceCode: draft.referenceCode });
     return draft;
+  },
+  async ensureLotsForDocument(doc) {
+    const lots = await sariDB.getAll('productLots');
+    const created = [];
+    for (const item of doc.items || []) {
+      const lotNumber = String(item.lotNumber || '').trim();
+      if (!lotNumber || !item.productId) continue;
+      if (lots.some(entry => entry.productId === item.productId && entry.lotNumber === lotNumber)) continue;
+      const product = await sariDB.getById('products', item.productId);
+      const lot = {
+        id: `lot-${crypto.randomUUID()}`, productId: item.productId, lotNumber,
+        warehouseId: item.warehouseId || doc.warehouseId || product?.warehouseId || '',
+        quantity: 0, manufacturingDate: item.manufacturingDate || doc.documentDate || '',
+        expirationDate: item.expirationDate || '', status: 'active',
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+      };
+      await sariDB.save('productLots', lot);
+      lots.push(lot);
+      created.push(lot.id);
+    }
+    return created;
+  },
+  async createDocumentFrom(targetType, source) {
+    const purchaseTargets = ['purchase_quote', 'purchase_order', 'goods_receipt', 'purchase_invoice'];
+    const codeMap = { purchase_quote: 'DVA', purchase_order: 'BCA', goods_receipt: 'REC', purchase_invoice: 'FAC', sales_quote: 'DVV', sales_order: 'BCV', sales_delivery: 'LIV', sales_invoice: 'FAV' };
+    const isPurchase = purchaseTargets.includes(targetType);
+    const store = isPurchase ? 'purchaseDocuments' : 'orders';
+    const existing = (await sariDB.getAll(store)).find(item => item.sourceDocumentId === source.id && item.documentType === targetType);
+    if (existing) return existing;
+    const draft = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: isPurchase ? `pdoc-${crypto.randomUUID()}` : `order-${crypto.randomUUID()}`,
+      documentType: targetType, status: 'draft', sourceDocumentId: source.id, autoGenerated: true,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    };
+    if (isPurchase) draft.purchaseStage = { purchase_quote: 'quote', purchase_order: 'order', goods_receipt: 'receipt', purchase_invoice: 'invoice' }[targetType];
+    delete draft.referenceCode;
+    delete draft.stockMovementIds;
+    delete draft.stockAppliedAt;
+    if (window.ReferenceCodeManager && codeMap[targetType]) draft.referenceCode = await window.ReferenceCodeManager.generate(codeMap[targetType]);
+    await sariDB.save(store, draft);
+    return draft;
+  },
+  async runAction(stepKey, action, event, config) {
+    const doc = event.document || {};
+    switch (action.type) {
+      case 'notify_internal':
+        return this.sendInternalNotification({ title: event.title || doc.referenceCode || stepKey, message: this.substitute(action.messageTemplate || event.message || '', this.tokenContext({ ...event, stepKey })), event: { ...event, stepKey } });
+      case 'notify_email':
+        return this.sendEmailAction({ recipients: action.recipients || '', subjectTemplate: action.subjectTemplate || '', bodyTemplate: action.bodyTemplate || '' }, { ...event, stepKey });
+      case 'notify_webhook':
+        return this.sendWebhookAction({ urlTemplate: action.urlTemplate || '', method: action.method || 'POST', bodyTemplate: action.bodyTemplate || '' }, { ...event, stepKey });
+      case 'stock_in':
+        return this.applyReceptionStock(doc, { ...config, stockOnReception: 'auto', receptionRequiresLot: Boolean(action.requireLot), createLotOnReceptionIfAbsent: action.createLotIfAbsent !== false });
+      case 'stock_out':
+        return this.applySaleStock(doc, doc.items || [], action.allocation || 'none');
+      case 'create_lot':
+        return this.ensureLotsForDocument(doc);
+      case 'create_document':
+        return this.createDocumentFrom(action.targetType || 'purchase_invoice', doc);
+      case 'set_status': {
+        if (!event.store || !doc.id || !action.targetStatus) return null;
+        const fresh = await sariDB.getById(event.store, doc.id);
+        if (!fresh) return null;
+        fresh.status = action.targetStatus;
+        fresh.updatedAt = new Date().toISOString();
+        await sariDB.save(event.store, fresh);
+        return action.targetStatus;
+      }
+      default: return null;
+    }
+  },
+  async executeStepActions(stepKey, event = {}) {
+    const config = await this.get();
+    const step = this.step(config, stepKey);
+    if (!step || step.enabled === false) return [];
+    const results = [];
+    for (const action of step.actions || []) {
+      if (action.enabled === false) continue;
+      try { results.push({ type: action.type, ok: true, result: await this.runAction(stepKey, action, event, config) }); }
+      catch (error) { results.push({ type: action.type, ok: false, error: error.message }); }
+    }
+    return results;
+  },
+  async onSaleCreated(order) {
+    if (!order || order.autoGenerated) return [];
+    const key = { delivery_note: 'sales_delivery', invoice: 'sales_invoice', purchase_order: 'sales_order', quote: 'sales_quote' }[order.documentType] || 'sales_invoice';
+    return this.executeStepActions(key, { document: order, store: 'orders', documentType: order.documentType, documentId: order.id, referenceCode: order.referenceCode });
   }
 };
 window.ProcessConfig = ProcessConfig;
@@ -281,8 +466,8 @@ const SettingsModule = {
       // ignore
     }
 
-    [this.state.checklistTemplates, this.state.roles, this.state.documentTemplates, this.state.vatRates, this.state.documentCodes, this.state.paymentMethods, this.state.banks, this.state.bankAccounts, this.state.coupons, this.state.referrals, this.state.bankTypes, this.state.countries, this.state.tradeRegisters] = await Promise.all([
-      'checklistTemplates','roles','documentTemplates','vatRates','documentCodes','paymentMethods','banks','bankAccounts','coupons','referrals','bankTypes','countries','tradeRegisters'
+    [this.state.checklistTemplates, this.state.roles, this.state.documentTemplates, this.state.vatRates, this.state.documentCodes, this.state.paymentMethods, this.state.banks, this.state.bankAccounts, this.state.coupons, this.state.referrals, this.state.bankTypes, this.state.companyTypes, this.state.countries, this.state.tradeRegisters] = await Promise.all([
+      'checklistTemplates','roles','documentTemplates','vatRates','documentCodes','paymentMethods','banks','bankAccounts','coupons','referrals','bankTypes','companyTypes','countries','tradeRegisters'
     ].map(store=>sariDB.getAll(store)));
     this.state.barcodeLabelSettings=await sariDB.getById('barcodeLabelSettings','default');
     if(auth.currentRole==='admin'){
@@ -440,6 +625,13 @@ const SettingsModule = {
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">${i18n.t('subtitleActivity','Sous-titre & activité')}</label>
                 <input type="text" id="cfg-sub" required value="${SariUtils.escapeHtml(s.companySubtitle || 'Distribution Matériel Médical & Consommables Algérie')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Type d’entreprise (liste configurable)</label>
+                <select id="cfg-company-type" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800">
+                  <option value="">— Non défini —</option>
+                  ${(this.state.companyTypes||[]).filter(x=>x.isActive).map(x=>`<option value="${x.id}" ${s.companyType===x.id?'selected':''}>${SariUtils.escapeHtml(x.name?.[i18n.currentLang]||x.name?.fr||x.id)}</option>`).join('')}
+                </select>
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">${i18n.t('fullAddress','Adresse complète (siège / dépôt principal)')}</label>
@@ -788,6 +980,7 @@ const SettingsModule = {
     const newSettings = {
       ...this.state.settings,
       companyName: document.getElementById('cfg-name').value.trim(),
+      companyType: document.getElementById('cfg-company-type')?.value || '',
       companySubtitle: document.getElementById('cfg-sub').value.trim(),
       address: document.getElementById('cfg-addr').value.trim(),
       phone: document.getElementById('cfg-phone').value.trim(),
@@ -1011,53 +1204,135 @@ const SettingsModule = {
 
   async editVatRate(id=''){const old=this.state.vatRates.find(r=>r.id===id)||{};const v=await DialogManager.form(id?'Modifier le taux TVA':'Nouveau taux TVA',[{name:'fr',label:'Libellé français',value:old.name?.fr||old.label||'',required:true},{name:'ar',label:'Libellé arabe',value:old.name?.ar||'',required:true},{name:'en',label:'Libellé anglais',value:old.name?.en||'',required:true},{name:'percentage',label:'Pourcentage',type:'number',step:'0.01',value:old.percentage??19,required:true},{name:'isDefault',label:'Taux par défaut',type:'select',value:String(!!old.isDefault),options:[{value:'false',label:'Non'},{value:'true',label:'Oui'}]}]);if(!v)return;const isDefault=v.isDefault==='true';if(isDefault)for(const rate of this.state.vatRates){rate.isDefault=false;await sariDB.save('vatRates',rate);}await sariDB.save('vatRates',{...old,id:id||`vat-${crypto.randomUUID()}`,label:v.fr,name:{fr:v.fr,ar:v.ar,en:v.en},percentage:Number(v.percentage),isDefault,isActive:old.isActive??true});this.render();},
   async deleteVatRate(id){if(await DialogManager.confirm('Supprimer ce taux ? Les documents existants conserveront leur valeur.')){await sariDB.delete('vatRates',id);this.render();}},
-renderProductProcessTab() {
-    if (!auth.can('settings', 'view')) return `<section class="sari-tile p-8 text-center text-red-600">Accès Administrateur requis.</section>`;
+  processActionMeta() {
+    return {
+      notify_internal: { icon: 'bell', label: 'Notification interne' },
+      notify_email: { icon: 'mail', label: 'E-mail externe' },
+      notify_webhook: { icon: 'webhook', label: 'Appel API (webhook)' },
+      stock_in: { icon: 'package-plus', label: 'Entrée de stock' },
+      stock_out: { icon: 'arrow-right-left', label: 'Sortie de stock (vente)' },
+      create_lot: { icon: 'boxes', label: 'Créer les lots absents' },
+      create_document: { icon: 'file-plus-2', label: 'Créer un document si absent' },
+      set_status: { icon: 'flag', label: 'Déclencher / changer le statut' }
+    };
+  },
+
+  processActionRowHtml(action, canEdit = true) {
+    const meta = this.processActionMeta()[action.type] || { icon: 'settings-2', label: action.type };
+    const dis = canEdit ? '' : 'disabled';
+    const txt = (name, value, placeholder = '', wide = '') => `<input type="text" data-param="${name}" value="${SariUtils.escapeHtml(value ?? '')}" placeholder="${placeholder}" class="doc-input ${wide}" ${dis}>`;
+    let params = '';
+    if (action.type === 'notify_internal') params = txt('messageTemplate', action.messageTemplate, 'Message (jetons {{referenceCode}} acceptés)', 'flex-1 min-w-[220px]');
+    else if (action.type === 'notify_email') params = `${txt('recipients', action.recipients, 'Destinataires e-mail (séparés par des virgules)', 'min-w-[200px]')}${txt('subjectTemplate', action.subjectTemplate, 'Objet (jetons acceptés)', 'min-w-[180px]')}<textarea data-param="bodyTemplate" rows="2" placeholder="Corps du message (jetons {{...}} acceptés)" class="doc-input flex-1 min-w-[240px]" ${dis}>${SariUtils.escapeHtml(action.bodyTemplate || '')}</textarea>`;
+    else if (action.type === 'notify_webhook') params = `<select data-param="method" class="doc-input" ${dis}><option value="POST" ${action.method === 'POST' ? 'selected' : ''}>POST</option><option value="GET" ${action.method === 'GET' ? 'selected' : ''}>GET</option><option value="PUT" ${action.method === 'PUT' ? 'selected' : ''}>PUT</option></select>${txt('urlTemplate', action.urlTemplate, 'https://api.exemple.test/hook?ref={{referenceCode}}&etape={{stepKey}}', 'flex-1 min-w-[260px]')}<textarea data-param="bodyTemplate" rows="2" placeholder='{"referenceCode":"{{referenceCode}}","etape":"{{stepKey}}"}' class="doc-input flex-1 min-w-[240px]" ${dis}>${SariUtils.escapeHtml(action.bodyTemplate || '')}</textarea>`;
+    else if (action.type === 'stock_in') params = `<label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" data-param="requireLot" class="h-5 w-5" style="accent-color:#009CC5" ${action.requireLot ? 'checked' : ''} ${dis}>Lot obligatoire</label><label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" data-param="createLotIfAbsent" class="h-5 w-5" style="accent-color:#009CC5" ${action.createLotIfAbsent !== false ? 'checked' : ''} ${dis}>Créer le lot si absent</label>`;
+    else if (action.type === 'stock_out') params = `<select data-param="allocation" class="doc-input" ${dis}><option value="none" ${action.allocation === 'none' ? 'selected' : ''}>Sans lot (produit seul)</option><option value="manual" ${action.allocation === 'manual' ? 'selected' : ''}>Manuelle (lot de la ligne)</option><option value="fefo" ${action.allocation === 'fefo' ? 'selected' : ''}>FEFO (péremption proche)</option></select>`;
+    else if (action.type === 'create_lot') params = `<span class="text-xs text-slate-400">Crée les lots manquants d'après le n° de lot des lignes (sans mouvement de stock).</span>`;
+    else if (action.type === 'create_document') params = `<select data-param="targetType" class="doc-input" ${dis}>${[['purchase_invoice', 'Facture achat'], ['purchase_order', 'Commande achat'], ['goods_receipt', 'Bon de réception'], ['sales_delivery', 'Bon de livraison'], ['sales_invoice', 'Facture vente'], ['sales_order', 'Commande vente']].map(([value, label]) => `<option value="${value}" ${action.targetType === value ? 'selected' : ''}>${label}</option>`).join('')}</select><span class="text-xs text-slate-400">Brouillon créé depuis la pièce courante, une seule fois.</span>`;
+    else if (action.type === 'set_status') params = txt('targetStatus', action.targetStatus, 'Nouveau statut (ex : received, closed, paid)', 'min-w-[180px]');
+    const helpBtn = ['notify_email', 'notify_webhook'].includes(action.type) ? `<button type="button" class="sari-btn px-2 py-1 bg-slate-200 dark:bg-slate-700 text-xs" onclick="SettingsModule.showProcessHelp(this)">Modèle & aide</button>` : '';
+    return `<div class="process-action-row" data-type="${action.type}">
+      <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sari-blue/10 text-sari-blue shrink-0"><i data-lucide="${meta.icon}" class="w-5 h-5"></i></span>
+      <b class="text-sm text-slate-700 dark:text-slate-200">${meta.label}</b>
+      <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-action-enabled h-5 w-5" style="accent-color:#009CC5" ${action.enabled === false ? '' : 'checked'} ${dis}>Active</label>
+      ${params}
+      ${helpBtn}
+      ${canEdit ? `<button type="button" title="Supprimer cette sous-étape" class="inline-flex items-center justify-center w-10 h-10 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30" onclick="SettingsModule.removeProcessAction(this)"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
+    </div>`;
+  },
+
+  renderProductProcessTab() {
+    if (!auth.can('settings', 'view')) return `<section class="sari-tile p-6 text-center text-slate-500">Aucun contenu.</section>`;
     const canEdit = auth.can('settings', 'edit');
     const cfg = ProcessConfig.normalize(this.state.settings?.productProcess || {});
-    const modeOptions = selected => [['manual', 'Manuel'], ['auto', 'Automatique'], ['auto-create-if-absent', 'Auto si absent (créer le document)']].map(([value, label]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
+    const typeOptions = Object.entries(this.processActionMeta()).map(([value, meta]) => `<option value="${value}">${meta.label}</option>`).join('');
     const stepsHtml = cfg.steps.map((step, index) => `
-      <div class="process-step-row" data-step-key="${step.key}" style="animation-delay:${index * 70}ms;border-inline-start:6px solid ${SariUtils.escapeHtml(step.color || '#009CC5')}">
+      <div class="process-step-row" data-step-key="${step.key}" ondragover="SettingsModule.dragOverProcessStep(event)" style="animation-delay:${index * 70}ms;border-inline-start:6px solid ${SariUtils.escapeHtml(step.color || '#009CC5')}">
         <span class="process-drag-handle" title="Glisser pour réordonner les étapes" draggable="true" ondragstart="SettingsModule.dragStartProcessStep(event)" ondragend="SettingsModule.dragEndProcessStep(event)">⋮⋮</span>
         <div class="flex-1 min-w-[180px]">
           <b class="text-sm text-slate-800 dark:text-white">${SariUtils.escapeHtml(step.label?.[i18n.currentLang] || step.label?.fr || step.key)}</b>
           <span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-500 ms-1">${step.key}</span>
+          <button type="button" class="text-[11px] font-bold text-sari-blue ms-2 hover:underline" onclick="SettingsModule.showProcessHelp(this)">Modèle & aide</button>
         </div>
         <label class="doc-label">Couleur<input type="color" class="pp-step-color doc-input !p-1 h-10" value="${SariUtils.escapeHtml(step.color || '#009CC5')}" ${canEdit ? '' : 'disabled'}></label>
         <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-step-enabled h-5 w-5" style="accent-color:#009CC5" ${step.enabled !== false ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Active</label>
-        <label class="doc-label">Mode<select class="pp-step-mode doc-input" ${canEdit ? '' : 'disabled'}>${modeOptions(step.mode || 'manual')}</select></label>
-        <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-step-notify-internal h-5 w-5" style="accent-color:#009CC5" ${step.notifyInternal ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Notif. interne</label>
-        <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-step-notify-external h-5 w-5" style="accent-color:#009CC5" ${step.notifyExternal ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Notif. externe</label>
-        <label class="doc-label">Canal<select class="pp-step-ext-channel doc-input" ${canEdit ? '' : 'disabled'}><option value="email" ${step.externalChannel === 'email' ? 'selected' : ''}>E-mail</option><option value="webhook" ${step.externalChannel === 'webhook' ? 'selected' : ''}>Webhook</option></select></label>
-        <label class="doc-label flex-1 min-w-[180px]">Destinataires externes<input type="text" class="pp-step-ext-recipients doc-input" value="${SariUtils.escapeHtml(step.externalRecipients || '')}" placeholder="email@exemple.com ou https://…" ${canEdit ? '' : 'disabled'}></label>
+        <div class="pp-actions w-full ps-2 space-y-2">
+          ${(step.actions || []).map(action => this.processActionRowHtml(action, canEdit)).join('') || '<p class="text-xs text-slate-400 py-1">Aucune sous-étape : cette étape ne déclenche rien.</p>'}
+        </div>
+        ${canEdit ? `<div class="w-full ps-2 flex flex-wrap gap-2 items-center"><select class="pp-new-action-type doc-input max-w-[260px]">${typeOptions}</select><button type="button" class="sari-btn px-3 py-2 bg-sari-blue text-white font-bold" onclick="SettingsModule.addProcessAction(this)">+ Ajouter une sous-étape</button></div>` : ''}
       </div>`).join('');
     return `<form onsubmit="SettingsModule.saveProductProcess(event)" class="space-y-4">
       <section class="sari-tile p-6">
         <h3 class="font-extrabold text-lg">Processus produits, lots & commercial</h3>
-        <p class="text-sm text-slate-500 mt-1">Configuration centralisée : effets de stock automatiques ou manuels, création de documents si absents, ordre des étapes (glisser-déposer), couleurs et notifications internes/externes par étape. Les notifications externes sont mises en file (canal configuré) ; les internes arrivent dans le centre de notifications.</p>
-        <div class="grid md:grid-cols-3 gap-4 mt-4">
-          <label class="doc-label">Réception achat → entrée stock<select id="pp-stock-reception" class="doc-input" ${canEdit ? '' : 'disabled'}><option value="auto" ${cfg.stockOnReception === 'auto' ? 'selected' : ''}>Automatique (mouvements tracés)</option><option value="manual" ${cfg.stockOnReception === 'manual' ? 'selected' : ''}>Manuel (module Lots/Mouvements)</option></select></label>
-          <label class="doc-label">Vente / BL → sortie stock<select id="pp-stock-sale" class="doc-input" ${canEdit ? '' : 'disabled'}><option value="auto" ${cfg.stockOnSale === 'auto' ? 'selected' : ''}>Automatique (mouvements tracés)</option><option value="manual" ${cfg.stockOnSale === 'manual' ? 'selected' : ''}>Manuel (module Lots/Mouvements)</option></select></label>
-          <label class="doc-label">Allocation des lots en vente<select id="pp-lot-allocation" class="doc-input" ${canEdit ? '' : 'disabled'}><option value="none" ${cfg.lotAllocationOnSale === 'none' ? 'selected' : ''}>Sans lot (produit seul)</option><option value="manual" ${cfg.lotAllocationOnSale === 'manual' ? 'selected' : ''}>Manuelle (lot de la ligne)</option><option value="fefo" ${cfg.lotAllocationOnSale === 'fefo' ? 'selected' : ''}>FEFO (péremption la plus proche)</option></select></label>
-          <label class="inline-flex items-center gap-2 text-sm font-bold"><input id="pp-reception-requires-lot" type="checkbox" class="h-5 w-5" style="accent-color:#009CC5" ${cfg.receptionRequiresLot ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Réception : lot obligatoire par ligne</label>
-          <label class="inline-flex items-center gap-2 text-sm font-bold"><input id="pp-create-lot-if-absent" type="checkbox" class="h-5 w-5" style="accent-color:#009CC5" ${cfg.createLotOnReceptionIfAbsent ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Réception : créer le lot s'il est absent</label>
-        </div>
+        <p class="text-sm text-slate-500 mt-1">Suite commerciale complète : Devis → Commande → Réception / Bon de livraison → Facture → Paiement. Chaque étape possède ses <b>sous-étapes (actions)</b> configurables : notification interne, e-mail, appel API webhook, entrée/sortie de stock, création de lots, création de document si absent, changement de statut. Glissez les étapes par la poignée ⋮⋮ pour changer l'ordre logique.</p>
+        <p class="text-xs text-slate-400 mt-2">Les jetons <b>{{referenceCode}}</b>, <b>{{stepKey}}</b>, <b>{{total}}</b>, <b>{{currency}}</b>, <b>{{supplierName}}</b>, <b>{{customerName}}</b>, <b>{{status}}</b>, <b>{{date}}</b>, <b>{{documentType}}</b>, <b>{{documentId}}</b>, <b>{{itemsCount}}</b> sont remplacés automatiquement dans les URL, corps et messages selon la pièce en cours.</p>
       </section>
       <section class="sari-tile p-6">
-        <h3 class="font-extrabold text-lg mb-1">Étapes du processus commercial</h3>
-        <p class="text-xs text-slate-500 mb-4">Glissez les étapes par la poignée ⋮⋮ pour définir la suite logique. Modes : <b>Manuel</b> (rien d'automatique), <b>Automatique</b> (effets de stock/notifications), <b>Auto si absent</b> (crée le document brouillon s'il n'existe pas encore — ex. facture depuis la réception, BL depuis la facture).</p>
+        <h3 class="font-extrabold text-lg mb-4">Étapes & sous-étapes</h3>
         <div id="pp-steps" class="space-y-2">${stepsHtml}</div>
       </section>
       ${canEdit ? `<div class="flex justify-end"><button type="submit" class="sari-btn px-6 py-3 bg-sari-blue text-white font-bold">Enregistrer le processus</button></div>` : ''}
+      <div id="pp-help-modal"></div>
     </form>`;
   },
 
+  addProcessAction(button) {
+    const row = button.closest('.process-step-row');
+    const type = row?.querySelector('.pp-new-action-type')?.value;
+    if (!row || !type) return;
+    const defaultsByType = {
+      notify_email: { subjectTemplate: '{{referenceCode}} — {{stepKey}}', bodyTemplate: 'Étape {{stepKey}} : {{referenceCode}} ({{total}} {{currency}}).' },
+      notify_webhook: { method: 'POST', urlTemplate: '', bodyTemplate: '{"referenceCode":"{{referenceCode}}","etape":"{{stepKey}}","date":"{{date}}"}' },
+      stock_out: { allocation: 'none' },
+      create_document: { targetType: row.dataset.stepKey?.startsWith('purchase_') ? 'purchase_invoice' : 'sales_delivery' },
+      set_status: { targetStatus: '' }
+    };
+    const container = row.querySelector('.pp-actions');
+    container?.querySelector('p')?.remove();
+    container?.insertAdjacentHTML('beforeend', this.processActionRowHtml({ type, enabled: true, ...(defaultsByType[type] || {}) }, true));
+    window.SariIcons?.hydrate();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  removeProcessAction(button) { button.closest('.process-action-row')?.remove(); },
+
+  showProcessHelp(anchor) {
+    const actionRow = anchor?.closest?.('.process-action-row');
+    const stepRow = anchor?.closest?.('.process-step-row');
+    const stepKey = stepRow?.dataset.stepKey || 'purchase_reception';
+    const val = name => actionRow?.querySelector(`[data-param="${name}"]`)?.value || '';
+    const sample = { referenceCode: 'SARI-REC26-00001', documentType: 'goods_receipt', documentId: 'pdoc-demo-123', stepKey, date: '2026-02-01T10:30:00.000Z', total: '150000', currency: 'EUR', supplierName: 'BioMed GmbH', customerName: 'CHU Mustapha Pacha', status: 'received', itemsCount: '3' };
+    const sub = tpl => ProcessConfig.substitute(tpl || '', sample);
+    const tokenRows = [['{{referenceCode}}', 'Référence de la pièce (REC-…, LIV-…)'], ['{{documentType}}', 'Type de document (goods_receipt, invoice…)'], ['{{documentId}}', 'ID technique interne'], ['{{stepKey}}', "Clé de l'étape déclenchée"], ['{{date}}', 'Date-heure ISO du déclenchement'], ['{{total}}', 'Total TTC de la pièce'], ['{{currency}}', 'Devise'], ['{{supplierName}}', 'Fournisseur (achats)'], ['{{customerName}}', 'Client (ventes)'], ['{{status}}', 'Statut de la pièce'], ['{{itemsCount}}', "Nombre de lignes"]].map(([token, desc]) => `<tr class="border-b dark:border-slate-700"><td class="px-2 py-1 font-mono-tech text-sari-blue">${token}</td><td class="px-2 py-1">${desc}</td><td class="px-2 py-1 font-mono-tech">${SariUtils.escapeHtml(String(sample[token.replace(/[{}]/g, '')] ?? ''))}</td></tr>`).join('');
+    const currentUrl = val('urlTemplate'), currentBody = val('bodyTemplate'), currentSubject = val('subjectTemplate');
+    const root = document.getElementById('pp-help-modal');
+    if (!root) return;
+    root.innerHTML = `<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3">
+      <div class="sari-tile w-full max-w-3xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl">
+        <header class="flex justify-between items-start border-b pb-3 mb-4">
+          <div><h3 class="font-extrabold text-lg">Modèles & aide — ${SariUtils.escapeHtml(stepKey)}</h3><p class="text-xs text-slate-500">Jetons remplacés par les valeurs de la pièce en cours, dans les URL d'API, corps webhook et messages e-mail.</p></div>
+          <button type="button" onclick="SettingsModule.closeProcessHelp()" class="text-slate-400 hover:text-slate-600 text-xl leading-none">×</button>
+        </header>
+        <table class="w-full text-sm mb-5"><thead><tr class="text-left text-xs uppercase text-slate-400 border-b dark:border-slate-700"><th class="px-2 py-1">Jeton</th><th class="px-2 py-1">Signification</th><th class="px-2 py-1">Exemple</th></tr></thead><tbody>${tokenRows}</tbody></table>
+        <h4 class="font-bold text-sm mb-2">Exemple Appel API (webhook)</h4>
+        <pre class="text-xs bg-slate-900 text-lime-300 rounded-xl p-3 overflow-x-auto mb-1">POST https://votre-api.test/hook?ref={{referenceCode}}&amp;etape={{stepKey}}&amp;total={{total}}</pre>
+        <pre class="text-xs bg-slate-900 text-lime-300 rounded-xl p-3 overflow-x-auto mb-4">${SariUtils.escapeHtml(sub('{"referenceCode":"{{referenceCode}}","etape":"{{stepKey}}","total":"{{total}}","fournisseur":"{{supplierName}}"}'))}</pre>
+        ${currentUrl || currentBody ? `<h4 class="font-bold text-sm mb-2">Vos valeurs actuelles (rendues avec l'exemple)</h4><pre class="text-xs bg-slate-100 dark:bg-slate-800 rounded-xl p-3 overflow-x-auto mb-4">${SariUtils.escapeHtml([currentUrl ? `${val('method') || 'POST'} ${sub(currentUrl)}` : '', currentBody ? sub(currentBody) : ''].filter(Boolean).join('\n'))}</pre>` : ''}
+        <h4 class="font-bold text-sm mb-2">Exemple E-mail</h4>
+        <pre class="text-xs bg-slate-900 text-lime-300 rounded-xl p-3 overflow-x-auto mb-4">${SariUtils.escapeHtml(sub(currentSubject || '{{referenceCode}} — {{stepKey}}') + '\n' + sub(val('bodyTemplate') || 'Étape {{stepKey}} : {{referenceCode}} ({{total}} {{currency}})'))}</pre>
+        <footer class="flex justify-end"><button type="button" onclick="SettingsModule.closeProcessHelp()" class="sari-btn px-4 py-2 bg-sari-blue text-white">Fermer</button></footer>
+      </div></div>`;
+    window.SariIcons?.hydrate();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  },
+
+  closeProcessHelp() { const root = document.getElementById('pp-help-modal'); if (root) root.innerHTML = ''; },
   _ppDraggedRow: null,
   dragStartProcessStep(event) {
     const row = event.currentTarget.closest('.process-step-row');
     this._ppDraggedRow = row;
     row?.classList.add('dragging');
-    if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', 'process-step'); } catch (_) {} }
+    if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', 'process-step'); } catch (_) {} try { if (row && event.dataTransfer.setDragImage) event.dataTransfer.setDragImage(row, 12, 12); } catch (_) {} }
   },
   dragOverProcessStep(event) {
     event.preventDefault();
@@ -1083,33 +1358,32 @@ renderProductProcessTab() {
     const labelByKey = Object.fromEntries(defaults.steps.map(item => [item.key, item.label]));
     const steps = [...document.querySelectorAll('#pp-steps .process-step-row')].map(row => {
       const key = row.dataset.stepKey;
+      const actions = [...row.querySelectorAll('.pp-actions .process-action-row')].map(actionRow => {
+        const action = { type: actionRow.dataset.type, enabled: actionRow.querySelector('.pp-action-enabled')?.checked !== false };
+        actionRow.querySelectorAll('[data-param]').forEach(input => {
+          action[input.dataset.param] = input.type === 'checkbox' ? input.checked : input.value.trim();
+        });
+        return action;
+      });
       return {
         key,
         label: labelByKey[key] || { fr: key, ar: key, en: key },
         color: row.querySelector('.pp-step-color')?.value || '#009CC5',
         enabled: Boolean(row.querySelector('.pp-step-enabled')?.checked),
-        mode: row.querySelector('.pp-step-mode')?.value || 'manual',
-        notifyInternal: Boolean(row.querySelector('.pp-step-notify-internal')?.checked),
-        notifyExternal: Boolean(row.querySelector('.pp-step-notify-external')?.checked),
-        externalChannel: row.querySelector('.pp-step-ext-channel')?.value || 'email',
-        externalRecipients: row.querySelector('.pp-step-ext-recipients')?.value.trim() || ''
+        mode: 'manual',
+        notifyInternal: actions.some(action => action.type === 'notify_internal' && action.enabled !== false),
+        notifyExternal: actions.some(action => ['notify_email', 'notify_webhook'].includes(action.type) && action.enabled !== false),
+        externalChannel: actions.find(action => action.type === 'notify_webhook' && action.enabled !== false) ? 'webhook' : 'email',
+        externalRecipients: actions.find(action => action.type === 'notify_email' && action.enabled !== false)?.recipients || '',
+        actions
       };
     });
-    const config = {
-      ...defaults,
-      stockOnReception: document.getElementById('pp-stock-reception')?.value || 'auto',
-      receptionRequiresLot: Boolean(document.getElementById('pp-reception-requires-lot')?.checked),
-      createLotOnReceptionIfAbsent: Boolean(document.getElementById('pp-create-lot-if-absent')?.checked),
-      stockOnSale: document.getElementById('pp-stock-sale')?.value || 'auto',
-      lotAllocationOnSale: document.getElementById('pp-lot-allocation')?.value || 'none',
-      steps
-    };
+    const config = { ...defaults, steps };
     await ProcessConfig.save(config);
     this.state.settings = { ...this.state.settings, productProcess: config };
     app.showToast('Processus produit & commercial enregistré.', 'success');
     this.render();
   },
-
     async editDocumentCode(id=''){if(!auth.can('documentCodes',id?'edit':'create'))return app.showToast('Accès non autorisé.','error');const old=this.state.documentCodes.find(d=>d.id===id)||{};const v=await DialogManager.form(id?'Modifier le type de document':'Nouveau type de document',[{name:'code',label:'Code court',value:old.code||'NEW',required:true},{name:'designation',label:'Désignation',value:old.designation||'',required:true},{name:'description',label:'Description',type:'textarea',value:old.description||''},{name:'maskType',label:'Type de masque',type:'select',value:old.maskType||'Standard',options:['Standard','CountryBased','SubTypeBased','DateBased','TemplateBased']},{name:'mask',label:'Masque',value:old.mask||'SARI-{PREFIX}{YY}-{SEQ}',required:true},{name:'sequenceMinDigits',label:'Chiffres minimum',type:'number',value:old.sequenceMinDigits||5},{name:'resetFrequency',label:'Réinitialisation',type:'select',value:old.resetFrequency||'yearly',options:['yearly','monthly','never']},{name:'subtypes',label:'Sous-types (01:Libellé, ...)',type:'textarea',value:(old.subTypeOptions||[]).map(x=>`${x.code}:${x.label}`).join(',')}]);if(!v)return;const code=v.code.toUpperCase();const subTypeOptions=v.subtypes.split(',').map(x=>x.trim()).filter(Boolean).map(x=>{const [c,...label]=x.split(':');return{code:c,label:label.join(':')||c}});const record={...old,id:old.id||code,code,designation:v.designation,description:v.description,mask:v.mask,maskType:v.maskType,sequenceMinDigits:Number(v.sequenceMinDigits)||5,resetFrequency:v.resetFrequency,subTypeOptions,isActive:true};record.example=ReferenceCodeManager.render(record,1,{subType:subTypeOptions[0]?.code});await sariDB.save('documentCodes',record);this.render();},
   async deleteDocumentCode(id){if(!auth.can('documentCodes','delete'))return app.showToast('Accès non autorisé.','error');if(await DialogManager.confirm('Supprimer ce type de référence ?')){await sariDB.delete('documentCodes',id);this.render();}},
   async editChecklistTemplate(id=''){const old=this.state.checklistTemplates.find(x=>x.id===id)||{};const v=await DialogManager.form(id?'Modifier la checklist':'Nouvelle checklist',[{name:'name',label:'Nom',value:old.name||'',required:true},{name:'description',label:'Description',value:old.description||''},{name:'items',label:'Éléments, un par ligne',type:'textarea',value:(old.items||[]).map(x=>x.label).join('\n'),required:true}]);if(!v)return;await sariDB.save('checklistTemplates',{...old,id:id||`tpl-${crypto.randomUUID()}`,name:v.name,description:v.description,items:v.items.split('\n').map(x=>x.trim()).filter(Boolean).map((label,i)=>({label,dueOffsetDays:-(i+1)})),updatedAt:new Date().toISOString()});this.render();},

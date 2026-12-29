@@ -6,9 +6,10 @@
 
 class SariDB {
   // Previous schema marker retained for migration diagnostics: version = 21
+  // version 23 adds the companyTypes store (configurable company/legal types).
   // version 22 adds the fiscalYears / fiscalYearReports stores (logical
   // separation of commercial pieces by fiscal year, see docs/fiscal-years.md).
-  constructor(dbName = 'SariSystemeDB', version = 22) {
+  constructor(dbName = 'SariSystemeDB', version = 23) {
     this.dbName = dbName;
     this.version = version;
     this.db = null;
@@ -66,7 +67,7 @@ class SariDB {
           'performanceRecords',
           'salaryHistory',
           'taskHistory',
-          'clientTypes', 'supplierTypes', 'bankTypes', 'countries', 'productCategories',
+          'clientTypes', 'supplierTypes', 'bankTypes', 'companyTypes', 'countries', 'productCategories',
           'salesStages', 'productLots', 'stockMovements', 'inventoryCounts',
           'importProfiles', 'apiTokens', 'apiEndpoints', 'logisticsStatuses', 'incoterms', 'paymentTransactions', 'reportAnnotations',
           'entityTranslations', 'translationTexts', 'gedCategories', 'gedModules', 'gedTags', 'gedTypes', 'configurableOptions', 'userProfiles', 'recordSequences', 'barcodeLabelSettings',
@@ -186,6 +187,7 @@ class SariDB {
         const masterCount = await this.count('clientTypes');
         if (masterCount === 0) await this.seedConfigurationData();
         else if (await this.count('logisticsStatuses') === 0) await this.seedConfigurationData();
+        if (await this.count('companyTypes') === 0) await this.seedCompanyTypes();
         if (await this.count('countries') < 200 && globalThis.SARI_COUNTRIES) for (const country of globalThis.SARI_COUNTRIES) await this.save('countries',country);
         if (await this.count('paymentTransactions') === 0) await this.seedPaymentTransactions();
         if (!await this.getById('orders','order-multipage-sample')) await this.seedMultiPageInvoice();
@@ -606,7 +608,7 @@ class SariDB {
       'vatRates', 'documentCodes', 'sequenceCounters', 'conversations', 'messages', 'careerRecords',
       'purchaseDocuments', 'documentLinks', 'paymentMethods', 'banks', 'bankAccounts', 'coupons', 'referrals',
       'taxRecords', 'g50Payments', 'attendance', 'performanceRecords', 'salaryHistory', 'taskHistory',
-      'clientTypes', 'supplierTypes', 'bankTypes', 'countries', 'productCategories', 'salesStages',
+      'clientTypes', 'supplierTypes', 'bankTypes', 'companyTypes', 'countries', 'productCategories', 'salesStages',
       'productLots', 'stockMovements', 'inventoryCounts', 'importProfiles', 'apiTokens', 'apiEndpoints', 'logisticsStatuses', 'incoterms', 'paymentTransactions', 'reportAnnotations', 'entityTranslations', 'translationTexts', 'gedCategories', 'gedModules', 'gedTags', 'gedTypes', 'configurableOptions', 'userProfiles', 'barcodeLabelSettings', 'cnasDeclarations', 'cnasPayments', 'casnosDeclarations', 'casnosPayments', 'shareholders', 'shareholderHistory', 'companyRegisters', 'socialAccounts', 'companyMinutes', 'tradeRegisters', 'tradeRegisterHistory', 'commerceRequests', 'payslips', 'leaveTypes', 'publicHolidays', 'leaveRequests', 'workedHolidays', 'paymentTypes', 'employmentContracts', 'ruleAcceptances', 'conflictDeclarations', 'workRules', 'occasionalWorkers', 'workerAssignments', 'onboardingStates', 'positionFunctions', 'workCertificates', 'certificateTemplates', 'contractTemplates', 'conflictDeclarationTemplates', 'jobPositions'
     ];
     const exportData = {
@@ -660,6 +662,21 @@ class SariDB {
     for(const [listKey,rows] of Object.entries(lists))for(const [value,fr,ar,en] of rows)await this.save('configurableOptions',{id:`${listKey}-${value}`,listKey,value,name:name(fr,ar,en),isActive:true,order:rows.findIndex(x=>x[0]===value)});
   }
 
+  async seedCompanyTypes() {
+    const localized = (fr, ar, en) => ({ fr, ar, en });
+    const rows = [
+      {id:'epic',code:'01',name:localized('Établissement public (EPIC/EPA)','مؤسسة عمومية','Public establishment (EPIC/EPA)'),isActive:true},
+      {id:'spa',code:'02',name:localized('SPA — Société par actions','شركة مساهمة','SPA — Joint-stock company'),isActive:true},
+      {id:'sarl',code:'03',name:localized('SARL','شركة ذات مسؤولية محدودة','SARL (Ltd)'),isActive:true},
+      {id:'eurl',code:'04',name:localized('EURL','شركة ذات مسؤولية وحيدة','EURL (single-member Ltd)'),isActive:true},
+      {id:'snc',code:'05',name:localized('SNC / SCS','شركة تضامن','SNC / SCS (partnership)'),isActive:true},
+      {id:'administration',code:'06',name:localized('Administration publique','إدارة عمومية','Public administration'),isActive:true},
+      {id:'association',code:'07',name:localized('Association / ONG','جمعية','Association / NGO'),isActive:true},
+      {id:'personne_physique',code:'08',name:localized('Personne physique','شخص طبيعي','Individual'),isActive:true}
+    ];
+    for (let index = 0; index < rows.length; index += 1) { rows[index].order = index + 1; await this.save('companyTypes', rows[index]); }
+  }
+
   async seedConfigurationData() {
     const localized = (fr, ar, en) => ({ fr, ar, en });
     const clientTypes = [
@@ -674,6 +691,16 @@ class SariDB {
       {id:'distributor',code:'03',name:localized('Distributeur / organisme','موزع / هيئة','Distributor / organization'),isActive:true},
       {id:'international',code:'04',name:localized('Fournisseur international','مورد دولي','International supplier'),isActive:true},
       {id:'manufacturer',code:'04',name:localized('Fabricant international','مصنع دولي','International manufacturer'),isActive:true}
+    ];
+    const companyTypes = [
+      {id:'epic',code:'01',name:localized('Établissement public (EPIC/EPA)','مؤسسة عمومية','Public establishment (EPIC/EPA)'),isActive:true},
+      {id:'spa',code:'02',name:localized('SPA — Société par actions','شركة مساهمة','SPA — Joint-stock company'),isActive:true},
+      {id:'sarl',code:'03',name:localized('SARL','شركة ذات مسؤولية محدودة','SARL (Ltd)'),isActive:true},
+      {id:'eurl',code:'04',name:localized('EURL','شركة ذات مسؤولية وحيدة','EURL (single-member Ltd)'),isActive:true},
+      {id:'snc',code:'05',name:localized('SNC / SCS','شركة تضامن','SNC / SCS (partnership)'),isActive:true},
+      {id:'administration',code:'06',name:localized('Administration publique','إدارة عمومية','Public administration'),isActive:true},
+      {id:'association',code:'07',name:localized('Association / ONG','جمعية','Association / NGO'),isActive:true},
+      {id:'personne_physique',code:'08',name:localized('Personne physique','شخص طبيعي','Individual'),isActive:true}
     ];
     const bankTypes = [
       {id:'bank',code:'01',name:localized('Compte bancaire','حساب بنكي','Bank account'),isActive:true},
@@ -709,7 +736,7 @@ class SariDB {
       {id:'invoice',order:4,name:localized('Facture','فاتورة','Invoice'),color:'#8B5CF6'},
       {id:'payment',order:5,name:localized('Paiement','دفع','Payment'),color:'#9BB024'}
     ];
-    for(const [store,rows] of [['clientTypes',clientTypes],['supplierTypes',supplierTypes],['bankTypes',bankTypes],['countries',countries],['productCategories',productCategories],['logisticsStatuses',logisticsStatuses],['incoterms',incoterms],['salesStages',salesStages]]) for(const row of rows) await this.save(store,row);
+    for(const [store,rows] of [['clientTypes',clientTypes],['supplierTypes',supplierTypes],['bankTypes',bankTypes],['companyTypes',companyTypes],['countries',countries],['productCategories',productCategories],['logisticsStatuses',logisticsStatuses],['incoterms',incoterms],['salesStages',salesStages]]) for(const row of rows) await this.save(store,row);
     const products = await this.getAll('products');
     for(const product of products) await this.save('productLots',{id:`lot-${product.id}`,productId:product.id,lotNumber:product.lotNumber||`LOT-${product.id}`,warehouseId:product.warehouseId,quantity:Number(product.stock||0),manufacturingDate:product.manufacturingDate||'',expirationDate:product.expirationDate||'',status:'active',createdAt:new Date().toISOString()});
     const profiles = [

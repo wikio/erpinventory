@@ -152,7 +152,9 @@ describe('ProcessConfig notifications', () => {
     expect(notifications).toHaveLength(2);
     expect(notifications.find((item: AnyRecord) => item.channel === 'internal')).toBeTruthy();
     const external = notifications.find((item: AnyRecord) => item.channel === 'external');
-    expect(external).toMatchObject({ status: 'queued', externalChannel: 'webhook', recipients: 'https://hooks.example.test/erp' });
+    expect(external?.externalChannel).toBe('webhook');
+    expect(external?.recipients).toBe('https://hooks.example.test/erp');
+    expect(['sent', 'failed']).toContain(external?.status);
   });
 
   it('stays silent when notifications are disabled', async () => {
@@ -277,7 +279,7 @@ describe('process configuration wiring (source)', () => {
 
   it('hooks purchases and sales into the process engine', () => {
     expect(purchasesSource).toContain('afterReceptionValidated');
-    expect(salesSource).toContain('applySaleStock');
+    expect(salesSource).toContain('onSaleCreated');
     expect(salesSource).toContain('maybeAutoDeliveryNote');
   });
 
@@ -291,5 +293,79 @@ describe('process configuration wiring (source)', () => {
     expect(inventorySource).toContain('syncProductLotDates');
     expect(inventorySource).toContain("id:'form-parent'");
     expect(inventorySource).toContain('variantPackaging');
+  });
+});
+
+describe('ProcessConfig v2 — tokens, migration, sub-actions', () => {
+  it('substitutes document tokens and blanks unknown ones', () => {
+    const { ProcessConfig } = loadSettings();
+    expect(ProcessConfig.substitute('{{referenceCode}}|{{stepKey}}|{{total}}|{{unknown}}', { referenceCode: 'SARI-REC26-1', stepKey: 'purchase_reception', total: 1500 })).toBe('SARI-REC26-1|purchase_reception|1500|');
+  });
+
+  it('migrates legacy flags into sub-actions', () => {
+    const { ProcessConfig } = loadSettings();
+    const normalized = ProcessConfig.normalize({ steps: [{ key: 'purchase_reception', notifyExternal: true, externalChannel: 'webhook', externalRecipients: 'https://legacy.test/hook', notifyInternal: true }] });
+    const step = normalized.steps.find((item: AnyRecord) => item.key === 'purchase_reception');
+    const types = (step.actions || []).map((action: AnyRecord) => action.type);
+    expect(types).toContain('notify_webhook');
+    expect(types).toContain('notify_internal');
+    expect(types).toContain('stock_in');
+    expect(step.actions.find((action: AnyRecord) => action.type === 'notify_webhook')?.urlTemplate).toBe('https://legacy.test/hook');
+  });
+
+  it('runs a stock_out sub-action on sale creation (FEFO allocation)', async () => {
+    const { ProcessConfig, stores } = loadSettings();
+    const config = ProcessConfig.defaults();
+    const step = config.steps.find((item: AnyRecord) => item.key === 'sales_invoice');
+    step.actions = [{ type: 'stock_out', enabled: true, allocation: 'fefo' }];
+    await ProcessConfig.save(config);
+    const order = { id: 'ord-9', documentType: 'invoice', referenceCode: 'SARI-FAV26-9', items: [{ productId: 'prod-1', qty: 2 }] };
+    const results = await ProcessConfig.onSaleCreated(order);
+    expect(results.some((result: AnyRecord) => result.type === 'stock_out' && result.ok)).toBe(true);
+    expect(stores.get('products')?.[0].stock).toBe(8);
+    const movements = stores.get('stockMovements') || [];
+    expect(movements).toHaveLength(1);
+    expect(movements[0]).toMatchObject({ type: 'out', quantity: 2, lotId: 'lot-1' });
+  });
+
+  it('creates a draft document once via the create_document sub-action', async () => {
+    const { ProcessConfig, stores } = loadSettings();
+    const config = ProcessConfig.defaults();
+    const step = config.steps.find((item: AnyRecord) => item.key === 'purchase_reception');
+    step.actions = [{ type: 'create_document', enabled: true, targetType: 'purchase_invoice' }];
+    await ProcessConfig.save(config);
+    const doc = { id: 'rec-9', documentType: 'goods_receipt', status: 'received', items: [] as AnyRecord[] };
+    const event = { document: doc, store: 'purchaseDocuments', documentType: 'goods_receipt', documentId: 'rec-9', referenceCode: 'REC-9' };
+    await ProcessConfig.executeStepActions('purchase_reception', event);
+    await ProcessConfig.executeStepActions('purchase_reception', event);
+    const invoices = (stores.get('purchaseDocuments') || []).filter((item: AnyRecord) => item.documentType === 'purchase_invoice' && item.sourceDocumentId === 'rec-9');
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0].status).toBe('draft');
+  });
+});
+
+describe('wave wiring (source)', () => {
+  it('exposes lot/category scripts, grouped variants and the rich product sheet', () => {
+    expect(inventorySource).toContain('recalculateAllLotCodes');
+    expect(inventorySource).toContain('reorderProductCategories');
+    expect(inventorySource).toContain('variantView');
+    expect(inventorySource).toContain('Description détaillée');
+    expect(settingsSource).toContain('showProcessHelp');
+    expect(settingsSource).toContain('executeStepActions');
+  });
+
+  it('adds dynamic company types across db, master data and partner lists', () => {
+    const dbSource2 = source('js/db.js');
+    const masterSource = source('js/modules/master-data.js');
+    const customersSource = source('js/modules/customers.js');
+    const suppliersSource = source('js/modules/suppliers.js');
+    expect(dbSource2).toContain('companyTypes');
+    expect(dbSource2).toContain('seedCompanyTypes');
+    expect(masterSource).toContain('companyTypes:{');
+    expect(customersSource).toContain('filterCompanyType');
+    expect(customersSource).toContain('cust-company-type');
+    expect(suppliersSource).toContain('sup-company-type');
+    expect(suppliersSource).toContain('filterCompanyType');
+    expect(settingsSource).toContain('cfg-company-type');
   });
 });

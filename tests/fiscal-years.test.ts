@@ -225,9 +225,9 @@ describe('closing controls and locks', () => {
 });
 
 describe('application wiring', () => {
-  it('persists fiscal years in IndexedDB v22 with a fiscalYearId index and stamping on save', () => {
+  it('persists fiscal years in IndexedDB v23 with a fiscalYearId index and stamping on save', () => {
     const db = source('js/db.js');
-    expect(db).toContain('version = 22');
+    expect(db).toContain('version = 23');
     expect(db).toContain("'fiscalYears', 'fiscalYearReports'");
     expect(db).toContain('ensureFiscalYears');
     expect(db).toContain('assignFiscalYearFields');

@@ -8,6 +8,8 @@ const CustomersModule = {
   state: {
     customers: [],
     filterType: 'all',
+    filterCompanyType: 'all',
+    companyTypes: [],
     filterWilaya: 'all',
     filterCountry: 'all',
     searchQuery: '',
@@ -19,7 +21,7 @@ const CustomersModule = {
     if (!container) return;
 
     this.state.customers = await window.sariDB.getAll('customers');
-    [this.state.orders,this.state.purchaseDocuments,this.state.clientTypes,this.state.countries] = await Promise.all(['orders','purchaseDocuments','clientTypes','countries'].map(s=>sariDB.getAll(s)));
+    [this.state.orders,this.state.purchaseDocuments,this.state.clientTypes,this.state.companyTypes,this.state.countries] = await Promise.all(['orders','purchaseDocuments','clientTypes','companyTypes','countries'].map(s=>sariDB.getAll(s)));
     this.renderView(container);
   },
 
@@ -97,7 +99,7 @@ const CustomersModule = {
         </div>
 
         <!-- Filter & Search Bar -->
-        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-5 gap-4">
           <div>
             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Recherche (Nom, NIF, RC)</label>
             <input 
@@ -134,6 +136,13 @@ const CustomersModule = {
               `).join('')}
             </select>
           </div>`:''}
+          <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Type d’entreprise</label>
+            <select onchange="CustomersModule.handleCompanyTypeFilter(this.value)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-sm focus:outline-none focus:border-sari-blue">
+              <option value="all">Tous les types d’entreprise</option>
+              ${(this.state.companyTypes||[]).filter(x=>x.isActive).map(x=>`<option value="${x.id}" ${this.state.filterCompanyType===x.id?'selected':''}>${x.name?.[i18n.currentLang]||x.name?.fr}</option>`).join('')}
+            </select>
+          </div>
         </div>
 
         <!-- Customers Table -->
@@ -166,7 +175,10 @@ const CustomersModule = {
                 if (c.type === 'pharmacy') badgeClass = 'bg-sari-lime/20 text-sari-lime-dark font-bold';
                 if (c.type === 'government') badgeClass = 'bg-sari-amber/10 text-sari-amber';
 
-                const typeLabel = c.type === 'public_hospital' ? 'Hôpital Public' : (c.type === 'private_clinic' ? 'Clinique Privée' : (c.type === 'pharmacy' ? 'Pharmacie' : 'DSP / État'));
+                const typeRecord = (this.state.clientTypes||[]).find(x=>x.id===c.type);
+                const typeLabel = typeRecord ? (typeRecord.name?.[i18n.currentLang]||typeRecord.name?.fr||c.type) : (c.type||'—');
+                const companyTypeRecord = (this.state.companyTypes||[]).find(x=>x.id===c.companyType);
+                const companyTypeLabel = companyTypeRecord ? (companyTypeRecord.name?.[i18n.currentLang]||companyTypeRecord.name?.fr||c.companyType) : (c.companyType||'');
 
                 return `
                   <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
@@ -179,6 +191,7 @@ const CustomersModule = {
                       <span class="sari-badge ${badgeClass}">
                         ${typeLabel}
                       </span>
+                      ${companyTypeLabel?`<div class="mt-1"><span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">${SariUtils.escapeHtml(companyTypeLabel)}</span></div>`:''}
                     </td>
                     <td class="p-3 text-xs font-bold text-slate-700 dark:text-slate-300">
                       ${this.customerCountryCode(c)==='DZA'?(c.wilaya ? i18n.getWilayaName(c.wilaya) : 'Algérie'):SariUtils.escapeHtml(c.country||this.customerCountryCode(c)||'—')}
@@ -228,6 +241,7 @@ const CustomersModule = {
   getFilteredCustomers() {
     return this.state.customers.filter(c => {
       if (this.state.filterType !== 'all' && c.type !== this.state.filterType) return false;
+      if (this.state.filterCompanyType !== 'all' && c.companyType !== this.state.filterCompanyType) return false;
       const countryCode=this.customerCountryCode(c);
       if(this.state.filterCountry!=='all'&&countryCode!==this.state.filterCountry)return false;
       if ((this.state.filterCountry==='all'||this.state.filterCountry==='DZA')&&this.state.filterWilaya !== 'all' && c.wilaya !== this.state.filterWilaya) {
@@ -245,6 +259,11 @@ const CustomersModule = {
 
   handleTypeFilter(val) {
     this.state.filterType = val;
+    this.render();
+  },
+
+  handleCompanyTypeFilter(val) {
+    this.state.filterCompanyType = val;
     this.render();
   },
 
@@ -289,10 +308,14 @@ const CustomersModule = {
               <input type="text" id="cust-name" required value="${cust.name}" placeholder="Ex: CHU Mustapha Pacha, Pharmacie El-Shifa" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Type de Client *</label>
                 ${ManagedAutocomplete.html({id:'cust-type',items:(this.state.clientTypes||[]).filter(x=>x.isActive),selected:cust.type||'',valueFor:x=>x.id,labelFor:x=>x.name?.[i18n.currentLang]||x.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Type d’entreprise</label>
+                ${ManagedAutocomplete.html({id:'cust-company-type',items:(this.state.companyTypes||[]).filter(x=>x.isActive),selected:cust.companyType||'',valueFor:x=>x.id,labelFor:x=>x.name?.[i18n.currentLang]||x.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}
               </div>
               <div><label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Pays *</label>${ManagedAutocomplete.html({id:'cust-country',items:this.state.countries.filter(c=>c.isActive),selected:cust.countryCode||'DZA',valueFor:c=>c.iso3,labelFor:c=>c.name?.[i18n.currentLang]||c.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}</div>
               <div>
@@ -361,6 +384,7 @@ const CustomersModule = {
       order: Number(document.getElementById('cust-order').value),
       name: document.getElementById('cust-name').value.trim(),
       type: customerType,
+      companyType: (()=>{const v=document.getElementById('cust-company-type')?.value.trim()||'';const rec=(this.state.companyTypes||[]).find(x=>x.id===v||[x.name?.fr,x.name?.ar,x.name?.en].includes(v));return rec?rec.id:'';})(),
       countryCode:countryRecord.iso3,country:countryRecord.name?.fr||countryRecord.iso3,
       wilaya: countryRecord.iso3==='DZA' ? document.getElementById('cust-wilaya').value : '',
       taxId: document.getElementById('cust-tax').value.trim(),

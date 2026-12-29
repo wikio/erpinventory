@@ -11,6 +11,7 @@ const InventoryModule = {
     filterCategory: 'all',
     filterWarehouse: 'all',
     filterExpiry: 'all',
+    variantView: 'flat',
     searchQuery: '',
     editingId: null
   },
@@ -32,6 +33,20 @@ const InventoryModule = {
     const canWrite = window.auth && window.auth.canWrite('inventory');
     TableSort.ensure('inventory','order');
     const filtered = TableSort.apply('inventory',this.getFilteredProducts(),'order');
+    const allForGrouping = this.state.products || [];
+    const displayRows = [];
+    if (this.state.variantView === 'grouped') {
+      const parents = filtered.filter(item => !item.parentId);
+      const seen = new Set();
+      for (const parent of parents) {
+        displayRows.push({ ...parent, _isParentRow: true, _variantCount: allForGrouping.filter(item => item.parentId === parent.id).length, _variantStock: allForGrouping.filter(item => item.parentId === parent.id).reduce((sum, item) => sum + Number(item.stock || 0), 0) });
+        seen.add(parent.id);
+        for (const variant of filtered.filter(item => item.parentId === parent.id)) { displayRows.push({ ...variant, _isVariantRow: true }); seen.add(variant.id); }
+      }
+      for (const orphan of filtered.filter(item => !seen.has(item.id))) displayRows.push({ ...orphan, _isVariantRow: Boolean(orphan.parentId) });
+    } else {
+      for (const item of filtered) displayRows.push(item);
+    }
 
     container.innerHTML = `
       <div class="space-y-6">
@@ -62,11 +77,21 @@ const InventoryModule = {
               <i data-lucide="file-down"></i>
               <span>${i18n.t('importCSV')}</span>
             </button>
+            ${canWrite ? `
+              <button onclick="InventoryModule.recalculateAllLotCodes()" title="Script : recalcule le code de référence de tous les lots (dé-gèle les lots auto-générés)" class="sari-btn px-3 py-2 bg-violet-600/10 text-violet-700 dark:text-violet-300 border border-violet-300 dark:border-violet-700 text-sm">
+                <i data-lucide="barcode"></i>
+                <span>Recalculer codes de lots</span>
+              </button>
+              <button onclick="InventoryModule.reorderProductCategories()" title="Script : renumérote les catégories produit sans doublon (01, 02, …) dans leur ordre actuel" class="sari-btn px-3 py-2 bg-amber-600/10 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-sm">
+                <i data-lucide="layers"></i>
+                <span>Réordonner catégories</span>
+              </button>
+            ` : ''}
           </div>
         </div>
 
         <!-- Filter Bar -->
-        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="sari-tile p-4 grid grid-cols-1 md:grid-cols-5 gap-4">
           <!-- Search Input -->
           <div>
             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1" data-i18n="stockSearchLabel">${i18n.t('stockSearchLabel')}</label>
@@ -109,7 +134,16 @@ const InventoryModule = {
             </select>
           </div>
 
-          <!-- Expiry Alert Filter -->
+          <!-- Variants View Toggle -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Affichage des variantes</label>
+          <div class="flex overflow-hidden rounded border border-slate-300 dark:border-slate-700">
+            <button type="button" onclick="InventoryModule.setVariantView('flat')" class="flex-1 px-2 py-2 text-xs font-bold ${this.state.variantView!=='grouped' ? 'bg-sari-blue text-white' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">Liste plate</button>
+            <button type="button" onclick="InventoryModule.setVariantView('grouped')" class="flex-1 px-2 py-2 text-xs font-bold ${this.state.variantView==='grouped' ? 'bg-sari-blue text-white' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">Par produit parent</button>
+          </div>
+        </div>
+
+        <!-- Expiry Alert Filter -->
           <div>
             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">${i18n.t('expiryStatus')}</label>
             <select
@@ -141,14 +175,14 @@ const InventoryModule = {
               </tr>
             </thead>
             <tbody>
-              ${filtered.length === 0 ? `
+              ${displayRows.length === 0 ? `
                 <tr>
                   <td colspan="9" class="p-8 text-center text-slate-500">
                     <i data-lucide="inbox" class="text-2xl mb-2 block"></i>
                     ${i18n.t('noDataFound')}
                   </td>
                 </tr>
-              ` : filtered.map(p => {
+              ` : displayRows.map(p => {
                 const wh = this.state.warehouses.find(w => w.id === p.warehouseId);
                 const isLowStock = Number(p.stock) <= Number(p.minimumStock);
 
@@ -165,8 +199,10 @@ const InventoryModule = {
                   }
                 }
 
+                const parentProduct = p.parentId ? (this.state.products || []).find(x => x.id === p.parentId) : null;
+                const rowClass = p._isVariantRow ? 'bg-violet-50/70 dark:bg-violet-900/10' : (p._isParentRow && p._variantCount ? 'bg-slate-50 dark:bg-slate-800/50 font-semibold' : '');
                 return `
-                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 ${rowClass}" ${p._isVariantRow ? 'title="Variante"' : ''}>
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">${p.order||'—'}</td>
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">
                       ${p.referenceCode || p.sku}
@@ -175,6 +211,8 @@ const InventoryModule = {
                     <td class="p-3">
                       <div class="font-bold text-slate-900 dark:text-white" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</div>
                       <div class="text-xs text-slate-500 dark:text-slate-400">${p.manufacturer} • <span class="text-sari-blue">${p.certificationRef || 'CE'}</span></div>
+                      ${p._isVariantRow ? `<div class="mt-1"><span class="sari-badge bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-300/50">Variante</span>${parentProduct ? ` <span class="text-[11px] text-slate-400">de ${SariUtils.escapeHtml(parentProduct.sku || parentProduct.referenceCode || '')}</span>` : ''}</div>` : ''}
+                      ${p._isParentRow && p._variantCount ? `<div class="mt-1"><span class="sari-badge bg-sari-lime/20 text-sari-lime-dark border border-sari-lime/40">${p._variantCount} variante(s) • stock variantes ${p._variantStock}</span></div>` : ''}
                     </td>
                     <td class="p-3 text-xs">
                       <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
@@ -281,8 +319,83 @@ const InventoryModule = {
     this.render();
   },
 
-  async openDetail(id){const p=await sariDB.getById('products',id),lots=(await sariDB.getAll('productLots')).filter(l=>l.productId===id),allProductsForVariants=await sariDB.getAll('products'),variants=allProductsForVariants.filter(x=>x.parentId===id),parentProduct=p.parentId?allProductsForVariants.find(x=>x.id===p.parentId):null,root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge">${i18n.getCategoryName(p.category)}</span><h3 class="text-xl font-extrabold mt-2" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</h3><p class="font-mono-tech text-sari-blue">${p.referenceCode||p.sku} • Ordre ${p.order||'—'} • ID technique ${p.numericId||'—'}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 my-4"><div class="p-3 border rounded-xl"><small>Stock</small><b class="block text-xl">${p.stock}</b></div><div class="p-3 border rounded-xl"><small>Prix vente</small><b class="block">${i18n.formatCurrency(p.sellingPrice)}</b></div><div class="p-3 border rounded-xl"><small>TVA</small><b class="block">${this.state.vatRates.find(v=>v.id===p.vatRateId)?.percentage||19}%</b></div><div class="p-3 border rounded-xl"><small>Lots</small><b class="block">${lots.length}</b></div></div><div class="grid md:grid-cols-2 gap-4"><dl class="text-sm space-y-2"><div><dt class="text-slate-400">SKU / Code-barres</dt><dd>${p.sku} • ${p.barcode||'—'}</dd></div><div><dt class="text-slate-400">Fabricant / pays</dt><dd>${p.manufacturer||'—'} • ${p.countryOfOrigin||'—'}</dd></div><div><dt class="text-slate-400">Certification</dt><dd>${p.certificationRef||'—'}</dd></div><div><dt class="text-slate-400">Stockage</dt><dd>${p.storageConditions||'—'}</dd></div></dl><div class="rich-content text-sm" ${DynamicI18n.attributes('products',p.id,'extendedDescription',p.extendedDescription||p.notes||'')}>${RichTextEditor.sanitize(DynamicI18n.get('products',p.id,'extendedDescription',p.extendedDescription||p.notes||''))}</div></div>${variants.length?`<section class="mt-4"><h4 class="text-xs font-bold uppercase text-slate-400 mb-2">Variantes (${variants.length}) — stock total ${variants.reduce((sum,v)=>sum+Number(v.stock||0),0)}</h4><div class="flex flex-wrap gap-2">${variants.map(v=>`<button type="button" class="sari-badge bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-300" onclick="app.closeModalRoot();InventoryModule.openDetail('${v.id}')">${SariUtils.escapeHtml(v.sku||v.referenceCode||v.id)} • ${SariUtils.escapeHtml(v.name)} • Stock ${v.stock||0}</button>`).join('')}</div></section>`:''}${parentProduct?`<p class="text-sm mt-3">Produit parent : <button type="button" class="text-sari-blue font-bold hover:underline" onclick="app.closeModalRoot();InventoryModule.openDetail('${parentProduct.id}')">${SariUtils.escapeHtml(parentProduct.sku||parentProduct.referenceCode||parentProduct.id)} • ${SariUtils.escapeHtml(parentProduct.name)}</button></p>`:''}<footer class="flex justify-end gap-2 mt-5"><button onclick="DocumentManager.open('product','${p.id}','${SariUtils.escapeHtml(p.name)}')" class="sari-btn px-4 bg-slate-800 text-white">GED</button>${auth.can('inventory','edit')?`<button onclick="app.closeModalRoot();InventoryModule.openModal('${p.id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
+  async openDetail(id){
+    const p=await sariDB.getById('products',id); if(!p)return;
+    const lots=(await sariDB.getAll('productLots')).filter(l=>l.productId===id);
+    const allProductsForVariants=await sariDB.getAll('products');
+    const variants=allProductsForVariants.filter(x=>x.parentId===id);
+    const parentProduct=p.parentId?allProductsForVariants.find(x=>x.id===p.parentId):null;
+    const warehouse=this.state.warehouses?.find(w=>w.id===p.warehouseId);
+    const vatRate=this.state.vatRates?.find(v=>v.id===p.vatRateId);
+    const isLowStock=Number(p.minimumStock||0)>0 && Number(p.stock)<=Number(p.minimumStock);
+    const quantityByLot=lots.reduce((sum,l)=>sum+Number(l.quantity||0),0);
+    const expiredLots=lots.filter(l=>l.expirationDate && new Date(l.expirationDate)<=new Date()).length;
+    const nearLots=lots.filter(l=>l.expirationDate && new Date(l.expirationDate)>new Date() && new Date(l.expirationDate)<=new Date(Date.now()+30*864e5)).length;
+    const fmtDate=value=>value?i18n.formatDate(value):'—';
+    const item=(label,value,big=false)=>`<div class="${big?'sm:col-span-2':''} rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3"><small class="block text-[11px] font-bold uppercase tracking-wide text-slate-400">${label}</small><span class="block mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">${value??'—'}</span></div>`;
+    const lotRows=lots.length?lots.map(l=>`<tr class="border-b dark:border-slate-700"><td class="px-2 py-1.5 font-mono-tech text-sari-blue">${SariUtils.escapeHtml(l.referenceCode||l.lotNumber||'—')}${l.lotNumber&&l.referenceCode&&l.lotNumber!==l.referenceCode?`<span class="block text-[10px] text-slate-400">n° ${SariUtils.escapeHtml(l.lotNumber)}</span>`:''}</td><td class="px-2 py-1.5">${SariUtils.escapeHtml(l.warehouseId?((this.state.warehouses||[]).find(w=>w.id===l.warehouseId)?.name||l.warehouseId):'—')}</td><td class="px-2 py-1.5 font-mono-tech font-bold">${l.quantity??0} ${SariUtils.escapeHtml(i18n.getUnitName(p.unit||'piece'))}</td><td class="px-2 py-1.5">${fmtDate(l.manufacturingDate)}</td><td class="px-2 py-1.5">${fmtDate(l.expirationDate)}</td><td class="px-2 py-1.5"><span class="sari-badge ${l.expirationDate&&new Date(l.expirationDate)<=new Date()?'bg-red-500/20 text-red-600':l.expirationDate&&new Date(l.expirationDate)<=new Date(Date.now()+30*864e5)?'bg-sari-amber/20 text-sari-amber':'bg-sari-lime/20 text-sari-lime-dark'}">${SariUtils.escapeHtml(l.status||'active')}</span></td></tr>`).join(''):`<tr><td colspan="6" class="p-4 text-center text-slate-400">Aucun lot enregistré.</td></tr>`;
+    const root=document.getElementById('sari-modal-root');
+    root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3">
+      <div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6 shadow-2xl">
+        <header class="flex justify-between items-start gap-4 border-b pb-4">
+          <div class="min-w-0">
+            <div class="flex flex-wrap gap-2">
+              <span class="sari-badge bg-sari-blue/10 text-sari-blue border border-sari-blue/30">${SariUtils.escapeHtml(i18n.getCategoryName(p.category))}</span>
+              ${p.parentId?`<span class="sari-badge bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-300/50">Variante</span>`:''}
+              ${variants.length?`<span class="sari-badge bg-sari-lime/20 text-sari-lime-dark border border-sari-lime/40">Produit parent • ${variants.length} variante(s)</span>`:''}
+              ${isLowStock?`<span class="sari-badge bg-red-500/15 text-red-600 border border-red-300/50">Stock faible</span>`:''}
+            </div>
+            <h3 class="text-2xl font-extrabold mt-2 text-slate-900 dark:text-white" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</h3>
+            <p class="font-mono-tech text-sari-blue mt-1">${SariUtils.escapeHtml(p.referenceCode||p.sku||'—')} <span class="text-slate-400">• Ordre ${SariUtils.escapeHtml(String(p.order??'—'))} • ID technique ${SariUtils.escapeHtml(String(p.numericId??'—'))}</span></p>
+          </div>
+          <button type="button" onclick="app.closeModalRoot()" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </header>
 
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 my-5">
+          <div class="rounded-2xl p-4 bg-gradient-to-br from-sari-blue to-sky-500 text-white"><small class="text-[11px] font-bold uppercase opacity-80">Stock produit</small><b class="block text-2xl mt-1">${p.stock??0} <span class="text-sm font-semibold">${SariUtils.escapeHtml(i18n.getUnitName(p.unit||'piece'))}</span></b><small class="opacity-80">Seuil : ${p.minimumStock??'—'}</small></div>
+          <div class="rounded-2xl p-4 border border-slate-200 dark:border-slate-700"><small class="block text-[11px] font-bold uppercase text-slate-400">Prix d'achat / vente</small><b class="block mt-1">${i18n.formatCurrency(p.purchasePrice)} <span class="text-slate-300">/</span> ${i18n.formatCurrency(p.sellingPrice)}</b><small class="text-slate-400">TVA ${vatRate?`${vatRate.percentage}%`:'19%'}</small></div>
+          <div class="rounded-2xl p-4 border border-slate-200 dark:border-slate-700"><small class="block text-[11px] font-bold uppercase text-slate-400">Lots (${lots.length})</small><b class="block mt-1">${quantityByLot} <span class="text-sm font-semibold">${SariUtils.escapeHtml(i18n.getUnitName(p.unit||'piece'))}</span></b><small class="text-slate-400">Quantité totale des lots</small></div>
+          <div class="rounded-2xl p-4 border border-slate-200 dark:border-slate-700"><small class="block text-[11px] font-bold uppercase text-slate-400">Alertes lot</small><b class="block mt-1">${expiredLots?`<span class="text-red-500">${expiredLots} périmé(s)</span> · `:''}${nearLots?`<span class="text-sari-amber">${nearLots} proche(s)</span>`:'<span class="text-sari-lime-dark">OK</span>'}</b><small class="text-slate-400">Péremption ≤ 30 jours</small></div>
+        </div>
+
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          ${item('SKU / Référence',`${SariUtils.escapeHtml(p.sku||'—')}<span class="block text-xs font-normal text-slate-400">Réf. dérivée : ${SariUtils.escapeHtml(p.referenceCode||'—')}</span>`)}
+          ${item('Code-barres',SariUtils.escapeHtml(p.barcode||'—'))}
+          ${item('Catégorie / Sous-type',`${SariUtils.escapeHtml(i18n.getCategoryName(p.category))}${p.subtype?`<span class="block text-xs font-normal text-slate-400">Code : ${SariUtils.escapeHtml(p.subtype)}</span>`:''}`)}
+          ${item('Fabricant / Pays',`${SariUtils.escapeHtml(p.manufacturer||'—')} • ${SariUtils.escapeHtml(p.countryOfOrigin||'—')}`)}
+          ${item('Certification',SariUtils.escapeHtml(p.certificationRef||'—'))}
+          ${item('Dépôt',SariUtils.escapeHtml(warehouse?.name||p.warehouseId||'—'))}
+          ${item('Unité',SariUtils.escapeHtml(i18n.getUnitName(p.unit||'piece')))}
+          ${item('Péremption (produit)',fmtDate(p.expirationDate))}
+          ${item('Conditions de stockage',SariUtils.escapeHtml(p.storageConditions||'—'))}
+          ${p.variantSize||p.variantVolume||p.variantPackaging?item('Attributs variante',`${p.variantSize?SariUtils.escapeHtml(p.variantSize):''}${p.variantVolume?' • '+SariUtils.escapeHtml(p.variantVolume):''}${p.variantPackaging?' • '+SariUtils.escapeHtml(p.variantPackaging):''}`):''}
+        </div>
+
+        <div class="mt-5">
+          <h4 class="text-xs font-bold uppercase tracking-wide text-slate-400 mb-2">Description détaillée</h4>
+          <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-4 rich-content text-sm" ${DynamicI18n.attributes('products',p.id,'extendedDescription',p.extendedDescription||p.notes||'')}>${RichTextEditor.sanitize(DynamicI18n.get('products',p.id,'extendedDescription',p.extendedDescription||p.notes||''))||'<span class="text-slate-400">Aucune description.</span>'}</div>
+        </div>
+
+        <div class="mt-5">
+          <h4 class="text-xs font-bold uppercase tracking-wide text-slate-400 mb-2">Lots associés (${lots.length})</h4>
+          <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+            <table class="w-full text-sm"><thead><tr class="text-left text-xs uppercase text-slate-400 border-b dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70"><th class="px-2 py-2">Code lot</th><th class="px-2 py-2">Dépôt</th><th class="px-2 py-2">Quantité</th><th class="px-2 py-2">Fabrication</th><th class="px-2 py-2">Péremption</th><th class="px-2 py-2">Statut</th></tr></thead><tbody>${lotRows}</tbody></table>
+          </div>
+        </div>
+
+        ${variants.length?`<section class="mt-5"><h4 class="text-xs font-bold uppercase tracking-wide text-slate-400 mb-2">Variantes (${variants.length}) — stock total ${variants.reduce((sum,v)=>sum+Number(v.stock||0),0)}</h4><div class="flex flex-wrap gap-2">${variants.map(v=>`<button type="button" class="sari-badge bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-300" onclick="app.closeModalRoot();InventoryModule.openDetail('${v.id}')">${SariUtils.escapeHtml(v.referenceCode||v.sku||v.id)} • ${SariUtils.escapeHtml(v.name)} • Stock ${v.stock||0}</button>`).join('')}</div></section>`:''}
+        ${parentProduct?`<p class="text-sm mt-4">Produit parent : <button type="button" class="text-sari-blue font-bold hover:underline" onclick="app.closeModalRoot();InventoryModule.openDetail('${parentProduct.id}')">${SariUtils.escapeHtml(parentProduct.referenceCode||parentProduct.sku||parentProduct.id)} • ${SariUtils.escapeHtml(parentProduct.name)}</button></p>`:''}
+
+        <footer class="flex flex-wrap justify-end gap-2 mt-6 border-t pt-4">
+          <button type="button" onclick="InventoryModule.openBarcodeModal('${p.id}')" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white">Barcode / QR</button>
+          <button type="button" onclick="DocumentManager.open('product','${p.id}','${SariUtils.escapeHtml(p.name)}')" class="sari-btn px-4 py-2 bg-slate-800 text-white">GED</button>
+          ${auth.can('inventory','edit')?`<button type="button" onclick="app.closeModalRoot();InventoryModule.openModal('${p.id}')" class="sari-btn px-4 py-2 bg-sari-blue text-white">Modifier</button>`:''}
+          <button type="button" onclick="app.closeModalRoot()" class="sari-btn px-4 py-2 border border-slate-300 dark:border-slate-600">Fermer</button>
+        </footer>
+      </div></div>`;
+    if(typeof lucide!=='undefined')lucide.createIcons();
+    window.SariIcons?.hydrate?.();
+  },
   /**
    * Open modal to Add or Edit a medical product
    */
@@ -721,6 +834,53 @@ const InventoryModule = {
   closeTraceModal() {
     const modalEl = document.getElementById('inv-trace-modal');
     if (modalEl) modalEl.innerHTML = '';
+  },
+
+  setVariantView(mode) { this.state.variantView = mode === 'grouped' ? 'grouped' : 'flat'; this.render(); },
+
+  async recalculateAllLotCodes() {
+    if (!window.auth?.canWrite?.('inventory')) return app.showToast('Accès non autorisé.', 'error');
+    if (!confirm('Script : recalculer le code de référence de TOUS les lots selon leur masque actuel ? Les codes auto-générés (gelés) seront mis à jour avec le produit actuel.')) return;
+    const lots = await sariDB.getAll('productLots');
+    const products = await sariDB.getAll('products');
+    const productById = new Map(products.map(item => [item.id, item]));
+    let updated = 0;
+    for (const lot of lots) {
+      const product = productById.get(lot.productId);
+      if (!product || !window.ReferenceCodeManager?.generateLotReferenceCode) continue;
+      const next = await window.ReferenceCodeManager.generateLotReferenceCode(product, lot);
+      if (next && next !== lot.referenceCode) {
+        const previous = lot.referenceCode;
+        lot.referenceCode = next;
+        if (lot.lotNumber === previous || !lot.lotNumber) lot.lotNumber = next;
+        lot.updatedAt = new Date().toISOString();
+        await sariDB.save('productLots', lot);
+        updated += 1;
+      }
+    }
+    app.showToast(`Script terminé : ${updated} code(s) de lot mis à jour.`, 'success');
+    this.render();
+  },
+
+  async reorderProductCategories() {
+    if (!window.auth?.canWrite?.('inventory')) return app.showToast('Accès non autorisé.', 'error');
+    const categories = (await sariDB.getAll('productCategories')).slice().sort((a, b) => String(a.order ?? a.code ?? '').localeCompare(String(b.order ?? b.code ?? ''), undefined, { numeric: true }) || String(a.name?.fr || '').localeCompare(String(b.name?.fr || '')));
+    if (!categories.length) return app.showToast('Aucune catégorie produit.', 'error');
+    if (!confirm(`Script : renuméroter les ${categories.length} catégories produit en 01, 02, … sans doublon ? Les produits référencent la catégorie par son ID (inchangé) ; seuls le code et l'ordre changent.`)) return;
+    let fixed = 0;
+    for (let index = 0; index < categories.length; index += 1) {
+      const nextCode = String(index + 1).padStart(2, '0');
+      const category = categories[index];
+      if (category.code !== nextCode || Number(category.order) !== index + 1) {
+        category.code = nextCode;
+        category.order = index + 1;
+        category.updatedAt = new Date().toISOString();
+        await sariDB.save('productCategories', category);
+        fixed += 1;
+      }
+    }
+    app.showToast(`Script terminé : ${fixed} catégorie(s) renumérotée(s), codes uniques 01…${String(categories.length).padStart(2, '0')}.`, 'success');
+    this.render();
   },
 
   exportCSV() {
