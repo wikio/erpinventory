@@ -422,11 +422,13 @@ CREATE TABLE IF NOT EXISTS `cnas_declarations` (
 
 CREATE TABLE IF NOT EXISTS `cnas_payments` (
   `id` BIGINT UNSIGNED NOT NULL PRIMARY KEY, `legacy_uid` VARCHAR(255) UNIQUE,
+  `reference_code` VARCHAR(150) NULL, `name` VARCHAR(255) NULL,
   `declaration_uid` VARCHAR(255) NOT NULL, `amount` DECIMAL(18,2) DEFAULT 0,
   `payment_date` DATE, `method` VARCHAR(80), `payment_reference` VARCHAR(180),
   `bank_account_id` BIGINT UNSIGNED NULL, `related_invoice_ids_json` JSON,
   `proof_document_id` VARCHAR(255), `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  INDEX `idx_cnas_payment_declaration` (`declaration_uid`)
+  INDEX `idx_cnas_payment_declaration` (`declaration_uid`),
+  INDEX `idx_cnas_payment_code` (`reference_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `casnos_declarations` (
