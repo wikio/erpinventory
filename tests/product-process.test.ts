@@ -371,6 +371,8 @@ describe('wave wiring (source)', () => {
     expect(suppliersSource).toContain('filterCompanyType');
     expect(settingsSource).toContain('cfg-company-type');
     expect(settingsSource).toContain('documentCodeTokenHelpHtml');
+    expect(settingsSource).toContain("name:'_tokenHelp'");
+    expect(source('js/dialogs.js')).toContain("field.type === 'html'");
     const externalDbSource = source('external-db.js');
     expect(externalDbSource).toContain("companyTypes: 'company_types'");
     expect(source('sql/migrations/019_company_types.sql')).toContain('CREATE TABLE IF NOT EXISTS `company_types`');
