@@ -736,6 +736,37 @@ h2 { font-size: clamp(1.15rem, calc(1rem + .6vw), 1.5rem); }
 .payslip-print-default{width:100%;max-width:210mm;padding:8mm;background:#fff;color:#0f172a;font-family:'Plus Jakarta Sans','IBM Plex Sans Arabic',Arial,sans-serif}.payslip-print-default>header{display:grid;grid-template-columns:130px 1fr;gap:1rem;padding-bottom:1rem;border-bottom:3px solid #009cc5}.payslip-print-default>header>img{max-width:120px;max-height:70px}.payslip-print-default>h1{text-align:center;margin:1.3rem 0 .2rem;color:#007d9e}.payslip-print-default>.reference{text-align:center;font-family:var(--font-mono);font-size:.75rem}.payslip-print-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:1rem;margin:1.2rem 0}.payslip-print-grid>section,.payslip-print-default section{padding:.8rem;border:1px solid #cbd5e1;border-radius:8px}.payslip-print-default h2{margin-bottom:.6rem;font-size:.85rem;color:#007d9e}.payslip-print-default table{width:100%;border-collapse:collapse}.payslip-print-default td,.payslip-print-default th{padding:.42rem;border-bottom:1px solid #e2e8f0}.payslip-print-default .net{background:#dcfce7;border-color:#22c55e}.payslip-print-default>footer{display:flex;justify-content:space-between;gap:1rem;margin-top:1.4rem;padding-top:1rem;border-top:2px solid #009cc5;font-size:.75rem}
 @media(max-width:640px){.payslip-editor-section .doc-label{grid-template-columns:1fr}.payslip-consultation-body{padding:.8rem}.payslip-info-panel dl{grid-template-columns:1fr}.payslip-print-default{width:100%;min-height:0;padding:1rem}.payslip-print-grid{grid-template-columns:1fr}}
 
+/* Consultation-style one-page payslip print sheet (compact typography) */
+.payslip-print-sheet{width:100%;max-width:190mm;margin:0 auto;background:#fff;color:#0f172a;font-family:'Plus Jakarta Sans','IBM Plex Sans Arabic',Arial,sans-serif;font-size:10.5px;line-height:1.35;padding:5mm 5mm 3mm;box-sizing:border-box}
+.pps-header{border-bottom:2px solid #009cc5;padding-bottom:7px;margin-bottom:9px}
+.pps-badge{display:inline-block;background:#052e3b;color:#fff;font-size:8px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:4px}
+.pps-header h1{font-size:15px;font-weight:900;margin:3px 0 1px}
+.pps-header p{margin:0;font-size:10px;color:#334155}
+.pps-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:9px}
+.pps-kpi{border:1px solid #cbd5e1;border-radius:6px;padding:5px 7px;background:#f0f9ff}
+.pps-kpi small{display:block;font-size:7.5px;letter-spacing:.06em;text-transform:uppercase;color:#64748b;font-weight:700}
+.pps-kpi b{display:block;font-size:12px;font-weight:800;margin-top:1px}
+.pps-kpi.accent b{color:#007d9e}
+.pps-main{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:9px}
+.pps-panel{border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px}
+.pps-panel h3{font-size:11px;font-weight:800;margin:0 0 5px}
+.pps-info{display:grid;grid-template-columns:38% 62%;gap:2px 8px;margin:0}
+.pps-info dt{font-size:9.5px;font-weight:400;color:#64748b}
+.pps-info dd{font-size:10px;font-weight:700;color:#0f172a;margin:0;overflow-wrap:anywhere}
+.pps-net{display:flex;justify-content:space-between;align-items:center;background:#dcfce7;border-radius:6px;padding:5px 8px;margin-top:7px;font-size:10px}
+.pps-net b{font-size:11.5px}
+.pps-section{border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;margin-bottom:9px}
+.pps-section h4{font-size:10.5px;font-weight:800;margin:0 0 5px}
+.pps-line{display:flex;justify-content:space-between;gap:8px;font-size:10px;padding:1px 0}
+.pps-work{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:9px}
+.pps-note{font-size:10px;color:#334155;margin:0 0 9px}
+.pps-fiscal{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.pps-fiscal small{display:block;font-size:8px;color:#94a3b8;font-weight:700;letter-spacing:.04em}
+.pps-fiscal b{font-size:10px;overflow-wrap:anywhere}
+.pps-qr{display:flex;justify-content:flex-end;margin-top:4px}
+.payslip-print-sheet table{font-size:9.5px}
+@media print{.payslip-print-sheet{padding:0;max-width:none}}
+
 /* Universal phone/tablet containment and adaptive typography. */
 html,body{width:100%;max-width:100%;overflow-x:clip}#sari-app-layout,#main-content,#sari-main-view,#sari-main-view>*{min-width:0;max-width:100%}#main-content{overflow-x:clip}.sari-tile,.sari-dialog-card,.ged-consultation,.compliance-consultation,.payslip-consultation{max-width:100%;box-sizing:border-box}img,svg,canvas,video,object,iframe{max-width:100%}pre,code,.font-mono-tech{overflow-wrap:anywhere}.sari-sidebar{overflow-y:auto;overscroll-behavior:contain}.sari-sidebar>div{min-width:0}.managed-autocomplete-control{display:flex;align-items:stretch;gap:.4rem;min-width:0}.managed-autocomplete-control>.doc-input,.managed-autocomplete-control>input:not([type=hidden]){min-width:0;flex:1}.mobile-autocomplete-search-button{display:none;align-items:center;justify-content:center;gap:.35rem;flex:none;border:1px solid var(--color-border);border-radius:.55rem;background:var(--color-primary);color:#fff;font-size:.72rem;font-weight:800;padding:.45rem .65rem}.mobile-autocomplete-search-button svg{width:1rem;height:1rem}
 .mobile-autocomplete-backdrop{position:fixed;inset:0;z-index:260;display:flex;align-items:flex-end;justify-content:center;background:rgba(2,6,23,.58);backdrop-filter:blur(3px)}.mobile-autocomplete-sheet{width:100%;max-width:42rem;max-height:88dvh;display:flex;flex-direction:column;border-radius:1.1rem 1.1rem 0 0;background:var(--color-card);box-shadow:0 -20px 60px rgba(2,6,23,.3);overflow:hidden}.mobile-autocomplete-sheet>header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem;border-bottom:1px solid var(--color-border)}.mobile-autocomplete-sheet>header h3{font-weight:900;margin-top:.3rem}.mobile-autocomplete-query{display:flex;align-items:center;gap:.5rem;padding:.8rem 1rem;border-bottom:1px solid var(--color-border)}.mobile-autocomplete-query>svg{width:1.1rem;color:var(--color-primary)}.mobile-autocomplete-results{overflow-y:auto;padding:.6rem;overscroll-behavior:contain}.mobile-autocomplete-results>button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:1rem;min-height:3.25rem;padding:.7rem .8rem;border-bottom:1px solid var(--color-border);text-align:start}.mobile-autocomplete-results>button span{min-width:0;font-weight:750;overflow-wrap:anywhere}.mobile-autocomplete-results>button small{flex:none;max-width:38%;color:var(--color-text-muted);overflow-wrap:anywhere}
