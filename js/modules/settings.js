@@ -4,6 +4,228 @@
  * Database switcher (IndexedDB / MySQL / PostgreSQL / MongoDB), and Data Tools (CSV & JSON Backups).
  */
 
+/**
+ * Processus produit & commercial configurable (Paramètres → Processus).
+ * Modes par étape : 'manual' | 'auto' | 'auto-create-if-absent'.
+ * Hooks utilisés par Achats (réception) et Ventes (BL/facture) via window.ProcessConfig.
+ */
+const ProcessConfig = {
+  defaultSteps() {
+    const step = (key, fr, ar, en, color) => ({ key, label: { fr, ar, en }, color, enabled: true, mode: 'manual', notifyInternal: false, notifyExternal: false, externalChannel: 'email', externalRecipients: '' });
+    return [
+      step('purchase_quote', 'Devis achat', 'عرض شراء', 'Purchase quote', '#64748B'),
+      step('purchase_order', 'Commande achat', 'طلبية شراء', 'Purchase order', '#EBB51A'),
+      step('purchase_reception', 'Bon de réception', 'وصل استلام', 'Goods receipt', '#9BB024'),
+      step('purchase_invoice', 'Facture achat', 'فاتورة شراء', 'Purchase invoice', '#009CC5'),
+      step('sales_quote', 'Devis vente', 'عرض بيع', 'Sales quote', '#64748B'),
+      step('sales_order', 'Commande vente', 'طلبية بيع', 'Sales order', '#EBB51A'),
+      step('sales_delivery', 'Bon de livraison', 'وصل تسليم', 'Delivery note', '#9BB024'),
+      step('sales_invoice', 'Facture vente', 'فاتورة بيع', 'Sales invoice', '#009CC5'),
+      step('payment', 'Paiement', 'دفع', 'Payment', '#8B5CF6')
+    ];
+  },
+  defaults() {
+    return {
+      version: 1,
+      stockOnReception: 'auto',
+      receptionRequiresLot: false,
+      createLotOnReceptionIfAbsent: true,
+      stockOnSale: 'auto',
+      lotAllocationOnSale: 'none',
+      steps: this.defaultSteps()
+    };
+  },
+  normalize(saved = {}) {
+    const base = this.defaults();
+    const savedSteps = Array.isArray(saved.steps) ? saved.steps : [];
+    const defByKey = new Map(base.steps.map(def => [def.key, def]));
+    // Preserve the saved (drag & drop) order; append any missing default steps at the end.
+    const ordered = savedSteps
+      .filter(item => item && defByKey.has(item.key))
+      .map(item => ({ ...defByKey.get(item.key), ...item, label: item.label || defByKey.get(item.key).label }));
+    const missing = base.steps.filter(def => !ordered.some(item => item.key === def.key));
+    const extras = savedSteps.filter(item => item && item.key && !defByKey.has(item.key));
+    return { ...base, ...saved, steps: [...ordered, ...missing, ...extras] };
+  },
+  async get() {
+    const settings = await sariDB.getById('settings', 'app-settings').catch(() => null) || {};
+    return this.normalize(settings.productProcess || {});
+  },
+  async save(config) {
+    const settings = await sariDB.getById('settings', 'app-settings').catch(() => null) || { id: 'app-settings' };
+    settings.productProcess = this.normalize(config);
+    await sariDB.save('settings', settings);
+    return settings.productProcess;
+  },
+  step(config, key) { return (config.steps || []).find(item => item.key === key) || null; },
+  async notify(stepKey, event = {}) {
+    try {
+      const config = await this.get();
+      const step = this.step(config, stepKey);
+      if (!step || step.enabled === false) return false;
+      const title = event.title || step.label?.fr || stepKey;
+      const base = {
+        type: 'process', targetUserId: null, title, titleI18n: { fr: title },
+        message: event.message || '', stepKey,
+        documentType: event.documentType || '', documentId: event.documentId || '',
+        referenceCode: event.referenceCode || '', isRead: false, createdAt: new Date().toISOString()
+      };
+      if (step.notifyInternal) await sariDB.save('notifications', { ...base, id: `notif-${crypto.randomUUID()}`, channel: 'internal' });
+      if (step.notifyExternal) await sariDB.save('notifications', { ...base, id: `notif-${crypto.randomUUID()}`, channel: 'external', status: 'queued', externalChannel: step.externalChannel || 'email', recipients: step.externalRecipients || '' });
+      return true;
+    } catch { return false; }
+  },
+  async applyMovement({ type, quantity, productId, lotId = '', warehouseId = '', reason = '', sourceType = '', sourceId = '' }) {
+    const qty = Math.abs(Number(quantity || 0));
+    const delta = type === 'out' ? -qty : qty;
+    const user = window.auth?.currentUser || {};
+    const movement = {
+      id: `move-${crypto.randomUUID()}`, type, quantity: qty, delta,
+      productId, lotId: lotId || '', warehouseId: warehouseId || '',
+      reason, sourceType, sourceId,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      userId: user.id || '', userName: user.name || 'Système (processus)'
+    };
+    if (lotId) {
+      const lot = await sariDB.getById('productLots', lotId);
+      if (lot) { lot.quantity = Math.max(0, Number(lot.quantity || 0) + delta); await sariDB.save('productLots', lot); }
+    }
+    const product = await sariDB.getById('products', productId);
+    if (product) { product.stock = Math.max(0, Number(product.stock || 0) + delta); await sariDB.save('products', product); }
+    await sariDB.save('stockMovements', movement);
+    return movement;
+  },
+  async applyReceptionStock(doc, config = null) {
+    if (!doc || doc.documentType !== 'goods_receipt') return [];
+    if ((doc.stockMovementIds || []).length) return doc.stockMovementIds;
+    config = config || await this.get();
+    if (config.stockOnReception !== 'auto') return [];
+    const lots = await sariDB.getAll('productLots');
+    const applied = [];
+    for (const item of doc.items || []) {
+      const qty = Number(item.qty || 0);
+      if (!(qty > 0) || !item.productId) continue;
+      const product = await sariDB.getById('products', item.productId);
+      if (!product) continue;
+      let lot = null;
+      const lotNumber = String(item.lotNumber || '').trim();
+      if (lotNumber) {
+        lot = lots.find(entry => entry.productId === item.productId && entry.lotNumber === lotNumber) || null;
+        if (!lot && config.createLotOnReceptionIfAbsent) {
+          lot = {
+            id: `lot-${crypto.randomUUID()}`, productId: item.productId, lotNumber,
+            warehouseId: item.warehouseId || doc.warehouseId || product.warehouseId || '',
+            quantity: 0, manufacturingDate: item.manufacturingDate || doc.documentDate || '',
+            expirationDate: item.expirationDate || '', status: 'active',
+            createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+          };
+          await sariDB.save('productLots', lot);
+          lots.push(lot);
+        }
+      }
+      if (!lot && config.receptionRequiresLot) continue;
+      const movement = await this.applyMovement({
+        type: 'in', quantity: qty, productId: item.productId, lotId: lot?.id || '',
+        warehouseId: lot?.warehouseId || item.warehouseId || doc.warehouseId || product.warehouseId || '',
+        reason: `Réception ${doc.referenceCode || doc.id}`, sourceType: 'purchaseDocument', sourceId: doc.id
+      });
+      applied.push(movement.id);
+    }
+    if (applied.length) {
+      doc.stockMovementIds = applied;
+      doc.stockAppliedAt = new Date().toISOString();
+      await sariDB.save('purchaseDocuments', doc);
+    }
+    return applied;
+  },
+  async maybeAutoCreateInvoice(reception, config = null) {
+    config = config || await this.get();
+    const step = this.step(config, 'purchase_invoice');
+    if (!step || step.enabled === false || step.mode !== 'auto-create-if-absent') return null;
+    const existing = (await sariDB.getAll('purchaseDocuments')).find(item => item.sourceDocumentId === reception.id && item.documentType === 'purchase_invoice');
+    if (existing) return existing;
+    const draft = {
+      ...JSON.parse(JSON.stringify(reception)),
+      id: `pdoc-${crypto.randomUUID()}`, documentType: 'purchase_invoice', status: 'draft',
+      purchaseStage: 'invoice', sourceDocumentId: reception.id,
+      documentDate: new Date().toISOString().slice(0, 10), createdAt: new Date().toISOString(),
+      stockMovementIds: [], stockAppliedAt: '', autoGenerated: true
+    };
+    delete draft.referenceCode;
+    if (window.ReferenceCodeManager) draft.referenceCode = await window.ReferenceCodeManager.generate('FAC');
+    await sariDB.save('purchaseDocuments', draft);
+    await this.notify('purchase_invoice', { title: 'Facture achat créée automatiquement', message: `${draft.referenceCode || draft.id} (depuis ${reception.referenceCode || reception.id})`, documentType: draft.documentType, documentId: draft.id, referenceCode: draft.referenceCode });
+    return draft;
+  },
+  async afterReceptionValidated(doc) {
+    if (!doc) return [];
+    const config = await this.get();
+    const ids = await this.applyReceptionStock(doc, config);
+    await this.notify('purchase_reception', { title: 'Réception validée', message: `${doc.referenceCode || doc.id} — entrée de stock ${ids.length ? `(${ids.length} mouvement(s))` : ''}`, documentType: doc.documentType, documentId: doc.id, referenceCode: doc.referenceCode });
+    await this.maybeAutoCreateInvoice(doc, config);
+    return ids;
+  },
+  async applySaleStock(order, items) {
+    const config = await this.get();
+    if (config.stockOnSale !== 'auto') return [];
+    const lots = await sariDB.getAll('productLots');
+    const applied = [];
+    for (const item of items || []) {
+      let remaining = Number(item.qty || 0);
+      if (!(remaining > 0) || !item.productId) continue;
+      const product = await sariDB.getById('products', item.productId);
+      if (!product) continue;
+      const reason = `Vente ${order.documentType || ''} ${order.referenceCode || order.id}`.trim();
+      const pushOut = async (qty, lotId) => {
+        const movement = await this.applyMovement({ type: 'out', quantity: qty, productId: item.productId, lotId: lotId || '', warehouseId: product.warehouseId || '', reason, sourceType: 'salesDocument', sourceId: order.id });
+        applied.push(movement.id);
+      };
+      if (config.lotAllocationOnSale === 'manual') {
+        let lot = null;
+        if (item.lotId) lot = lots.find(entry => entry.id === item.lotId);
+        else if (item.lotNumber) lot = lots.find(entry => entry.productId === item.productId && entry.lotNumber === item.lotNumber);
+        if (lot) { await pushOut(remaining, lot.id); remaining = 0; }
+      } else if (config.lotAllocationOnSale === 'fefo') {
+        const candidates = lots
+          .filter(entry => entry.productId === item.productId && (entry.status || 'active') === 'active' && Number(entry.quantity || 0) > 0)
+          .sort((a, b) => {
+            const ea = a.expirationDate || '9999-12-31', eb = b.expirationDate || '9999-12-31';
+            return ea < eb ? -1 : ea > eb ? 1 : 0;
+          });
+        for (const lot of candidates) {
+          if (remaining <= 0) break;
+          const take = Math.min(remaining, Number(lot.quantity || 0));
+          await pushOut(take, lot.id);
+          remaining -= take;
+        }
+      }
+      if (remaining > 0) await pushOut(remaining, '');
+    }
+    const stepKey = order.documentType === 'delivery_note' ? 'sales_delivery' : 'sales_invoice';
+    await this.notify(stepKey, { title: 'Document de vente', message: `${order.referenceCode || order.id} — sortie de stock`, documentType: order.documentType, documentId: order.id, referenceCode: order.referenceCode });
+    return applied;
+  },
+  async maybeAutoDeliveryNote(order) {
+    if (!order || order.autoGenerated || !['invoice', 'purchase_order'].includes(order.documentType)) return null;
+    const config = await this.get();
+    const step = this.step(config, 'sales_delivery');
+    if (!step || step.enabled === false || step.mode !== 'auto-create-if-absent') return null;
+    const existing = (await sariDB.getAll('orders')).find(item => item.sourceDocumentId === order.id && item.documentType === 'delivery_note');
+    if (existing) return existing;
+    const draft = {
+      ...JSON.parse(JSON.stringify(order)),
+      id: `order-${crypto.randomUUID()}`, documentType: 'delivery_note', status: 'draft',
+      sourceDocumentId: order.id, autoGenerated: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    };
+    delete draft.referenceCode;
+    if (window.ReferenceCodeManager) draft.referenceCode = await window.ReferenceCodeManager.generate('LIV');
+    await sariDB.save('orders', draft);
+    await this.notify('sales_delivery', { title: 'Bon de livraison créé automatiquement', message: `${draft.referenceCode || draft.id} (depuis ${order.referenceCode || order.id})`, documentType: draft.documentType, documentId: draft.id, referenceCode: draft.referenceCode });
+    return draft;
+  }
+};
+window.ProcessConfig = ProcessConfig;
+
 const SettingsModule = {
   state: {
     activeTab: 'company', // 'company' | 'database' | 'themes' | 'dataTools' | 'architecture'
@@ -42,7 +264,7 @@ const SettingsModule = {
     banks: [],
     bankAccounts: [],
     coupons: [],
-    referrals: [], bankTypes: [], countries: [], tradeRegisters: [], barcodeLabelSettings: null
+    referrals: [], bankTypes: [], countries: [], tradeRegisters: [], barcodeLabelSettings: null, productProcess: null
   },
 
   async render(containerId = 'sari-main-view') {
@@ -134,6 +356,7 @@ const SettingsModule = {
           <button onclick="SettingsModule.setTab('financeAdmin')" class="px-4 py-2 rounded text-xs font-bold transition flex items-center gap-1.5 ${tab === 'financeAdmin' ? 'bg-sari-blue text-white shadow' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}"><i data-lucide="landmark" class="w-4 h-4"></i> ${i18n.t('paymentsBanking','Paiements & banque')}</button>
           <button onclick="SettingsModule.setTab('vatRates')" class="px-4 py-2 rounded text-xs font-bold transition flex items-center gap-1.5 ${tab === 'vatRates' ? 'bg-sari-blue text-white shadow' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}"><i data-lucide="percent" class="w-4 h-4"></i> ${i18n.t('vatRatesMenu','Taux de TVA')}</button>
           ${auth.can('documentCodes','view')?`<button onclick="SettingsModule.setTab('documentCodes')" class="px-4 py-2 rounded text-xs font-bold transition flex items-center gap-1.5 ${tab === 'documentCodes' ? 'bg-sari-blue text-white shadow' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}"><i data-lucide="binary" class="w-4 h-4"></i> ${i18n.t('typesNumbering','Types & numérotation')}</button>`:''}
+          <button onclick="SettingsModule.setTab('productProcess')" class="px-4 py-2 rounded text-xs font-bold transition flex items-center gap-1.5 ${tab === 'productProcess' ? 'bg-sari-blue text-white shadow' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'}"><i data-lucide="list-checks" class="w-4 h-4"></i> Processus produits & commercial</button>
           <button onclick="SettingsModule.setTab('checklists')" class="px-4 py-2 rounded text-xs font-bold transition flex items-center gap-1.5 ${tab === 'checklists' ? 'bg-sari-blue text-white shadow' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}"><i data-lucide="list-checks" class="w-4 h-4"></i> ${i18n.t('checklistTemplates','Modèles de checklist')}</button>
           <button onclick="SettingsModule.setTab('permissions')" class="px-4 py-2 rounded text-xs font-bold transition flex items-center gap-1.5 ${tab === 'permissions' ? 'bg-sari-blue text-white shadow' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}"><i data-lucide="shield-check" class="w-4 h-4"></i> ${i18n.t('rolesPermissions','Rôles & permissions')}</button>
           <button onclick="SettingsModule.setTab('documentTemplates')" class="px-4 py-2 rounded text-xs font-bold transition flex items-center gap-1.5 ${tab === 'documentTemplates' ? 'bg-sari-blue text-white shadow' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}"><i data-lucide="layout-template" class="w-4 h-4"></i> Modèles Documents</button>
@@ -411,6 +634,8 @@ const SettingsModule = {
         </div>
       `;
     }
+
+    if(tab==='productProcess'){return this.renderProductProcessTab();}
 
     if(tab==='barcodeLabels'){const cfg=this.state.barcodeLabelSettings||{};const toggles=[['showProductName','Nom produit'],['showSku','SKU'],['showCategory','Catégorie'],['showLot','Lot'],['showExpiry','Péremption'],['showCertification','Certification'],['showWarehouse','Dépôt'],['showPrice','Prix'],['showOrigin','Origine'],['showBarcode','Code-barres'],['showQr','QR code'],['includeHash','Clé hashée dans le QR']];const pattern=cfg.qrPattern||'http://sari-systeme.com/verification/{code}/{hash}';const preview=SariUtils.buildVerificationUrl(pattern,{code:'SARI-PRO03-00001',sku:'PRO03',barcode:'3614271000101',hash:'A1B2C3',numericId:9});return `<form onsubmit="SettingsModule.saveBarcodeSettings(event)" class="sari-tile p-6"><header class="border-b pb-4"><h3 class="font-extrabold text-lg">Configuration de l’étiquette code-barres</h3><p class="text-xs text-slate-500">Choisissez les informations visibles et le contenu de vérification QR.</p></header><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-5">${toggles.map(([field,label])=>`<label class="flex items-center justify-between p-3 border rounded-xl"><span>${label}</span><input type="checkbox" id="barcode-${field}" ${cfg[field]?'checked':''}></label>`).join('')}</div><label class="doc-label mt-4">Nom de configuration<input id="barcode-config-name" class="doc-input" value="${SariUtils.escapeHtml(cfg.name||i18n.t('standardProductLabel','Étiquette produit standard'))}"></label><div class="mt-5 p-4 border rounded-xl bg-slate-50 dark:bg-slate-800"><b>Contenu QR — modèle d’URL configurable</b><p class="text-xs text-slate-500">${i18n.t('barcodeDescription','Utilisez les variables {code} (référence), {sku}, {barcode}, {hash} (clé hashée) et {id}. La clé hashée n’est ajoutée que si l’option « Clé hashée dans le QR » est cochée.')}</p><input id="barcode-qr-pattern" class="doc-input mt-2 font-mono-tech" value="${SariUtils.escapeHtml(pattern)}" oninput="SettingsModule.previewQrPattern(this.value)"><p class="text-[10px] text-slate-400 mt-1">Aperçu : <code id="barcode-qr-preview">${SariUtils.escapeHtml(preview)}</code></p></div><button class="sari-btn px-5 py-2 mt-5 bg-sari-blue text-white">Enregistrer la configuration</button></form>`;}
 
@@ -786,7 +1011,106 @@ const SettingsModule = {
 
   async editVatRate(id=''){const old=this.state.vatRates.find(r=>r.id===id)||{};const v=await DialogManager.form(id?'Modifier le taux TVA':'Nouveau taux TVA',[{name:'fr',label:'Libellé français',value:old.name?.fr||old.label||'',required:true},{name:'ar',label:'Libellé arabe',value:old.name?.ar||'',required:true},{name:'en',label:'Libellé anglais',value:old.name?.en||'',required:true},{name:'percentage',label:'Pourcentage',type:'number',step:'0.01',value:old.percentage??19,required:true},{name:'isDefault',label:'Taux par défaut',type:'select',value:String(!!old.isDefault),options:[{value:'false',label:'Non'},{value:'true',label:'Oui'}]}]);if(!v)return;const isDefault=v.isDefault==='true';if(isDefault)for(const rate of this.state.vatRates){rate.isDefault=false;await sariDB.save('vatRates',rate);}await sariDB.save('vatRates',{...old,id:id||`vat-${crypto.randomUUID()}`,label:v.fr,name:{fr:v.fr,ar:v.ar,en:v.en},percentage:Number(v.percentage),isDefault,isActive:old.isActive??true});this.render();},
   async deleteVatRate(id){if(await DialogManager.confirm('Supprimer ce taux ? Les documents existants conserveront leur valeur.')){await sariDB.delete('vatRates',id);this.render();}},
-  async editDocumentCode(id=''){if(!auth.can('documentCodes',id?'edit':'create'))return app.showToast('Accès non autorisé.','error');const old=this.state.documentCodes.find(d=>d.id===id)||{};const v=await DialogManager.form(id?'Modifier le type de document':'Nouveau type de document',[{name:'code',label:'Code court',value:old.code||'NEW',required:true},{name:'designation',label:'Désignation',value:old.designation||'',required:true},{name:'description',label:'Description',type:'textarea',value:old.description||''},{name:'maskType',label:'Type de masque',type:'select',value:old.maskType||'Standard',options:['Standard','CountryBased','SubTypeBased','DateBased','TemplateBased']},{name:'mask',label:'Masque',value:old.mask||'SARI-{PREFIX}{YY}-{SEQ}',required:true},{name:'sequenceMinDigits',label:'Chiffres minimum',type:'number',value:old.sequenceMinDigits||5},{name:'resetFrequency',label:'Réinitialisation',type:'select',value:old.resetFrequency||'yearly',options:['yearly','monthly','never']},{name:'subtypes',label:'Sous-types (01:Libellé, ...)',type:'textarea',value:(old.subTypeOptions||[]).map(x=>`${x.code}:${x.label}`).join(',')}]);if(!v)return;const code=v.code.toUpperCase();const subTypeOptions=v.subtypes.split(',').map(x=>x.trim()).filter(Boolean).map(x=>{const [c,...label]=x.split(':');return{code:c,label:label.join(':')||c}});const record={...old,id:old.id||code,code,designation:v.designation,description:v.description,mask:v.mask,maskType:v.maskType,sequenceMinDigits:Number(v.sequenceMinDigits)||5,resetFrequency:v.resetFrequency,subTypeOptions,isActive:true};record.example=ReferenceCodeManager.render(record,1,{subType:subTypeOptions[0]?.code});await sariDB.save('documentCodes',record);this.render();},
+renderProductProcessTab() {
+    if (!auth.can('settings', 'view')) return `<section class="sari-tile p-8 text-center text-red-600">Accès Administrateur requis.</section>`;
+    const canEdit = auth.can('settings', 'edit');
+    const cfg = ProcessConfig.normalize(this.state.settings?.productProcess || {});
+    const modeOptions = selected => [['manual', 'Manuel'], ['auto', 'Automatique'], ['auto-create-if-absent', 'Auto si absent (créer le document)']].map(([value, label]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
+    const stepsHtml = cfg.steps.map((step, index) => `
+      <div class="process-step-row" data-step-key="${step.key}" style="animation-delay:${index * 70}ms;border-inline-start:6px solid ${SariUtils.escapeHtml(step.color || '#009CC5')}">
+        <span class="process-drag-handle" title="Glisser pour réordonner les étapes" draggable="true" ondragstart="SettingsModule.dragStartProcessStep(event)" ondragend="SettingsModule.dragEndProcessStep(event)">⋮⋮</span>
+        <div class="flex-1 min-w-[180px]">
+          <b class="text-sm text-slate-800 dark:text-white">${SariUtils.escapeHtml(step.label?.[i18n.currentLang] || step.label?.fr || step.key)}</b>
+          <span class="sari-badge bg-slate-100 dark:bg-slate-800 text-slate-500 ms-1">${step.key}</span>
+        </div>
+        <label class="doc-label">Couleur<input type="color" class="pp-step-color doc-input !p-1 h-10" value="${SariUtils.escapeHtml(step.color || '#009CC5')}" ${canEdit ? '' : 'disabled'}></label>
+        <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-step-enabled h-5 w-5" style="accent-color:#009CC5" ${step.enabled !== false ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Active</label>
+        <label class="doc-label">Mode<select class="pp-step-mode doc-input" ${canEdit ? '' : 'disabled'}>${modeOptions(step.mode || 'manual')}</select></label>
+        <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-step-notify-internal h-5 w-5" style="accent-color:#009CC5" ${step.notifyInternal ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Notif. interne</label>
+        <label class="inline-flex items-center gap-1 text-xs font-bold"><input type="checkbox" class="pp-step-notify-external h-5 w-5" style="accent-color:#009CC5" ${step.notifyExternal ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Notif. externe</label>
+        <label class="doc-label">Canal<select class="pp-step-ext-channel doc-input" ${canEdit ? '' : 'disabled'}><option value="email" ${step.externalChannel === 'email' ? 'selected' : ''}>E-mail</option><option value="webhook" ${step.externalChannel === 'webhook' ? 'selected' : ''}>Webhook</option></select></label>
+        <label class="doc-label flex-1 min-w-[180px]">Destinataires externes<input type="text" class="pp-step-ext-recipients doc-input" value="${SariUtils.escapeHtml(step.externalRecipients || '')}" placeholder="email@exemple.com ou https://…" ${canEdit ? '' : 'disabled'}></label>
+      </div>`).join('');
+    return `<form onsubmit="SettingsModule.saveProductProcess(event)" class="space-y-4">
+      <section class="sari-tile p-6">
+        <h3 class="font-extrabold text-lg">Processus produits, lots & commercial</h3>
+        <p class="text-sm text-slate-500 mt-1">Configuration centralisée : effets de stock automatiques ou manuels, création de documents si absents, ordre des étapes (glisser-déposer), couleurs et notifications internes/externes par étape. Les notifications externes sont mises en file (canal configuré) ; les internes arrivent dans le centre de notifications.</p>
+        <div class="grid md:grid-cols-3 gap-4 mt-4">
+          <label class="doc-label">Réception achat → entrée stock<select id="pp-stock-reception" class="doc-input" ${canEdit ? '' : 'disabled'}><option value="auto" ${cfg.stockOnReception === 'auto' ? 'selected' : ''}>Automatique (mouvements tracés)</option><option value="manual" ${cfg.stockOnReception === 'manual' ? 'selected' : ''}>Manuel (module Lots/Mouvements)</option></select></label>
+          <label class="doc-label">Vente / BL → sortie stock<select id="pp-stock-sale" class="doc-input" ${canEdit ? '' : 'disabled'}><option value="auto" ${cfg.stockOnSale === 'auto' ? 'selected' : ''}>Automatique (mouvements tracés)</option><option value="manual" ${cfg.stockOnSale === 'manual' ? 'selected' : ''}>Manuel (module Lots/Mouvements)</option></select></label>
+          <label class="doc-label">Allocation des lots en vente<select id="pp-lot-allocation" class="doc-input" ${canEdit ? '' : 'disabled'}><option value="none" ${cfg.lotAllocationOnSale === 'none' ? 'selected' : ''}>Sans lot (produit seul)</option><option value="manual" ${cfg.lotAllocationOnSale === 'manual' ? 'selected' : ''}>Manuelle (lot de la ligne)</option><option value="fefo" ${cfg.lotAllocationOnSale === 'fefo' ? 'selected' : ''}>FEFO (péremption la plus proche)</option></select></label>
+          <label class="inline-flex items-center gap-2 text-sm font-bold"><input id="pp-reception-requires-lot" type="checkbox" class="h-5 w-5" style="accent-color:#009CC5" ${cfg.receptionRequiresLot ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Réception : lot obligatoire par ligne</label>
+          <label class="inline-flex items-center gap-2 text-sm font-bold"><input id="pp-create-lot-if-absent" type="checkbox" class="h-5 w-5" style="accent-color:#009CC5" ${cfg.createLotOnReceptionIfAbsent ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>Réception : créer le lot s'il est absent</label>
+        </div>
+      </section>
+      <section class="sari-tile p-6">
+        <h3 class="font-extrabold text-lg mb-1">Étapes du processus commercial</h3>
+        <p class="text-xs text-slate-500 mb-4">Glissez les étapes par la poignée ⋮⋮ pour définir la suite logique. Modes : <b>Manuel</b> (rien d'automatique), <b>Automatique</b> (effets de stock/notifications), <b>Auto si absent</b> (crée le document brouillon s'il n'existe pas encore — ex. facture depuis la réception, BL depuis la facture).</p>
+        <div id="pp-steps" class="space-y-2">${stepsHtml}</div>
+      </section>
+      ${canEdit ? `<div class="flex justify-end"><button type="submit" class="sari-btn px-6 py-3 bg-sari-blue text-white font-bold">Enregistrer le processus</button></div>` : ''}
+    </form>`;
+  },
+
+  _ppDraggedRow: null,
+  dragStartProcessStep(event) {
+    const row = event.currentTarget.closest('.process-step-row');
+    this._ppDraggedRow = row;
+    row?.classList.add('dragging');
+    if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', 'process-step'); } catch (_) {} }
+  },
+  dragOverProcessStep(event) {
+    event.preventDefault();
+    const row = event.currentTarget.closest('.process-step-row');
+    const dragged = this._ppDraggedRow;
+    if (!row || !dragged || row === dragged || !row.parentNode) return;
+    document.querySelectorAll('.process-step-row.drag-over').forEach(el => { if (el !== row) el.classList.remove('drag-over'); });
+    row.classList.add('drag-over');
+    const rect = row.getBoundingClientRect();
+    if (event.clientY > rect.top + rect.height / 2) row.parentNode.insertBefore(dragged, row.nextSibling);
+    else row.parentNode.insertBefore(dragged, row);
+  },
+  dragEndProcessStep() {
+    this._ppDraggedRow?.classList.remove('dragging');
+    document.querySelectorAll('.process-step-row.drag-over').forEach(el => el.classList.remove('drag-over'));
+    this._ppDraggedRow = null;
+  },
+
+  async saveProductProcess(event) {
+    event.preventDefault();
+    if (!auth.can('settings', 'edit')) return app.showToast('Accès non autorisé.', 'error');
+    const defaults = ProcessConfig.defaults();
+    const labelByKey = Object.fromEntries(defaults.steps.map(item => [item.key, item.label]));
+    const steps = [...document.querySelectorAll('#pp-steps .process-step-row')].map(row => {
+      const key = row.dataset.stepKey;
+      return {
+        key,
+        label: labelByKey[key] || { fr: key, ar: key, en: key },
+        color: row.querySelector('.pp-step-color')?.value || '#009CC5',
+        enabled: Boolean(row.querySelector('.pp-step-enabled')?.checked),
+        mode: row.querySelector('.pp-step-mode')?.value || 'manual',
+        notifyInternal: Boolean(row.querySelector('.pp-step-notify-internal')?.checked),
+        notifyExternal: Boolean(row.querySelector('.pp-step-notify-external')?.checked),
+        externalChannel: row.querySelector('.pp-step-ext-channel')?.value || 'email',
+        externalRecipients: row.querySelector('.pp-step-ext-recipients')?.value.trim() || ''
+      };
+    });
+    const config = {
+      ...defaults,
+      stockOnReception: document.getElementById('pp-stock-reception')?.value || 'auto',
+      receptionRequiresLot: Boolean(document.getElementById('pp-reception-requires-lot')?.checked),
+      createLotOnReceptionIfAbsent: Boolean(document.getElementById('pp-create-lot-if-absent')?.checked),
+      stockOnSale: document.getElementById('pp-stock-sale')?.value || 'auto',
+      lotAllocationOnSale: document.getElementById('pp-lot-allocation')?.value || 'none',
+      steps
+    };
+    await ProcessConfig.save(config);
+    this.state.settings = { ...this.state.settings, productProcess: config };
+    app.showToast('Processus produit & commercial enregistré.', 'success');
+    this.render();
+  },
+
+    async editDocumentCode(id=''){if(!auth.can('documentCodes',id?'edit':'create'))return app.showToast('Accès non autorisé.','error');const old=this.state.documentCodes.find(d=>d.id===id)||{};const v=await DialogManager.form(id?'Modifier le type de document':'Nouveau type de document',[{name:'code',label:'Code court',value:old.code||'NEW',required:true},{name:'designation',label:'Désignation',value:old.designation||'',required:true},{name:'description',label:'Description',type:'textarea',value:old.description||''},{name:'maskType',label:'Type de masque',type:'select',value:old.maskType||'Standard',options:['Standard','CountryBased','SubTypeBased','DateBased','TemplateBased']},{name:'mask',label:'Masque',value:old.mask||'SARI-{PREFIX}{YY}-{SEQ}',required:true},{name:'sequenceMinDigits',label:'Chiffres minimum',type:'number',value:old.sequenceMinDigits||5},{name:'resetFrequency',label:'Réinitialisation',type:'select',value:old.resetFrequency||'yearly',options:['yearly','monthly','never']},{name:'subtypes',label:'Sous-types (01:Libellé, ...)',type:'textarea',value:(old.subTypeOptions||[]).map(x=>`${x.code}:${x.label}`).join(',')}]);if(!v)return;const code=v.code.toUpperCase();const subTypeOptions=v.subtypes.split(',').map(x=>x.trim()).filter(Boolean).map(x=>{const [c,...label]=x.split(':');return{code:c,label:label.join(':')||c}});const record={...old,id:old.id||code,code,designation:v.designation,description:v.description,mask:v.mask,maskType:v.maskType,sequenceMinDigits:Number(v.sequenceMinDigits)||5,resetFrequency:v.resetFrequency,subTypeOptions,isActive:true};record.example=ReferenceCodeManager.render(record,1,{subType:subTypeOptions[0]?.code});await sariDB.save('documentCodes',record);this.render();},
   async deleteDocumentCode(id){if(!auth.can('documentCodes','delete'))return app.showToast('Accès non autorisé.','error');if(await DialogManager.confirm('Supprimer ce type de référence ?')){await sariDB.delete('documentCodes',id);this.render();}},
   async editChecklistTemplate(id=''){const old=this.state.checklistTemplates.find(x=>x.id===id)||{};const v=await DialogManager.form(id?'Modifier la checklist':'Nouvelle checklist',[{name:'name',label:'Nom',value:old.name||'',required:true},{name:'description',label:'Description',value:old.description||''},{name:'items',label:'Éléments, un par ligne',type:'textarea',value:(old.items||[]).map(x=>x.label).join('\n'),required:true}]);if(!v)return;await sariDB.save('checklistTemplates',{...old,id:id||`tpl-${crypto.randomUUID()}`,name:v.name,description:v.description,items:v.items.split('\n').map(x=>x.trim()).filter(Boolean).map((label,i)=>({label,dueOffsetDays:-(i+1)})),updatedAt:new Date().toISOString()});this.render();},
   async deleteChecklistTemplate(id){if(await DialogManager.confirm('Supprimer ce modèle ? Les checklists existantes resteront intactes.')){await sariDB.delete('checklistTemplates',id);this.render();}},

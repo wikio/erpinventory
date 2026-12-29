@@ -281,7 +281,7 @@ const InventoryModule = {
     this.render();
   },
 
-  async openDetail(id){const p=await sariDB.getById('products',id),lots=(await sariDB.getAll('productLots')).filter(l=>l.productId===id),root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge">${i18n.getCategoryName(p.category)}</span><h3 class="text-xl font-extrabold mt-2" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</h3><p class="font-mono-tech text-sari-blue">${p.referenceCode||p.sku} • Ordre ${p.order||'—'} • ID technique ${p.numericId||'—'}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 my-4"><div class="p-3 border rounded-xl"><small>Stock</small><b class="block text-xl">${p.stock}</b></div><div class="p-3 border rounded-xl"><small>Prix vente</small><b class="block">${i18n.formatCurrency(p.sellingPrice)}</b></div><div class="p-3 border rounded-xl"><small>TVA</small><b class="block">${this.state.vatRates.find(v=>v.id===p.vatRateId)?.percentage||19}%</b></div><div class="p-3 border rounded-xl"><small>Lots</small><b class="block">${lots.length}</b></div></div><div class="grid md:grid-cols-2 gap-4"><dl class="text-sm space-y-2"><div><dt class="text-slate-400">SKU / Code-barres</dt><dd>${p.sku} • ${p.barcode||'—'}</dd></div><div><dt class="text-slate-400">Fabricant / pays</dt><dd>${p.manufacturer||'—'} • ${p.countryOfOrigin||'—'}</dd></div><div><dt class="text-slate-400">Certification</dt><dd>${p.certificationRef||'—'}</dd></div><div><dt class="text-slate-400">Stockage</dt><dd>${p.storageConditions||'—'}</dd></div></dl><div class="rich-content text-sm" ${DynamicI18n.attributes('products',p.id,'extendedDescription',p.extendedDescription||p.notes||'')}>${RichTextEditor.sanitize(DynamicI18n.get('products',p.id,'extendedDescription',p.extendedDescription||p.notes||''))}</div></div><footer class="flex justify-end gap-2 mt-5"><button onclick="DocumentManager.open('product','${p.id}','${SariUtils.escapeHtml(p.name)}')" class="sari-btn px-4 bg-slate-800 text-white">GED</button>${auth.can('inventory','edit')?`<button onclick="app.closeModalRoot();InventoryModule.openModal('${p.id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
+  async openDetail(id){const p=await sariDB.getById('products',id),lots=(await sariDB.getAll('productLots')).filter(l=>l.productId===id),allProductsForVariants=await sariDB.getAll('products'),variants=allProductsForVariants.filter(x=>x.parentId===id),parentProduct=p.parentId?allProductsForVariants.find(x=>x.id===p.parentId):null,root=document.getElementById('sari-modal-root');root.innerHTML=`<div class="fixed inset-0 z-50 sari-modal-backdrop flex items-center justify-center p-3"><div class="sari-tile w-full max-w-5xl max-h-[94vh] overflow-y-auto p-6"><header class="flex justify-between border-b pb-3"><div><span class="sari-badge">${i18n.getCategoryName(p.category)}</span><h3 class="text-xl font-extrabold mt-2" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</h3><p class="font-mono-tech text-sari-blue">${p.referenceCode||p.sku} • Ordre ${p.order||'—'} • ID technique ${p.numericId||'—'}</p></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 my-4"><div class="p-3 border rounded-xl"><small>Stock</small><b class="block text-xl">${p.stock}</b></div><div class="p-3 border rounded-xl"><small>Prix vente</small><b class="block">${i18n.formatCurrency(p.sellingPrice)}</b></div><div class="p-3 border rounded-xl"><small>TVA</small><b class="block">${this.state.vatRates.find(v=>v.id===p.vatRateId)?.percentage||19}%</b></div><div class="p-3 border rounded-xl"><small>Lots</small><b class="block">${lots.length}</b></div></div><div class="grid md:grid-cols-2 gap-4"><dl class="text-sm space-y-2"><div><dt class="text-slate-400">SKU / Code-barres</dt><dd>${p.sku} • ${p.barcode||'—'}</dd></div><div><dt class="text-slate-400">Fabricant / pays</dt><dd>${p.manufacturer||'—'} • ${p.countryOfOrigin||'—'}</dd></div><div><dt class="text-slate-400">Certification</dt><dd>${p.certificationRef||'—'}</dd></div><div><dt class="text-slate-400">Stockage</dt><dd>${p.storageConditions||'—'}</dd></div></dl><div class="rich-content text-sm" ${DynamicI18n.attributes('products',p.id,'extendedDescription',p.extendedDescription||p.notes||'')}>${RichTextEditor.sanitize(DynamicI18n.get('products',p.id,'extendedDescription',p.extendedDescription||p.notes||''))}</div></div>${variants.length?`<section class="mt-4"><h4 class="text-xs font-bold uppercase text-slate-400 mb-2">Variantes (${variants.length}) — stock total ${variants.reduce((sum,v)=>sum+Number(v.stock||0),0)}</h4><div class="flex flex-wrap gap-2">${variants.map(v=>`<button type="button" class="sari-badge bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-300" onclick="app.closeModalRoot();InventoryModule.openDetail('${v.id}')">${SariUtils.escapeHtml(v.sku||v.referenceCode||v.id)} • ${SariUtils.escapeHtml(v.name)} • Stock ${v.stock||0}</button>`).join('')}</div></section>`:''}${parentProduct?`<p class="text-sm mt-3">Produit parent : <button type="button" class="text-sari-blue font-bold hover:underline" onclick="app.closeModalRoot();InventoryModule.openDetail('${parentProduct.id}')">${SariUtils.escapeHtml(parentProduct.sku||parentProduct.referenceCode||parentProduct.id)} • ${SariUtils.escapeHtml(parentProduct.name)}</button></p>`:''}<footer class="flex justify-end gap-2 mt-5"><button onclick="DocumentManager.open('product','${p.id}','${SariUtils.escapeHtml(p.name)}')" class="sari-btn px-4 bg-slate-800 text-white">GED</button>${auth.can('inventory','edit')?`<button onclick="app.closeModalRoot();InventoryModule.openModal('${p.id}')" class="sari-btn px-4 bg-sari-blue text-white">Modifier</button>`:''}</footer></div></div>`;if(typeof lucide!=='undefined')lucide.createIcons();},
 
   /**
    * Open modal to Add or Edit a medical product
@@ -304,7 +304,7 @@ const InventoryModule = {
       extendedDescription: '',
       stock: 20,
       minimumStock: 5,
-      lotNumber: `LOT-${new Date().getFullYear()}-01`,
+      lotNumber: '',
       manufacturingDate: new Date().toISOString().split('T')[0],
       expirationDate: '2029-12-31',
       certificationRef: 'CE 0123',
@@ -312,6 +312,7 @@ const InventoryModule = {
       warehouseId: 'wh-alger',
       notes: ''
     };
+    this.state.currentProductLots = productId ? (await sariDB.getAll('productLots')).filter(item => item.productId === productId) : [];
 
     const modalEl = document.getElementById('inv-modal-container');
     if (!modalEl) return;
@@ -369,6 +370,25 @@ const InventoryModule = {
               </div>
             </div>
 
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 rounded-xl bg-violet-500/5 border border-violet-300/40">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Produit parent (variante de)</label>
+                ${ManagedAutocomplete.html({id:'form-parent',items:(this.state.products||[]).filter(x=>x.id!==prod.id&&!x.parentId),selected:prod.parentId||'',valueFor:item=>item.id,labelFor:item=>`${item.sku||''} ${item.name}${item.referenceCode?' • '+item.referenceCode:''}`.trim(),required:false,className:'doc-input'})}
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Taille / Dimension (variante)</label>
+                <input type="text" id="form-variant-size" value="${SariUtils.escapeHtml(prod.variantSize || '')}" placeholder="Ex: 10 cm, M, 500 ml…" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Volume / Poids</label>
+                <input type="text" id="form-variant-volume" value="${SariUtils.escapeHtml(prod.variantVolume || '')}" placeholder="Ex: 2 L, 450 g…" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Conditionnement</label>
+                <input type="text" id="form-variant-packaging" value="${SariUtils.escapeHtml(prod.variantPackaging || '')}" placeholder="Ex: Boîte de 50…" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+              </div>
+            </div>
+
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Prix Achat (DA) *</label>
@@ -396,8 +416,8 @@ const InventoryModule = {
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° Lot / Batch (Traçabilité)</label>
-                <input type="text" id="form-lot" value="${prod.lotNumber || ''}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° Lot / Batch (lot existant ou nouveau numéro)</label>
+                ${ManagedAutocomplete.html({id:'form-lot-ac',items:this.state.currentProductLots||[],selected:prod.lotNumber||'',valueFor:lot=>lot.lotNumber,labelFor:lot=>`${lot.lotNumber} • ${(this.state.warehouses||[]).find(w=>w.id===lot.warehouseId)?.name||'—'} • Qté ${lot.quantity||0} • Exp ${i18n.formatDate(lot.expirationDate)}`,required:false,className:'w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800',onChange:'InventoryModule.syncProductLotDates()'})}
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Date Fabrication</label>
@@ -453,6 +473,17 @@ const InventoryModule = {
     this.state.editingId = null;
   },
 
+  syncProductLotDates() {
+    const display = document.getElementById('form-lot-ac-display');
+    if (display) display.setCustomValidity('');
+    const lotNumber = document.getElementById('form-lot-ac')?.value || '';
+    const lot = (this.state.currentProductLots || []).find(item => item.lotNumber === lotNumber);
+    if (!lot) return;
+    const mfg = document.getElementById('form-mfgdate'), exp = document.getElementById('form-expdate');
+    if (mfg) mfg.value = lot.manufacturingDate || '';
+    if (exp) exp.value = lot.expirationDate || '';
+  },
+
   async saveProduct(e) {
     if (!auth.can('inventory', this.state.editingId ? 'edit' : 'create')) return window.app.showToast('Action non autorisée', 'error');
     e.preventDefault();
@@ -487,12 +518,16 @@ const InventoryModule = {
       extendedDescription: RichTextEditor.value('form-rich-description'),
       stock: Number(document.getElementById('form-stock').value),
       minimumStock: Number(document.getElementById('form-minstock').value),
-      lotNumber: document.getElementById('form-lot').value.trim(),
+      lotNumber: (document.getElementById('form-lot-ac')?.value || document.getElementById('form-lot-ac-display')?.value || '').trim(),
       manufacturingDate: document.getElementById('form-mfgdate').value,
       expirationDate: document.getElementById('form-expdate').value,
       certificationRef: document.getElementById('form-cert').value.trim(),
       warehouseId: document.getElementById('form-warehouse').value,
-      storageConditions: document.getElementById('form-storage').value.trim()
+      storageConditions: document.getElementById('form-storage').value.trim(),
+      parentId: document.getElementById('form-parent')?.value || '',
+      variantSize: document.getElementById('form-variant-size')?.value.trim() || '',
+      variantVolume: document.getElementById('form-variant-volume')?.value.trim() || '',
+      variantPackaging: document.getElementById('form-variant-packaging')?.value.trim() || ''
     };
 
     // Use SyncController to enqueue mutation (works offline & online!)
