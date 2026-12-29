@@ -250,7 +250,6 @@ class SariApp {
         {key:'menuCasnosHistory',fallback:'Historique CASNOS',module:'casnos',tab:'history'},
         {key:'menuCasnosStatistics',fallback:'Statistiques CASNOS',module:'casnos',tab:'statistics'},
         {key:'menuCasnosShareholders',fallback:'Actionnaire',module:'casnos',tab:'shareholders'},
-        {key:'menuCasnosRegisters',fallback:'Registre associés',module:'casnos',tab:'registers'},
         {key:'menuCasnosPayments',fallback:'Paiement CASNOS',module:'casnos',tab:'payments'}]},
       {id:'analysis',key:'menuAnalytics',label:i18n.t('menuAnalytics'),icon:'chart-no-axes-combined',items:['reports','ged','fiscalYears']},
       {id:'admin',key:'menuAdministration',label:i18n.t('menuAdministration'),icon:'settings-2',items:['bulkImport','api','users','masterData','translations','auditLogs','settings']}
