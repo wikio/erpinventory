@@ -318,6 +318,7 @@ body.theme-dark .sari-table tbody tr:nth-child(even) {
 .permission-hidden{display:none!important}.sidebar-submenu-toggle{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted)}.sidebar-submenu-toggle .submenu-chevron{margin-inline-start:auto;transition:transform .2s}.sidebar-submenu-toggle[aria-expanded="true"] .submenu-chevron{transform:rotate(180deg)}
 .sidebar-source-hidden{display:none!important}
 .sari-deep-tabs{display:none!important}
+.ged-proof-zone{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:2px dashed #cbd5e1;border-radius:14px;padding:14px;background:#f8fafc;transition:border-color .15s,background .15s}.ged-proof-zone.dragging{border-color:#009CC5;background:#e0f2fe}.ged-proof-zone small{display:block;color:#94a3b8}
 .sidebar-menu-search{display:flex;align-items:center;gap:6px;margin:10px 10px 2px;padding:6px 8px;border:1px solid var(--color-border,#cbd5e1);border-radius:8px;background:var(--color-card,#fff);color:#64748b}
 .sidebar-menu-search input{flex:1;min-width:0;border:0!important;outline:0;background:transparent!important;font-size:12.5px;color:inherit;padding:0!important}
 .sidebar-menu-search input::placeholder{color:#94a3b8}
