@@ -123,6 +123,15 @@ describe('LOT reference mask (configurable like the existing types)', () => {
     expect(other.manager.render(other.definition, 1, {})).toBe('SARI-LOT-NA-00001');
   });
 
+  it('builds SARI-LOT-PRO01-00042-00007 via the {PRODREF} token (product ref without SARI-)', () => {
+    const { manager, definition } = loadReferenceCodeManager('SARI-LOT-{PRODREF}-{SEQ}');
+    expect(manager.render(definition, 7, { productRef: 'SARI-PRO01-00042' })).toBe('SARI-LOT-PRO01-00042-00007');
+    // A product reference that does not start with SARI- is used as-is.
+    expect(manager.render(definition, 7, { productRef: 'PRO03-00123' })).toBe('SARI-LOT-PRO03-00123-00007');
+    // No product context: falls back to the product-code token value (NA).
+    expect(manager.render(definition, 7, {})).toBe('SARI-LOT-NA-00007');
+  });
+
   it('exposes the product category code as {SUBTYPE} in lot masks', () => {
     const { manager, definition } = loadReferenceCodeManager('SARI-LOT{SUBTYPE}-{PRODUCT}-{SEQ}');
     expect(manager.render(definition, 9, { subType: '01', productCode: 'PPE-MSK-050' })).toBe('SARI-LOT01-PPE-MSK-050-00009');
@@ -175,6 +184,10 @@ describe('LOT type wiring (types list, derivation, MySQL)', () => {
     expect(dbSource).toContain("context.productCode=product?.sku||product?.referenceCode||''");
     expect(dbSource).toContain("context.productRef=product?.referenceCode||''");
     expect(dbSource).toContain("context.subType=category?.code||'01'");
+  });
+
+  it('freezes auto-generated lot codes so product reorder/SKU changes cannot alter them', () => {
+    expect(dbSource).toContain("storeName==='productLots'&&record.referenceCode&&record.lotNumber===record.referenceCode");
   });
 
   it('seeds LOT for fresh databases and creates it for existing ones', () => {

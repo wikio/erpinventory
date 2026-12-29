@@ -16,6 +16,8 @@ const ReferenceCodeManager = {
     // Product-linked tokens (lot codes): {PRODUCT} = product SKU/code, {PRODUCTREF} = full product reference.
     const productCode=String(context.productCode||context.product||'').replace(/[^a-z0-9\-]/gi,'').toUpperCase()||'NA';
     const productRef=String(context.productRef||'').replace(/[^a-z0-9\-]/gi,'').toUpperCase()||productCode;
+    // {PRODREF}: product reference without the SARI- brand prefix (e.g. PRO01-00042) for lot codes like SARI-LOT-PRO01-00042-00007.
+    const prodRef=productRef.startsWith('SARI-')?productRef.slice(5):productRef;
     // Fiscal-year tokens (docs/fiscal-years.md): {FY} = fiscal year code, {SEQ} restarts per fiscal year.
     const fiscalYear=String(context.fiscalYearCode||context.fiscalYear||yyyy).trim();
     return String(def.mask || '{PREFIX}{YY}-{SEQ}')
@@ -23,7 +25,7 @@ const ReferenceCodeManager = {
       .replaceAll('{SEQ}',this.pad(sequence,def.sequenceMinDigits)).replaceAll('{SUBTYPE}',subtype)
       .replaceAll('{COUNTRY3}',country).replaceAll('{TEMPLATE3}',template).replaceAll('{REGISTRY}',registry)
       .replaceAll('{PAYTYPE}',paytype).replaceAll('{EMPSEQ}',empseq)
-      .replaceAll('{PRODUCTREF}',productRef).replaceAll('{PRODUCT}',productCode);
+      .replaceAll('{PRODREF}',prodRef).replaceAll('{PRODUCTREF}',productRef).replaceAll('{PRODUCT}',productCode);
   },
   async preview(code, context = {}) {
     const def=await this.getDefinition(code); if(!def)return `${code}-${Date.now()}`;
