@@ -10,7 +10,7 @@ const CASNOSModule={
   },
   paid(id){return ComplianceHelpers.paid(this.state.payments,id);},
   declarationPayments(id){return this.state.payments.filter(payment=>payment.declarationId===id).sort((a,b)=>new Date(b.paymentDate)-new Date(a.paymentDate));},
-  paymentCode(payment){if(!payment)return '—';if(payment.referenceCode)return payment.referenceCode;const def=this.state.paymentCodeDef;if(def&&payment.numericId&&globalThis.ReferenceCodeManager)return ReferenceCodeManager.render(def,Number(payment.numericId),{date:payment.paymentDate||payment.createdAt,recordId:payment.numericId});return '—';},
+  paymentCode(payment){if(!payment)return '—';if(payment.referenceCode)return payment.referenceCode;const def=this.state.paymentCodeDef;if(def&&payment.numericId&&globalThis.ReferenceCodeManager){const declaration=(this.state.records||[]).find(item=>item.id===payment.declarationId),rendered=ReferenceCodeManager.render(def,Number(payment.numericId),{date:payment.paymentDate||payment.createdAt,recordId:payment.numericId,declarationRef:declaration?.referenceCode||'',declarationNumericId:declaration?.numericId??''});return rendered.includes('{')?'—':rendered;}return '—';},
   docs(id){return ComplianceHelpers.docCount(this.state.documents,'casnosDeclaration',id);},
   shareholderName(id){return this.state.shareholders.find(item=>item.id===id)?.name||id||'—';},
   registerName(id){const item=this.state.registers.find(row=>row.id===id);return item?.name||item?.referenceCode||id;},
