@@ -232,8 +232,8 @@ class SariApp {
       {id:'commerce',key:'menuCommerce',label:i18n.t('menuCommerce'),icon:'shopping-bag',items:['sales','purchases','customers','suppliers']},
       {id:'people',key:'menuPeople',label:i18n.t('menuPeople'),icon:'users-round',items:['hr','payslips','leaves','contracts','occasionalWorkers','tasks','portal']},
       {id:'fiscalite',key:'menuFiscalite',label:i18n.t('menuFiscalite','Fiscalité'),icon:'landmark',items:['taxes','cnas','casnos','fiscalYears']},
-      {id:'analysis',key:'menuAnalytics',label:i18n.t('menuAnalytics'),icon:'chart-no-axes-combined',items:['reports','ged']},
-      {id:'admin',key:'menuAdministration',label:i18n.t('menuAdministration'),icon:'settings-2',items:['bulkImport','api','users','commerceDirection','companyMinutes','masterData','translations','auditLogs','settings']}
+      {id:'analysis',key:'menuAnalytics',label:i18n.t('menuAnalytics'),icon:'chart-no-axes-combined',items:['reports','ged','commerceDirection','companyMinutes']},
+      {id:'admin',key:'menuAdministration',label:i18n.t('menuAdministration'),icon:'settings-2',items:['bulkImport','api','users','masterData','translations','auditLogs','settings']}
     ];
     const saved=JSON.parse(localStorage.getItem('sari_submenus')||'{}');
     const searchBox=document.createElement('div');searchBox.className='sidebar-menu-search';searchBox.innerHTML=`<i data-lucide="search" class="w-4 h-4"></i><input id="sidebar-menu-search" type="search" placeholder="${i18n.t('menuSearch','Rechercher un menu, une action…')}" autocomplete="off"><button type="button" class="sidebar-menu-clear" title="Effacer" hidden><i data-lucide="x" class="w-3.5 h-3.5"></i></button>`;root.prepend(searchBox);
