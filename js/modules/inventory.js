@@ -77,16 +77,6 @@ const InventoryModule = {
               <i data-lucide="file-down"></i>
               <span>${i18n.t('importCSV')}</span>
             </button>
-            ${canWrite ? `
-              <button onclick="InventoryModule.recalculateAllLotCodes()" title="Script : recalcule le code de référence de tous les lots (dé-gèle les lots auto-générés)" class="sari-btn px-3 py-2 bg-violet-600/10 text-violet-700 dark:text-violet-300 border border-violet-300 dark:border-violet-700 text-sm">
-                <i data-lucide="barcode"></i>
-                <span>Recalculer codes de lots</span>
-              </button>
-              <button onclick="InventoryModule.reorderProductCategories()" title="Script : renumérote les catégories produit sans doublon (01, 02, …) dans leur ordre actuel" class="sari-btn px-3 py-2 bg-amber-600/10 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-sm">
-                <i data-lucide="layers"></i>
-                <span>Réordonner catégories</span>
-              </button>
-            ` : ''}
           </div>
         </div>
 
@@ -837,51 +827,6 @@ const InventoryModule = {
   },
 
   setVariantView(mode) { this.state.variantView = mode === 'grouped' ? 'grouped' : 'flat'; this.render(); },
-
-  async recalculateAllLotCodes() {
-    if (!window.auth?.canWrite?.('inventory')) return app.showToast('Accès non autorisé.', 'error');
-    if (!confirm('Script : recalculer le code de référence de TOUS les lots selon leur masque actuel ? Les codes auto-générés (gelés) seront mis à jour avec le produit actuel.')) return;
-    const lots = await sariDB.getAll('productLots');
-    const products = await sariDB.getAll('products');
-    const productById = new Map(products.map(item => [item.id, item]));
-    let updated = 0;
-    for (const lot of lots) {
-      const product = productById.get(lot.productId);
-      if (!product || !window.ReferenceCodeManager?.generateLotReferenceCode) continue;
-      const next = await window.ReferenceCodeManager.generateLotReferenceCode(product, lot);
-      if (next && next !== lot.referenceCode) {
-        const previous = lot.referenceCode;
-        lot.referenceCode = next;
-        if (lot.lotNumber === previous || !lot.lotNumber) lot.lotNumber = next;
-        lot.updatedAt = new Date().toISOString();
-        await sariDB.save('productLots', lot);
-        updated += 1;
-      }
-    }
-    app.showToast(`Script terminé : ${updated} code(s) de lot mis à jour.`, 'success');
-    this.render();
-  },
-
-  async reorderProductCategories() {
-    if (!window.auth?.canWrite?.('inventory')) return app.showToast('Accès non autorisé.', 'error');
-    const categories = (await sariDB.getAll('productCategories')).slice().sort((a, b) => String(a.order ?? a.code ?? '').localeCompare(String(b.order ?? b.code ?? ''), undefined, { numeric: true }) || String(a.name?.fr || '').localeCompare(String(b.name?.fr || '')));
-    if (!categories.length) return app.showToast('Aucune catégorie produit.', 'error');
-    if (!confirm(`Script : renuméroter les ${categories.length} catégories produit en 01, 02, … sans doublon ? Les produits référencent la catégorie par son ID (inchangé) ; seuls le code et l'ordre changent.`)) return;
-    let fixed = 0;
-    for (let index = 0; index < categories.length; index += 1) {
-      const nextCode = String(index + 1).padStart(2, '0');
-      const category = categories[index];
-      if (category.code !== nextCode || Number(category.order) !== index + 1) {
-        category.code = nextCode;
-        category.order = index + 1;
-        category.updatedAt = new Date().toISOString();
-        await sariDB.save('productCategories', category);
-        fixed += 1;
-      }
-    }
-    app.showToast(`Script terminé : ${fixed} catégorie(s) renumérotée(s), codes uniques 01…${String(categories.length).padStart(2, '0')}.`, 'success');
-    this.render();
-  },
 
   exportCSV() {
     SariUtils.exportToCSV(this.state.products, 'sari-systeme-stock-medical.csv');

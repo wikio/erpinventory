@@ -846,7 +846,7 @@ const SettingsModule = {
     if (tab === 'documentCodes') {
       if(!auth.can('documentCodes','view'))return `<section class="sari-tile p-8 text-center text-red-600">${i18n.t('administratorRequired','Accès Administrateur requis.')}</section>`;
       const query=this.state.documentCodeQuery.trim().toLowerCase(),filtered=this.state.documentCodes.filter(def=>(this.state.documentCodeMaskType==='all'||def.maskType===this.state.documentCodeMaskType)&&(this.state.documentCodeReset==='all'||def.resetFrequency===this.state.documentCodeReset)&&(!query||[def.code,def.designation,def.description,def.mask,def.example].some(value=>String(value||'').toLowerCase().includes(query))));TableSort.ensure('documentCodes','code');const definitions=TableSort.apply('documentCodes',filtered,'code'),canCreate=auth.can('documentCodes','create'),canEdit=auth.can('documentCodes','edit'),canDelete=auth.can('documentCodes','delete');
-      return `<section class="sari-tile p-6"><header class="flex flex-col md:flex-row justify-between gap-3 border-b pb-4"><div><h3 class="font-extrabold text-lg">Types de documents & numérotation</h3><p class="text-xs text-slate-500">Masques, séquences, réinitialisation et sous-types ERP. Accès contrôlé dans Rôles & permissions.</p></div>${canCreate?'<button onclick="SettingsModule.editDocumentCode()" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs">+ Nouveau type</button>':''}</header><div class="grid md:grid-cols-[1fr_220px_180px_auto] gap-2 mt-4"><input value="${SariUtils.escapeHtml(this.state.documentCodeQuery)}" oninput="SettingsModule.state.documentCodeQuery=this.value" onkeydown="SariUtils.searchKeyHandler(event,()=>SettingsModule.render())" class="doc-input" placeholder="Rechercher code, désignation, masque…"><select onchange="SettingsModule.state.documentCodeMaskType=this.value;SettingsModule.render()" class="doc-input"><option value="all">Tous les types de masque</option>${[...new Set(this.state.documentCodes.map(row=>row.maskType).filter(Boolean))].sort().map(value=>`<option value="${value}" ${this.state.documentCodeMaskType===value?'selected':''}>${value}</option>`).join('')}</select><select onchange="SettingsModule.state.documentCodeReset=this.value;SettingsModule.render()" class="doc-input"><option value="all">Tous les resets</option>${['yearly','monthly','never'].map(value=>`<option value="${value}" ${this.state.documentCodeReset===value?'selected':''}>${value}</option>`).join('')}</select><button onclick="SettingsModule.render()" class="sari-btn px-4 bg-slate-800 text-white">Rechercher</button></div><div class="overflow-x-auto mt-4"><table class="w-full sari-table text-xs min-w-[900px]"><thead><tr class="border-b text-left uppercase text-slate-500">${TableSort.th('documentCodes','code','Code','SettingsModule.render()','p-2 text-left')}${TableSort.th('documentCodes','designation','Désignation','SettingsModule.render()')}${TableSort.th('documentCodes','maskType','Type','SettingsModule.render()')}${TableSort.th('documentCodes','mask','Masque','SettingsModule.render()')}${TableSort.th('documentCodes','example','Exemple','SettingsModule.render()')}${TableSort.th('documentCodes','resetFrequency','Reset','SettingsModule.render()')}<th>Actions</th></tr></thead><tbody>${definitions.map(def=>`<tr class="border-b"><td class="p-2 font-black text-sari-blue">${def.code}</td><td><b>${SariUtils.escapeHtml(def.designation)}</b><div class="text-[10px] text-slate-400">${SariUtils.escapeHtml(def.description||'')}</div></td><td>${def.maskType}</td><td><code>${SariUtils.escapeHtml(def.mask)}</code></td><td class="font-mono-tech">${SariUtils.escapeHtml(def.example)}</td><td>${def.resetFrequency}</td><td>${canEdit?`<button onclick="SettingsModule.editDocumentCode('${def.id}')" class="doc-action">Modifier</button>`:''}${canDelete?`<button onclick="SettingsModule.deleteDocumentCode('${def.id}')" class="doc-action text-red-600">Supprimer</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="p-8 text-center text-slate-400">Aucun type correspondant.</td></tr>'}</tbody></table></div><div class="mt-4 p-3 bg-sari-blue/5 rounded text-xs"><b>${definitions.length} résultat(s) • Jetons :</b> {YY}, {YYYY}, {MM}, {DD}, {SEQ}, {SUBTYPE}, {COUNTRY3}, {TEMPLATE3}, {REGISTRY}. La séquence grandit automatiquement au-delà du minimum configuré.</div></section>`;
+      return `<section class="sari-tile p-6"><header class="flex flex-col md:flex-row justify-between gap-3 border-b pb-4"><div><h3 class="font-extrabold text-lg">Types de documents & numérotation</h3><p class="text-xs text-slate-500">Masques, séquences, réinitialisation et sous-types ERP. Accès contrôlé dans Rôles & permissions.</p></div>${canCreate?'<button onclick="SettingsModule.editDocumentCode()" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs">+ Nouveau type</button>':''}</header>${this.documentCodeTokenHelpHtml()}<div class="grid md:grid-cols-[1fr_220px_180px_auto] gap-2 mt-4"><input value="${SariUtils.escapeHtml(this.state.documentCodeQuery)}" oninput="SettingsModule.state.documentCodeQuery=this.value" onkeydown="SariUtils.searchKeyHandler(event,()=>SettingsModule.render())" class="doc-input" placeholder="Rechercher code, désignation, masque…"><select onchange="SettingsModule.state.documentCodeMaskType=this.value;SettingsModule.render()" class="doc-input"><option value="all">Tous les types de masque</option>${[...new Set(this.state.documentCodes.map(row=>row.maskType).filter(Boolean))].sort().map(value=>`<option value="${value}" ${this.state.documentCodeMaskType===value?'selected':''}>${value}</option>`).join('')}</select><select onchange="SettingsModule.state.documentCodeReset=this.value;SettingsModule.render()" class="doc-input"><option value="all">Tous les resets</option>${['yearly','monthly','never'].map(value=>`<option value="${value}" ${this.state.documentCodeReset===value?'selected':''}>${value}</option>`).join('')}</select><button onclick="SettingsModule.render()" class="sari-btn px-4 bg-slate-800 text-white">Rechercher</button></div><div class="overflow-x-auto mt-4"><table class="w-full sari-table text-xs min-w-[900px]"><thead><tr class="border-b text-left uppercase text-slate-500">${TableSort.th('documentCodes','code','Code','SettingsModule.render()','p-2 text-left')}${TableSort.th('documentCodes','designation','Désignation','SettingsModule.render()')}${TableSort.th('documentCodes','maskType','Type','SettingsModule.render()')}${TableSort.th('documentCodes','mask','Masque','SettingsModule.render()')}${TableSort.th('documentCodes','example','Exemple','SettingsModule.render()')}${TableSort.th('documentCodes','resetFrequency','Reset','SettingsModule.render()')}<th>Actions</th></tr></thead><tbody>${definitions.map(def=>`<tr class="border-b"><td class="p-2 font-black text-sari-blue">${def.code}</td><td><b>${SariUtils.escapeHtml(def.designation)}</b><div class="text-[10px] text-slate-400">${SariUtils.escapeHtml(def.description||'')}</div></td><td>${def.maskType}</td><td><code>${SariUtils.escapeHtml(def.mask)}</code></td><td class="font-mono-tech">${SariUtils.escapeHtml(def.example)}</td><td>${def.resetFrequency}</td><td>${canEdit?`<button onclick="SettingsModule.editDocumentCode('${def.id}')" class="doc-action">Modifier</button>`:''}${canDelete?`<button onclick="SettingsModule.deleteDocumentCode('${def.id}')" class="doc-action text-red-600">Supprimer</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="p-8 text-center text-slate-400">Aucun type correspondant.</td></tr>'}</tbody></table></div><div class="mt-4 p-3 bg-sari-blue/5 rounded text-xs"><b>${definitions.length} résultat(s) • Jetons :</b> {YY}, {YYYY}, {MM}, {DD}, {SEQ}, {SUBTYPE}, {COUNTRY3}, {TEMPLATE3}, {REGISTRY}. La séquence grandit automatiquement au-delà du minimum configuré.</div></section>`;
     }
 
     if (tab === 'checklists') {
@@ -1261,7 +1261,25 @@ const SettingsModule = {
         </div>
         ${canEdit ? `<div class="w-full ps-2 flex flex-wrap gap-2 items-center"><select class="pp-new-action-type doc-input max-w-[260px]">${typeOptions}</select><button type="button" class="sari-btn px-3 py-2 bg-sari-blue text-white font-bold" onclick="SettingsModule.addProcessAction(this)">+ Ajouter une sous-étape</button></div>` : ''}
       </div>`).join('');
+    const scriptsCard = auth.currentRole === 'admin' ? `<section class="sari-tile p-6 border-2 border-dashed border-violet-300 dark:border-violet-700">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 class="font-extrabold text-lg flex items-center gap-2">Scripts de maintenance <span class="sari-badge bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-300/50">Administrateur uniquement</span></h3>
+            <p class="text-sm text-slate-500 mt-1">Scripts ponctuels de mise à jour des données existantes. Ils écrivent dans la base locale <b>et</b> se synchronisent vers la base externe (MySQL : tables <span class="font-mono-tech">product_lots</span> et <span class="font-mono-tech">product_categories</span>) via la file de synchronisation. Ils ne sont volontairement <b>pas</b> exposés dans la page Produits.</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-4">
+          <button type="button" onclick="SettingsModule.recalculateAllLotCodes()" title="Recalcule le code de référence (referenceCode) de chaque lot selon le masque LOT actuel" class="sari-btn px-4 py-2 bg-violet-600/10 text-violet-700 dark:text-violet-300 border border-violet-300 dark:border-violet-700 text-sm font-bold">
+            <i data-lucide="barcode"></i> Recalculer les codes de lots
+          </button>
+          <button type="button" onclick="SettingsModule.reorderProductCategories()" title="Renumérote les catégories produit 01, 02, … sans doublon, dans leur ordre actuel" class="sari-btn px-4 py-2 bg-amber-600/10 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-sm font-bold">
+            <i data-lucide="layers"></i> Réordonner les catégories produit
+          </button>
+        </div>
+        <p class="text-xs text-slate-400 mt-3">« Recalculer les codes de lots » dé-gèle les lots auto-générés : si le masque LOT ou le produit a changé (SKU, catégorie, référence), le code de lot — et le n° de lot lorsqu’il était lui-même auto-généré — est régénéré au nouveau format, puis poussé vers MySQL. « Réordonner les catégories » garantit des codes catégorie uniques (01, 02, …) ; les produits référencent la catégorie par son ID, inchangé.</p>
+      </section>` : '';
     return `<form onsubmit="SettingsModule.saveProductProcess(event)" class="space-y-4">
+      ${scriptsCard}
       <section class="sari-tile p-6">
         <h3 class="font-extrabold text-lg">Processus produits, lots & commercial</h3>
         <p class="text-sm text-slate-500 mt-1">Suite commerciale complète : Devis → Commande → Réception / Bon de livraison → Facture → Paiement. Chaque étape possède ses <b>sous-étapes (actions)</b> configurables : notification interne, e-mail, appel API webhook, entrée/sortie de stock, création de lots, création de document si absent, changement de statut. Glissez les étapes par la poignée ⋮⋮ pour changer l'ordre logique.</p>
@@ -1384,6 +1402,71 @@ const SettingsModule = {
     app.showToast('Processus produit & commercial enregistré.', 'success');
     this.render();
   },
+  async persistMaintenanceRecord(storeName, record) {
+    if (window.syncController?.enqueueMutation) return window.syncController.enqueueMutation(storeName, 'save', record);
+    return sariDB.save(storeName, record);
+  },
+
+  async recalculateAllLotCodes() {
+    if (auth.currentRole !== 'admin') return app.showToast('Accès Administrateur requis.', 'error');
+    if (!confirm('Script (admin) : recalculer le code de référence de TOUS les lots selon le masque LOT actuel ? Les codes auto-générés (gelés) seront mis à jour au nouveau format, en local et dans MySQL (synchro).')) return;
+    const lots = await sariDB.getAll('productLots');
+    const products = await sariDB.getAll('products');
+    const productById = new Map(products.map(item => [item.id, item]));
+    let updated = 0;
+    for (const lot of lots) {
+      const product = productById.get(lot.productId);
+      if (!product || !window.ReferenceCodeManager?.generateLotReferenceCode) continue;
+      const next = await window.ReferenceCodeManager.generateLotReferenceCode(product, lot);
+      if (next && next !== lot.referenceCode) {
+        const previous = lot.referenceCode;
+        lot.referenceCode = next;
+        if (lot.lotNumber === previous || !lot.lotNumber) lot.lotNumber = next;
+        lot.updatedAt = new Date().toISOString();
+        await this.persistMaintenanceRecord('productLots', lot);
+        updated += 1;
+      }
+    }
+    app.showToast(`Script terminé : ${updated} code(s) de lot mis à jour (base locale + synchro MySQL si active).`, 'success');
+  },
+
+  async reorderProductCategories() {
+    if (auth.currentRole !== 'admin') return app.showToast('Accès Administrateur requis.', 'error');
+    const categories = (await sariDB.getAll('productCategories')).slice().sort((a, b) => String(a.order ?? a.code ?? '').localeCompare(String(b.order ?? b.code ?? ''), undefined, { numeric: true }) || String(a.name?.fr || '').localeCompare(String(b.name?.fr || '')));
+    if (!categories.length) return app.showToast('Aucune catégorie produit.', 'error');
+    if (!confirm(`Script (admin) : renuméroter les ${categories.length} catégories produit en 01, 02, … sans doublon ? Les produits référencent la catégorie par son ID (inchangé) ; seuls le code et l'ordre changent, en local et dans MySQL (synchro).`)) return;
+    let fixed = 0;
+    for (let index = 0; index < categories.length; index += 1) {
+      const nextCode = String(index + 1).padStart(2, '0');
+      const category = categories[index];
+      if (category.code !== nextCode || Number(category.order) !== index + 1) {
+        category.code = nextCode;
+        category.order = index + 1;
+        category.updatedAt = new Date().toISOString();
+        await this.persistMaintenanceRecord('productCategories', category);
+        fixed += 1;
+      }
+    }
+    app.showToast(`Script terminé : ${fixed} catégorie(s) renumérotée(s), codes uniques 01…${String(categories.length).padStart(2, '0')} (synchro MySQL incluse si active).`, 'success');
+    this.render();
+  },
+
+  documentCodeTokenHelpHtml() {
+    const groups = window.ReferenceCodeManager?.tokenCatalog?.() || [];
+    if (!groups.length) return '';
+    const sections = groups.map(group => `<div>
+      <h4 class="text-xs font-extrabold uppercase tracking-wide text-sari-blue mb-2">${SariUtils.escapeHtml(group.group)}</h4>
+      <div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-2">
+        ${(group.fields || []).map(field => `<div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-2.5 py-2"><span class="font-mono-tech font-bold text-sari-blue text-xs">${SariUtils.escapeHtml(field.token)}</span><span class="block text-[11px] text-slate-500 mt-0.5">${SariUtils.escapeHtml(field.fr)}</span><span class="block text-[10px] text-slate-400 font-mono-tech">ex. ${SariUtils.escapeHtml(field.example || '')}</span></div>`).join('')}
+      </div>
+    </div>`).join('');
+    return `<section class="mt-5 rounded-2xl border-2 border-dashed border-sari-blue/40 bg-sari-blue/5 p-5">
+      <h3 class="font-extrabold flex items-center gap-2"><i data-lucide="book-open" class="w-5 h-5 text-sari-blue"></i>Champs automatiques disponibles dans les masques</h3>
+      <p class="text-xs text-slate-500 mt-1">Ces jetons sont remplacés automatiquement par les valeurs de la pièce en cours, pour <b>tous les modules</b>. Règle générale : tout argument <b>*NumericId</b> du contexte alimente <b>{NOMID}</b>, tout <b>*Ref</b> alimente <b>{NOMREF}</b> et tout <b>*Code</b> alimente <b>{NOMCODE}</b> — par exemple {CUSTOMERID}, {SUPPLIERREF}, {WAREHOUSECODE}, {CATEGORYID}. Le <b>{SEQ}</b> reste le n° interne de l’enregistrement lui-même ; {PRODID} est l’ID immuable du produit.</p>
+      <div class="space-y-5 mt-4">${sections}</div>
+    </section>`;
+  },
+
     async editDocumentCode(id=''){if(!auth.can('documentCodes',id?'edit':'create'))return app.showToast('Accès non autorisé.','error');const old=this.state.documentCodes.find(d=>d.id===id)||{};const v=await DialogManager.form(id?'Modifier le type de document':'Nouveau type de document',[{name:'code',label:'Code court',value:old.code||'NEW',required:true},{name:'designation',label:'Désignation',value:old.designation||'',required:true},{name:'description',label:'Description',type:'textarea',value:old.description||''},{name:'maskType',label:'Type de masque',type:'select',value:old.maskType||'Standard',options:['Standard','CountryBased','SubTypeBased','DateBased','TemplateBased']},{name:'mask',label:'Masque',value:old.mask||'SARI-{PREFIX}{YY}-{SEQ}',required:true},{name:'sequenceMinDigits',label:'Chiffres minimum',type:'number',value:old.sequenceMinDigits||5},{name:'resetFrequency',label:'Réinitialisation',type:'select',value:old.resetFrequency||'yearly',options:['yearly','monthly','never']},{name:'subtypes',label:'Sous-types (01:Libellé, ...)',type:'textarea',value:(old.subTypeOptions||[]).map(x=>`${x.code}:${x.label}`).join(',')}]);if(!v)return;const code=v.code.toUpperCase();const subTypeOptions=v.subtypes.split(',').map(x=>x.trim()).filter(Boolean).map(x=>{const [c,...label]=x.split(':');return{code:c,label:label.join(':')||c}});const record={...old,id:old.id||code,code,designation:v.designation,description:v.description,mask:v.mask,maskType:v.maskType,sequenceMinDigits:Number(v.sequenceMinDigits)||5,resetFrequency:v.resetFrequency,subTypeOptions,isActive:true};record.example=ReferenceCodeManager.render(record,1,{subType:subTypeOptions[0]?.code});await sariDB.save('documentCodes',record);this.render();},
   async deleteDocumentCode(id){if(!auth.can('documentCodes','delete'))return app.showToast('Accès non autorisé.','error');if(await DialogManager.confirm('Supprimer ce type de référence ?')){await sariDB.delete('documentCodes',id);this.render();}},
   async editChecklistTemplate(id=''){const old=this.state.checklistTemplates.find(x=>x.id===id)||{};const v=await DialogManager.form(id?'Modifier la checklist':'Nouvelle checklist',[{name:'name',label:'Nom',value:old.name||'',required:true},{name:'description',label:'Description',value:old.description||''},{name:'items',label:'Éléments, un par ligne',type:'textarea',value:(old.items||[]).map(x=>x.label).join('\n'),required:true}]);if(!v)return;await sariDB.save('checklistTemplates',{...old,id:id||`tpl-${crypto.randomUUID()}`,name:v.name,description:v.description,items:v.items.split('\n').map(x=>x.trim()).filter(Boolean).map((label,i)=>({label,dueOffsetDays:-(i+1)})),updatedAt:new Date().toISOString()});this.render();},

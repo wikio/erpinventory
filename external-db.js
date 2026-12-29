@@ -96,7 +96,7 @@ const STORE_TABLES = Object.freeze({
   paymentMethods: 'payment_methods', banks: 'banks', bankAccounts: 'bank_accounts', coupons: 'coupons',
   referrals: 'referrals', taxRecords: 'tax_records', g50Payments: 'g50_payments', attendance: 'attendance',
   performanceRecords: 'performance_records', salaryHistory: 'salary_history', taskHistory: 'task_history',
-  clientTypes: 'client_types', supplierTypes: 'supplier_types', bankTypes: 'bank_types',
+  clientTypes: 'client_types', supplierTypes: 'supplier_types', bankTypes: 'bank_types', companyTypes: 'company_types',
   countries: 'countries', productCategories: 'product_categories', salesStages: 'sales_stages',
   productLots: 'product_lots', stockMovements: 'stock_movements', inventoryCounts: 'inventory_counts',
   importProfiles: 'import_profiles', apiTokens: 'api_tokens', apiEndpoints: 'api_endpoints',

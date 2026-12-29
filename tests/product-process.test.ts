@@ -346,8 +346,11 @@ describe('ProcessConfig v2 — tokens, migration, sub-actions', () => {
 
 describe('wave wiring (source)', () => {
   it('exposes lot/category scripts, grouped variants and the rich product sheet', () => {
-    expect(inventorySource).toContain('recalculateAllLotCodes');
-    expect(inventorySource).toContain('reorderProductCategories');
+    expect(settingsSource).toContain('recalculateAllLotCodes');
+    expect(settingsSource).toContain('reorderProductCategories');
+    expect(settingsSource).toContain('Scripts de maintenance');
+    expect(inventorySource).not.toContain('Recalculer codes de lots');
+    expect(inventorySource).not.toContain('InventoryModule.recalculateAllLotCodes');
     expect(inventorySource).toContain('variantView');
     expect(inventorySource).toContain('Description détaillée');
     expect(settingsSource).toContain('showProcessHelp');
@@ -367,5 +370,10 @@ describe('wave wiring (source)', () => {
     expect(suppliersSource).toContain('sup-company-type');
     expect(suppliersSource).toContain('filterCompanyType');
     expect(settingsSource).toContain('cfg-company-type');
+    expect(settingsSource).toContain('documentCodeTokenHelpHtml');
+    const externalDbSource = source('external-db.js');
+    expect(externalDbSource).toContain("companyTypes: 'company_types'");
+    expect(source('sql/migrations/019_company_types.sql')).toContain('CREATE TABLE IF NOT EXISTS `company_types`');
+    expect(source('js/reference-codes.js')).toContain('generateLotReferenceCode');
   });
 });

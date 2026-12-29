@@ -208,3 +208,53 @@ describe('LOT type wiring (types list, derivation, MySQL)', () => {
     expect(migration018).toContain('ALTER TABLE `product_lots` ADD COLUMN IF NOT EXISTS `reference_code`');
   });
 });
+
+describe('automatic fields for all modules — generic tokens, aliases, lot rebuild', () => {
+  it('resolves generic *NumericId / *Ref / *Code context arguments for any module', () => {
+    const { manager, definition } = loadReferenceCodeManager('{CUSTOMERID}-{SUPPLIERREF}-{WAREHOUSECODE}-{CATEGORYID}-{SEQ}');
+    const rendered = manager.render(definition, 9, {
+      customerNumericId: 11,
+      supplierRef: 'SARI-FOU04-00009',
+      warehouseCode: 'wh-alger',
+      categoryNumericId: 3
+    });
+    expect(rendered).toBe('00011-SARI-FOU04-00009-WH-ALGER-00003-00009');
+  });
+
+  it('exposes friendly aliases for product, employee and category ids', () => {
+    const { manager, definition } = loadReferenceCodeManager('{PRODID}/{PRODUCTID}/{EMPID}/{EMPLOYEEID}/{CATEGORYCODE}/{LOTID}/{ID}');
+    const rendered = manager.render(definition, 7, { productNumericId: 42, employeeNumericId: 5, subType: '03' });
+    expect(rendered).toBe('00042/00042/00005/00005/03/00007/7');
+  });
+
+  it('rebuilds a lot code from the current LOT mask (maintenance script path)', async () => {
+    const { manager } = loadReferenceCodeManager('SARI-LOT-{PRODID}-{SEQ}');
+    const product = { sku: 'PPE-MSK-050', referenceCode: 'SARI-PRO01-00042', numericId: 42, category: 'diagnostic' };
+    const lot = { numericId: 7, manufacturingDate: '2026-02-01', lotNumber: 'OLD', referenceCode: 'OLD' };
+    await expect(manager.generateLotReferenceCode(product, lot)).resolves.toBe('SARI-LOT-00042-00007');
+  });
+
+  it('keeps product code and sub-type when rebuilding a lot code', async () => {
+    const { manager } = loadReferenceCodeManager('SARI-LOT-{PRODUCT}-{SUBTYPE}-{SEQ}');
+    const product = { sku: 'PPE-MSK-050', referenceCode: 'SARI-PRO01-00042', numericId: 42, category: 'diagnostic' };
+    const lot = { numericId: 7, manufacturingDate: '2026-02-01', referenceCode: 'OLD' };
+    await expect(manager.generateLotReferenceCode(product, lot)).resolves.toBe('SARI-LOT-PPE-MSK-050-01-00007');
+  });
+
+  it('publishes a help catalog covering every module domain', () => {
+    const { manager } = loadReferenceCodeManager();
+    const catalog = manager.tokenCatalog();
+    expect(catalog.length).toBeGreaterThanOrEqual(4);
+    const tokens = JSON.stringify(catalog);
+    for (const expected of ['{SEQ}', '{PRODID}', '{CUSTOMERID}', '{SUPPLIERID}', '{WAREHOUSEID}', '{EMPLOYEEID}', '{CATEGORYCODE}']) {
+      expect(tokens).toContain(expected);
+    }
+  });
+
+  it('wires company_types to MySQL (schema + mapping + migration 019)', () => {
+    const externalDb = source('external-db.js');
+    expect(externalDb).toContain("companyTypes: 'company_types'");
+    expect(schemaSource).toContain('CREATE TABLE `company_types`');
+    expect(source('sql/migrations/019_company_types.sql')).toContain('company_types');
+  });
+});
