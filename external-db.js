@@ -634,6 +634,32 @@ class ExternalDatabaseManager {
     this.columns.delete(`mysql:${table}`);
   }
 
+  async listRecords(storeName) {
+    const table = this.tableFor(storeName);
+    const type = this.publicConfig().type;
+    if (type === 'mysql') {
+      const connection = await this.getMySqlPool(true).getConnection();
+      try {
+        if (storeName === 'productLots') {
+          const [rows] = await connection.query('SELECT l.id AS numericId, l.legacy_uid AS legacyId, l.reference_code AS referenceCode, l.lot_number AS lotNumber, l.quantity AS quantity, l.manufacturing_date AS manufacturingDate, l.expiration_date AS expirationDate, l.status AS status, l.warehouse_id AS warehouseNumericId, p.legacy_uid AS productLegacyId, p.name AS productName, p.sku AS productSku FROM `product_lots` l LEFT JOIN `products` p ON p.id = l.product_id ORDER BY l.id DESC LIMIT 500');
+          const toDate = value => !value ? '' : value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+          return rows.map(row => ({ id: row.legacyId || `remote-lot-${row.numericId}`, numericId: Number(row.numericId), lotNumber: row.lotNumber || '', referenceCode: row.referenceCode || '', quantity: Number(row.quantity || 0), manufacturingDate: toDate(row.manufacturingDate), expirationDate: toDate(row.expirationDate), status: row.status || 'active', warehouseId: row.warehouseNumericId != null ? Number(row.warehouseNumericId) : '', productId: row.productLegacyId || '', _productName: row.productName || '', _productSku: row.productSku || '', _remote: true }));
+        }
+        const columns = await this.mysqlColumns(connection, table);
+        if (!columns.some(column => column.name === 'payload_json')) throw Error(`Lecture distante non disponible pour « ${storeName} » (table MySQL sans payload_json).`);
+        const [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` LIMIT 500`);
+        return rows.map(row => { try { return JSON.parse(row.payload); } catch { return null; } }).filter(Boolean);
+      } finally { connection.release(); }
+    }
+    if (type === 'postgresql') {
+      const client = await this.getPgPool(true).connect();
+      try {
+        const result = await client.query(`SELECT payload_json AS payload FROM "${table}" LIMIT 500`);
+        return result.rows.map(row => typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload).filter(Boolean);
+      } finally { client.release(); }
+    }
+    throw Error('Lecture distante non disponible pour ce type de base.');
+  }
   async migrateMySql(storeName, records, result) {
     const table = this.tableFor(storeName);
     const connection = await this.getMySqlPool(false).getConnection();

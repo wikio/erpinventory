@@ -417,6 +417,16 @@ const InventoryModule = {
       notes: ''
     };
     try { this.state.allProductLots = await sariDB.getAll('productLots'); } catch (error) { this.state.allProductLots = []; }
+    if (window.dbAdapter?.currentDriver && window.dbAdapter.currentDriver !== 'indexeddb' && window.dbAdapter?.driverConfig?.serverManaged) {
+      try {
+        const remoteResponse = await Promise.race([fetch('/api/db/records/productLots', { credentials: 'same-origin' }), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))]);
+        if (remoteResponse.ok) {
+          const remoteLots = (await remoteResponse.json()).records || [];
+          const knownIds = new Set((this.state.allProductLots || []).map(lot => lot.id));
+          for (const lot of remoteLots) if (lot?.id && !knownIds.has(lot.id)) this.state.allProductLots.push(lot);
+        }
+      } catch (error) { /* recherche limitée à la base locale */ }
+    }
     this.state.currentProductLots = productId ? (this.state.allProductLots || []).filter(item => item.productId === productId) : [];
 
     const modalEl = document.getElementById('inv-modal-container');
@@ -589,7 +599,19 @@ const InventoryModule = {
   },
 
   lotSearchItems() {
-    return this.state.editingId ? (this.state.currentProductLots || []) : (this.state.allProductLots || []);
+    const all = this.state.allProductLots || [];
+    if (!this.state.editingId) return all;
+    const current = this.state.currentProductLots || [], currentIds = new Set(current.map(lot => lot.id));
+    return [...current, ...all.filter(lot => !currentIds.has(lot.id))];
+  },
+  lotSearchText(lot) {
+    const product = (this.state.products || []).find(item => item.id === lot.productId);
+    const warehouse = (this.state.warehouses || []).find(item => item.id === lot.warehouseId || item.numericId === lot.warehouseId);
+    return [lot.lotNumber, lot.referenceCode, lot._productName || product?.name || '', lot._productSku || product?.sku || product?.referenceCode || '', warehouse?.name || '', lot.status || ''].join(' ').toLowerCase();
+  },
+  lotProductLabel(lot) {
+    const product = (this.state.products || []).find(item => item.id === lot.productId);
+    return lot._productName || product?.name || '';
   },
   toggleLotDropdown(force) {
     const dd = document.getElementById('form-lot-dropdown'), input = document.getElementById('form-lot-ac');
@@ -602,9 +624,9 @@ const InventoryModule = {
     const dd = document.getElementById('form-lot-dropdown');
     if (!dd) return;
     const q = String(filter || '').trim().toLowerCase();
-    const items = this.lotSearchItems().filter(lot => !q || String(lot.lotNumber || '').toLowerCase().includes(q) || String(lot.referenceCode || '').toLowerCase().includes(q));
+    const items = this.lotSearchItems().filter(lot => !q || this.lotSearchText(lot).includes(q));
     this.state.lotDropdownItems = items.slice(0, 30);
-    dd.innerHTML = items.length ? this.state.lotDropdownItems.map((lot, index) => `<button type="button" onmousedown="event.preventDefault();InventoryModule.selectLotByIndex(${index})" class="block w-full text-left px-3 py-2 text-xs hover:bg-sari-lime/20 border-b border-slate-100 dark:border-slate-700 last:border-0"><span class="font-mono-tech font-bold text-sari-blue">${SariUtils.escapeHtml(lot.lotNumber || '—')}</span> <span class="text-slate-400">• ${(this.state.warehouses || []).find(w => w.id === lot.warehouseId)?.name || '—'} • Qté ${lot.quantity || 0} • Exp ${i18n.formatDate(lot.expirationDate)}</span></button>`).join('') + (items.length > 30 ? `<div class="px-3 py-2 text-[10px] text-slate-400">… ${items.length - 30} autres lots — affinez la recherche</div>` : '') : `<div class="px-3 py-2 text-xs text-slate-400">Aucun lot existant${q ? ` pour « ${SariUtils.escapeHtml(q)} »` : ''} — le texte saisi sera utilisé comme nouveau numéro de lot.</div>`;
+    dd.innerHTML = items.length ? this.state.lotDropdownItems.map((lot, index) => `<button type="button" onmousedown="event.preventDefault();InventoryModule.selectLotByIndex(${index})" class="block w-full text-left px-3 py-2 text-xs hover:bg-sari-lime/20 border-b border-slate-100 dark:border-slate-700 last:border-0"><span class="font-mono-tech font-bold text-sari-blue">${SariUtils.escapeHtml(lot.lotNumber || '—')}</span>${lot.productId && lot.productId !== this.state.editingId && this.lotProductLabel(lot) ? ` <span class="text-slate-500">• ${SariUtils.escapeHtml(this.lotProductLabel(lot))}</span>` : ''} <span class="text-slate-400">• ${(this.state.warehouses || []).find(w => w.id === lot.warehouseId || w.numericId === lot.warehouseId)?.name || '—'} • Qté ${lot.quantity || 0} • Exp ${i18n.formatDate(lot.expirationDate)}</span></button>`).join('') + (items.length > 30 ? `<div class="px-3 py-2 text-[10px] text-slate-400">… ${items.length - 30} autres lots — affinez la recherche</div>` : '') : `<div class="px-3 py-2 text-xs text-slate-400">Aucun lot existant${q ? ` pour « ${SariUtils.escapeHtml(q)} »` : ''} — le texte saisi sera utilisé comme nouveau numéro de lot.</div>`;
   },
   onLotInput(value) {
     this.renderLotDropdown(value);
