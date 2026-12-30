@@ -463,7 +463,7 @@ const InventoryModule = {
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Pays d'Origine (optionnel)</label>
-                ${ManagedAutocomplete.html({id:'form-country',items:this.state.countries,selected:prod.countryCode||'',valueFor:c=>c.iso3,labelFor:c=>c.name?.[i18n.currentLang]||c.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}
+                ${ManagedAutocomplete.html({id:'form-country',items:this.state.countries,selected:prod.countryCode||'',required:false,valueFor:c=>c.iso3,labelFor:c=>c.name?.[i18n.currentLang]||c.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Unité de Mesure</label>
@@ -522,8 +522,9 @@ const InventoryModule = {
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° Lot / Batch (optionnel — lot existant ou nouveau numéro)</label>
-                ${ManagedAutocomplete.html({id:'form-lot-ac',items:this.state.currentProductLots||[],selected:prod.lotNumber||'',valueFor:lot=>lot.lotNumber,labelFor:lot=>`${lot.lotNumber} • ${(this.state.warehouses||[]).find(w=>w.id===lot.warehouseId)?.name||'—'} • Qté ${lot.quantity||0} • Exp ${i18n.formatDate(lot.expirationDate)}`,required:false,className:'w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800',onChange:'InventoryModule.syncProductLotDates()'})}
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° Lot / Batch (optionnel — vide = lot automatique)</label>
+                ${ManagedAutocomplete.html({id:'form-lot-ac',items:this.state.currentProductLots||[],selected:prod.lotNumber||'',valueFor:lot=>lot.lotNumber,labelFor:lot=>`${lot.lotNumber} • ${(this.state.warehouses||[]).find(w=>w.id===lot.warehouseId)?.name||'—'} • Qté ${lot.quantity||0} • Exp ${i18n.formatDate(lot.expirationDate)}`,required:false,allowFreeText:true,className:'w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800',onChange:'InventoryModule.syncProductLotDates()'})}
+                <p class="text-[10px] text-slate-400 mt-1">Lot existant de la liste ou nouveau numéro en texte libre. Vide à la création = lot automatique assigné.</p>
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Date Fabrication</label>
@@ -605,6 +606,17 @@ const InventoryModule = {
     const referenceCode = original.referenceCode || await ReferenceCodeManager.generate('PRO', { subType });
     const enteredSku = document.getElementById('form-sku').value.trim();
     const skuAuto = !enteredSku || !!(original.sku && enteredSku === original.sku && (!!original.skuAuto || enteredSku === original.referenceCode));
+    let lotNumber = (document.getElementById('form-lot-ac')?.value || document.getElementById('form-lot-ac-display')?.value || '').trim();
+    if (!this.state.editingId) {
+      try {
+        const lotRecord = { id: `lot-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`, productId: id, lotNumber, warehouseId: document.getElementById('form-warehouse')?.value || '', quantity: Number(document.getElementById('form-stock')?.value) || 0, manufacturingDate: document.getElementById('form-mfgdate')?.value || '', expirationDate: document.getElementById('form-expdate')?.value || '', status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+        await sariDB.save('productLots', lotRecord);
+        if (!lotNumber) {
+          const savedLot = await sariDB.getById('productLots', lotRecord.id);
+          if (savedLot?.referenceCode) { savedLot.lotNumber = savedLot.referenceCode; await sariDB.save('productLots', savedLot); lotNumber = savedLot.referenceCode; }
+        }
+      } catch (error) { console.warn('[Inventory] lot automatique impossible', error); }
+    }
     const payload = {
       ...original,
       id,
@@ -628,7 +640,7 @@ const InventoryModule = {
       extendedDescription: RichTextEditor.value('form-rich-description'),
       stock: Number(document.getElementById('form-stock').value),
       minimumStock: Number(document.getElementById('form-minstock').value),
-      lotNumber: (document.getElementById('form-lot-ac')?.value || document.getElementById('form-lot-ac-display')?.value || '').trim(),
+      lotNumber,
       manufacturingDate: document.getElementById('form-mfgdate').value,
       expirationDate: document.getElementById('form-expdate').value,
       certificationRef: document.getElementById('form-cert').value.trim(),
