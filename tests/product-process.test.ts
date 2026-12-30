@@ -291,7 +291,9 @@ describe('process configuration wiring (source)', () => {
     expect(opsSource).toContain('syncLotFilter');
     expect(opsSource).toContain('productCodeLine');
     expect(opsSource).toContain("InventoryModule?.openDetail");
-    expect(inventorySource).toContain("id:'form-lot-ac'");
+    expect(inventorySource).toContain('id="form-lot-ac"');
+    expect(inventorySource).toContain('onLotInput(this.value)');
+    expect(inventorySource).toContain('form-lot-dropdown');
     expect(inventorySource).toContain('syncProductLotDates');
     expect(inventorySource).toContain("id:'form-parent'");
     expect(inventorySource).toContain('variantPackaging');

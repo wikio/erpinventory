@@ -416,7 +416,8 @@ const InventoryModule = {
       warehouseId: '',
       notes: ''
     };
-    this.state.currentProductLots = productId ? (await sariDB.getAll('productLots')).filter(item => item.productId === productId) : [];
+    try { this.state.allProductLots = await sariDB.getAll('productLots'); } catch (error) { this.state.allProductLots = []; }
+    this.state.currentProductLots = productId ? (this.state.allProductLots || []).filter(item => item.productId === productId) : [];
 
     const modalEl = document.getElementById('inv-modal-container');
     if (!modalEl) return;
@@ -523,8 +524,14 @@ const InventoryModule = {
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° Lot / Batch (optionnel — vide = lot automatique)</label>
-                ${ManagedAutocomplete.html({id:'form-lot-ac',items:this.state.currentProductLots||[],selected:prod.lotNumber||'',valueFor:lot=>lot.lotNumber,labelFor:lot=>`${lot.lotNumber} • ${(this.state.warehouses||[]).find(w=>w.id===lot.warehouseId)?.name||'—'} • Qté ${lot.quantity||0} • Exp ${i18n.formatDate(lot.expirationDate)}`,required:false,allowFreeText:true,className:'w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800',onChange:'InventoryModule.syncProductLotDates()'})}
-                <p class="text-[10px] text-slate-400 mt-1">Lot existant de la liste ou nouveau numéro en texte libre. Vide à la création = lot automatique assigné.</p>
+                <div class="lot-combobox relative">
+                  <div class="flex gap-1">
+                    <input type="text" id="form-lot-ac" value="${SariUtils.escapeHtml(prod.lotNumber||'')}" placeholder="Rechercher un lot existant ou saisir un nouveau numéro" autocomplete="off" class="flex-1 w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" oninput="InventoryModule.onLotInput(this.value)" onfocus="InventoryModule.toggleLotDropdown(true)" onblur="InventoryModule.toggleLotDropdown(false)" onkeydown="if(event.key==='Escape')InventoryModule.toggleLotDropdown(false)" />
+                    <button type="button" title="Rechercher un lot existant" onmousedown="event.preventDefault();InventoryModule.toggleLotDropdown(true)" class="sari-btn px-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 shrink-0"><i data-lucide="chevron-down"></i></button>
+                  </div>
+                  <div id="form-lot-dropdown" class="hidden absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-xl"></div>
+                </div>
+                <p class="text-[10px] text-slate-400 mt-1">Rechercher un lot existant dans la liste ou saisir un nouveau numéro en texte libre. Vide à la création = lot automatique assigné.</p>
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Date Fabrication</label>
@@ -581,11 +588,47 @@ const InventoryModule = {
     this.state.editingId = null;
   },
 
+  lotSearchItems() {
+    return this.state.editingId ? (this.state.currentProductLots || []) : (this.state.allProductLots || []);
+  },
+  toggleLotDropdown(force) {
+    const dd = document.getElementById('form-lot-dropdown'), input = document.getElementById('form-lot-ac');
+    if (!dd) return;
+    const show = force === true ? true : force === false ? false : dd.classList.contains('hidden');
+    if (show) { this.renderLotDropdown(input?.value || ''); dd.classList.remove('hidden'); }
+    else dd.classList.add('hidden');
+  },
+  renderLotDropdown(filter) {
+    const dd = document.getElementById('form-lot-dropdown');
+    if (!dd) return;
+    const q = String(filter || '').trim().toLowerCase();
+    const items = this.lotSearchItems().filter(lot => !q || String(lot.lotNumber || '').toLowerCase().includes(q) || String(lot.referenceCode || '').toLowerCase().includes(q));
+    this.state.lotDropdownItems = items.slice(0, 30);
+    dd.innerHTML = items.length ? this.state.lotDropdownItems.map((lot, index) => `<button type="button" onmousedown="event.preventDefault();InventoryModule.selectLotByIndex(${index})" class="block w-full text-left px-3 py-2 text-xs hover:bg-sari-lime/20 border-b border-slate-100 dark:border-slate-700 last:border-0"><span class="font-mono-tech font-bold text-sari-blue">${SariUtils.escapeHtml(lot.lotNumber || '—')}</span> <span class="text-slate-400">• ${(this.state.warehouses || []).find(w => w.id === lot.warehouseId)?.name || '—'} • Qté ${lot.quantity || 0} • Exp ${i18n.formatDate(lot.expirationDate)}</span></button>`).join('') + (items.length > 30 ? `<div class="px-3 py-2 text-[10px] text-slate-400">… ${items.length - 30} autres lots — affinez la recherche</div>` : '') : `<div class="px-3 py-2 text-xs text-slate-400">Aucun lot existant${q ? ` pour « ${SariUtils.escapeHtml(q)} »` : ''} — le texte saisi sera utilisé comme nouveau numéro de lot.</div>`;
+  },
+  onLotInput(value) {
+    this.renderLotDropdown(value);
+    const dd = document.getElementById('form-lot-dropdown');
+    if (dd) dd.classList.remove('hidden');
+    this.syncProductLotDates();
+  },
+  selectLotByIndex(index) {
+    const lot = (this.state.lotDropdownItems || [])[index];
+    if (lot) this.selectLot(lot.lotNumber || '');
+  },
+  selectLot(lotNumber) {
+    const input = document.getElementById('form-lot-ac');
+    if (input) input.value = lotNumber || '';
+    this.syncProductLotDates();
+    const dd = document.getElementById('form-lot-dropdown');
+    if (dd) dd.classList.add('hidden');
+    if (input) input.focus();
+    const dd2 = document.getElementById('form-lot-dropdown');
+    if (dd2) dd2.classList.add('hidden');
+  },
   syncProductLotDates() {
-    const display = document.getElementById('form-lot-ac-display');
-    if (display) display.setCustomValidity('');
     const lotNumber = document.getElementById('form-lot-ac')?.value || '';
-    const lot = (this.state.currentProductLots || []).find(item => item.lotNumber === lotNumber);
+    const lot = [...(this.state.currentProductLots || []), ...(this.state.allProductLots || [])].find(item => item.lotNumber === lotNumber);
     if (!lot) return;
     const mfg = document.getElementById('form-mfgdate'), exp = document.getElementById('form-expdate');
     if (mfg) mfg.value = lot.manufacturingDate || '';
@@ -606,7 +649,7 @@ const InventoryModule = {
     const referenceCode = original.referenceCode || await ReferenceCodeManager.generate('PRO', { subType });
     const enteredSku = document.getElementById('form-sku').value.trim();
     const skuAuto = !enteredSku || !!(original.sku && enteredSku === original.sku && (!!original.skuAuto || enteredSku === original.referenceCode));
-    let lotNumber = (document.getElementById('form-lot-ac')?.value || document.getElementById('form-lot-ac-display')?.value || '').trim();
+    let lotNumber = (document.getElementById('form-lot-ac')?.value || '').trim();
     if (!this.state.editingId) {
       try {
         const lotRecord = { id: `lot-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`, productId: id, lotNumber, warehouseId: document.getElementById('form-warehouse')?.value || '', quantity: Number(document.getElementById('form-stock')?.value) || 0, manufacturingDate: document.getElementById('form-mfgdate')?.value || '', expirationDate: document.getElementById('form-expdate')?.value || '', status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
