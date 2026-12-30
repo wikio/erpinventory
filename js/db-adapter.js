@@ -136,7 +136,7 @@ class DBAdapter {
   // Abstraction methods calling the underlying storage engine
   async init() {
     if (window.sariDB) await window.sariDB.init();
-    try{const response=await fetch('/api/db/status',{credentials:'same-origin'});if(response.ok){const status=await response.json();if(status.active){this.currentDriver=status.type;this.driverConfig={...this.defaultConfigs[status.type],serverManaged:true};}else{this.currentDriver='indexeddb';this.driverConfig=this.defaultConfigs.indexeddb;}}}catch(_){/* offline: retain IndexedDB/local preference */}
+    try{const wasServerManaged=this.currentDriver!=='indexeddb'&&Boolean(this.driverConfig?.serverManaged),response=await fetch('/api/db/status',{credentials:'same-origin'});if(response.ok){const status=await response.json();if(status.active){this.currentDriver=status.type;this.driverConfig={...this.defaultConfigs[status.type],serverManaged:true};if(!wasServerManaged)setTimeout(()=>{window.syncController?.backfillExistingData?.().catch(error=>console.warn('[DBAdapter] External backfill failed',error));},2000);}else{this.currentDriver='indexeddb';this.driverConfig=this.defaultConfigs.indexeddb;}}}catch(_){/* offline: retain IndexedDB/local preference */}
   }
 
   async getAll(storeName) {

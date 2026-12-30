@@ -157,6 +157,32 @@ class SyncController {
     }
   }
 
+  async backfillExistingData({force=false}={}) {
+    if (!window.sariDB || window.dbAdapter?.currentDriver==='indexeddb' || !window.dbAdapter?.driverConfig?.serverManaged || this._backfilling) return {skipped:true};
+    const type=window.dbAdapter.currentDriver, flag=`sari_external_backfilled_${type}`;
+    if (!force && localStorage.getItem(flag)) return {skipped:true};
+    this._backfilling=true;
+    try {
+      await window.sariDB.backfillNumericIdsAndReferences?.().catch(()=>{});
+      const dependencyOrder=['warehouses','vatRates','documentCodes','sequenceCounters','countries','clientTypes','supplierTypes','bankTypes','productCategories','logisticsStatuses','incoterms','paymentMethods','banks','bankAccounts','suppliers','customers','products','productLots','employees','salaryHistory','shareholders','shareholderHistory','companyRegisters','documentTemplates','cnasDeclarations','casnosDeclarations','socialAccounts','companyMinutes','tradeRegisters','tradeRegisterHistory','commerceRequests','payslips','jobPostings','tenders','shipments','orders','purchaseDocuments'];
+      const available=Array.from(window.sariDB.db?.objectStoreNames||[]).filter(name=>!['recordSequences','syncQueue'].includes(name)&&window.SariCore?.db?.isExternalSyncStore(name)!==false);
+      const stores=[...dependencyOrder.filter(name=>available.includes(name)),...available.filter(name=>!dependencyOrder.includes(name))];
+      let migrated=0,verified=0,failed=0;
+      for (const storeName of stores) {
+        let records=[]; try{records=await window.sariDB.getAll(storeName);}catch(_){continue;}
+        if(!records.length)continue;
+        const chunkSize=storeName==='documents'?1:25;
+        for(let offset=0;offset<records.length;offset+=chunkSize){
+          const chunk=records.slice(offset,offset+chunkSize);
+          try{const response=await fetch('/api/db/migrate-batch',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName,records:chunk})}),result=await response.json();if(!response.ok)throw new Error(result.error||'External sync failed');migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;}catch(error){failed+=chunk.length;console.warn('[Sync] Backfill batch failed',storeName,error);}
+        }
+      }
+      if(!failed)localStorage.setItem(flag,new Date().toISOString());
+      if(window.app?.showToast)window.app.showToast(window.i18n?.t(failed?'externalBackfillPartial':'externalBackfillSuccess')||(failed?'Synchronisation initiale terminée avec des échecs — relancez la migration depuis Paramètres → Base de données.':'Données locales synchronisées vers la base externe.'),failed?'warning':'success');
+      return {migrated,verified,failed};
+    } finally { this._backfilling=false; }
+  }
+
   async updateSyncBadge() {
     if (!window.sariDB) return;
     try {

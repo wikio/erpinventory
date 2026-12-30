@@ -280,7 +280,7 @@ const TRANSLATIONS = {
     noDataFound: "Aucun enregistrement ne correspond à vos critères de recherche.",
     savedSuccessfully: "Enregistrement sauvegardé avec succès dans IndexedDB !",
     deletedSuccessfully: "Enregistrement supprimé avec succès.",
-    syncSuccessMessage: "File d'attente hors-ligne synchronisée avec succès !",
+    syncSuccessMessage: "File d'attente hors-ligne synchronisée avec succès !", externalBackfillSuccess: "Données locales synchronisées vers la base externe.", externalBackfillPartial: "Synchronisation initiale terminée avec des échecs — relancez la migration depuis Paramètres → Base de données.",
     demoDataReset: "Réinitialiser & Charger Données Démo Algérie",
     demoDataSuccess: "Données de démonstration algériennes chargées avec succès !",
     readOnlyWarning: "Vous êtes en mode Observateur (Lecture Seule). L'édition est désactivée."
@@ -433,7 +433,7 @@ const TRANSLATIONS = {
     noDataFound: "لم يتم العثور على سجلات تطابق معايير البحث.",
     savedSuccessfully: "تم حفظ السجل بنجاح في قاعدة البيانات المحلية!",
     deletedSuccessfully: "تم الحذف بنجاح.",
-    syncSuccessMessage: "تمت مزامنة البيانات المعلقة بنجاح!",
+    syncSuccessMessage: "تمت مزامنة البيانات المعلقة بنجاح!", externalBackfillSuccess: "تمت مزامنة البيانات المحلية مع قاعدة البيانات الخارجية.", externalBackfillPartial: "اكتملت المزامنة الأولية مع أخطاء — أعد تشغيل الترحيل من الإعدادات → قاعدة البيانات.",
     demoDataReset: "إعادة تعيين وتحميل بيانات الجزائر النموذجية",
     demoDataSuccess: "تم تحميل البيانات التجريبية الجزائرية بنجاح!",
     readOnlyWarning: "أنت مسجل الدخول بصفة مراقب (قراءة فقط). التعديل مقيد."
@@ -586,7 +586,7 @@ const TRANSLATIONS = {
     noDataFound: "No records found matching your filter criteria.",
     savedSuccessfully: "Record saved successfully to local IndexedDB!",
     deletedSuccessfully: "Record deleted successfully.",
-    syncSuccessMessage: "Offline sync queue processed successfully!",
+    syncSuccessMessage: "Offline sync queue processed successfully!", externalBackfillSuccess: "Local data synchronized to the external database.", externalBackfillPartial: "Initial synchronization completed with failures — rerun the migration from Settings → Database.",
     demoDataReset: "Reset & Load Algerian Demo Dataset",
     demoDataSuccess: "Algerian demo dataset loaded successfully!",
     readOnlyWarning: "You are logged in as a Read-Only Viewer. Editing actions are disabled."
