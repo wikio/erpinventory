@@ -207,10 +207,10 @@ const ImportExportModule = {
 
         <!-- Shipments Table -->
         <div class="sari-tile overflow-x-auto">
-          <table class="w-full text-left border-collapse sari-table text-sm">
+          ${BatchSelect.toolbar('shipments','ImportExportModule',[{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}])}<table class="w-full text-left border-collapse sari-table text-sm">
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                ${TableSort.th('shipments','order','Ordre','ImportExportModule.render()')}
+                ${BatchSelect.header('shipments',filtered.map(s=>s.id),'ImportExportModule.render()')}${TableSort.th('shipments','order','Ordre','ImportExportModule.render()')}
                 ${TableSort.th('shipments','referenceCode','N° Expédition / Réf','ImportExportModule.render()')}
                 ${TableSort.th('shipments','type','Type','ImportExportModule.render()')}
                 ${TableSort.th('shipments','supplierName','Fournisseur & Incoterm','ImportExportModule.render()')}
@@ -226,7 +226,7 @@ const ImportExportModule = {
             <tbody>
               ${filtered.length === 0 ? `
                 <tr>
-                  <td colspan="11" class="p-8 text-center text-slate-500">
+                  <td colspan="12" class="p-8 text-center text-slate-500">
                     <i data-lucide="ship" class="text-2xl mb-2 block"></i>
                     Aucune expédition ne correspond à vos filtres.
                   </td>
@@ -238,7 +238,7 @@ const ImportExportModule = {
                 const customsTotal = (Number(s.freightCost) || 0) + (Number(s.customsCost) || 0) + (Number(s.insuranceCost) || 0);
 
                 return `
-                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">${BatchSelect.cell('shipments',s.id,'ImportExportModule.render()')}
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">${s.order||'—'}</td>
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">
                       ${s.referenceCode || s.id}
@@ -819,7 +819,21 @@ const ImportExportModule = {
     await this.render();
   },
 
-  async deleteShipment(id) {
+  async batchAction(action) {
+     const ids = BatchSelect.ids('shipments');
+     if (!ids.length) return;
+     if (action === 'export') return BatchSelect.exportCsv('sari-expeditions-selection.csv', this.state.shipments.filter(r => ids.includes(r.id)));
+     if (action === 'delete') {
+       if (!auth.can('importExport','delete')) return window.app.showToast('Action non autorisée', 'error');
+       if (!await BatchSelect.confirmDelete(ids.length)) return;
+       let done = 0;
+       for (const id of ids) { await window.syncController.enqueueMutation('shipments', 'delete', { id }); done++; }
+       BatchSelect.clear('shipments');
+       window.app.showToast(`${done} expédition(s) supprimée(s).`, 'info');
+       await this.render();
+     }
+   },
+   async deleteShipment(id) {
     if (!auth.can('importExport','delete')) return window.app.showToast('Action non autorisée', 'error');
     if (!await DialogManager.confirm('Supprimer cette expédition ?')) return;
     await window.syncController.enqueueMutation('shipments', 'delete', { id });

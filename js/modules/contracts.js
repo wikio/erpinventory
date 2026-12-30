@@ -94,9 +94,9 @@ const ContractsModule = {
         <select class="doc-input" onchange="ContractsModule.state.status=this.value;ContractsModule.render()"><option value="all">${this.t('allStatuses', 'Tous les statuts')}</option>${['draft', 'sent', 'signed', 'archived'].map((status) => `<option value="${status}" ${this.state.status === status ? 'selected' : ''}>${this.statusLabel(status)}</option>`).join('')}</select>
       </section>
       ${canWrite ? `<button onclick="ContractsModule.openContractEditor()" class="sari-btn px-4 py-2 bg-sari-blue text-white"><i data-lucide="plus"></i>${this.t('newContract', 'Nouveau contrat')}</button>` : ''}
-      <section class="sari-tile overflow-x-auto"><table class="w-full sari-table"><thead><tr>
+      <section class="sari-tile overflow-x-auto">${BatchSelect.toolbar('contracts','ContractsModule',[{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}])}<table class="w-full sari-table"><thead><tr>${BatchSelect.header('contracts',rows.map(c=>c.id),'ContractsModule.render()')}
         <th>${this.t('orderLabel', 'Ordre')}</th><th>${this.t('reference', 'Référence')}</th><th>${this.t('employee', 'Salarié')}</th><th>${this.t('contractType', 'Type')}</th><th>${this.t('position', 'Poste')}</th><th>${this.t('contractPeriod', 'Période')}</th><th>${this.t('baseSalary', 'Salaire')}</th><th>${this.t('signature', 'Signature')}</th><th>${this.t('status', 'Statut')}</th><th>${this.t('actionsHeader', 'Actions')}</th>
-      </tr></thead><tbody>${rows.map((contract) => `<tr>
+      </tr></thead><tbody>${rows.map((contract) => `<tr>${BatchSelect.cell('contracts',contract.id,'ContractsModule.render()')}
         <td class="text-center font-mono-tech text-sari-blue">${contract.order || '—'}</td>
         <td class="font-mono-tech text-sari-blue font-bold">${contract.referenceCode || contract.id}</td>
         <td><b>${SariUtils.escapeHtml(contract.employeeName || this.employeeName(contract.employeeId))}</b></td>
@@ -106,7 +106,7 @@ const ContractsModule = {
         <td class="font-bold">${i18n.formatCurrency(contract.baseSalary)}</td>
         <td>${(contract.employeeSignature || contract.signature)?.signedAt && contract.companySignature?.signedAt ? `<span class="text-green-600 text-xs"><i data-lucide="badge-check" class="w-3 h-3 inline"></i> Deux parties</span>` : `<span class="text-sari-amber text-xs">${(contract.employeeSignature || contract.signature)?.signedAt ? 'Entreprise à signer' : contract.companySignature?.signedAt ? 'Salarié à signer' : this.t('pendingSignature', 'En attente')}</span>`}</td>
         <td>${this.contractStatusBadge(contract.status)}</td>
-        <td><div class="flex flex-wrap gap-1"><button onclick="ContractsModule.viewContract('${contract.id}')" class="doc-action">${this.t('view', 'Voir')}</button><button onclick="ContractsModule.printContract('${contract.id}')" class="doc-action"><i data-lucide="printer"></i>PDF</button><button onclick="DocumentManager.open('employmentContract','${contract.id}','${contract.referenceCode || contract.id}')" class="doc-action">GED</button>${canWrite ? `<button onclick="ContractsModule.openContractEditor('${contract.id}')" class="doc-action">${this.t('edit', 'Modifier')}</button>${contract.status === 'draft' ? `<button onclick="ContractsModule.sendContract('${contract.id}')" class="doc-action text-sari-blue">${this.t('sendForSignature', 'Envoyer à signer')}</button>` : ''}${!contract.companySignature?.signedAt ? `<button onclick="ContractsModule.openCompanySigning('${contract.id}')" class="doc-action text-green-700"><i data-lucide="pen-tool"></i>Signer entreprise</button>` : ''}<button onclick="ContractsModule.removeContract('${contract.id}')" class="doc-action text-red-600">${this.t('delete', 'Supprimer')}</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="10" class="p-8 text-slate-400">${this.t('noContract', 'Aucun contrat enregistré.')}</td></tr>`}</tbody></table></section>
+        <td><div class="flex flex-wrap gap-1"><button onclick="ContractsModule.viewContract('${contract.id}')" class="doc-action">${this.t('view', 'Voir')}</button><button onclick="ContractsModule.printContract('${contract.id}')" class="doc-action"><i data-lucide="printer"></i>PDF</button><button onclick="DocumentManager.open('employmentContract','${contract.id}','${contract.referenceCode || contract.id}')" class="doc-action">GED</button>${canWrite ? `<button onclick="ContractsModule.openContractEditor('${contract.id}')" class="doc-action">${this.t('edit', 'Modifier')}</button>${contract.status === 'draft' ? `<button onclick="ContractsModule.sendContract('${contract.id}')" class="doc-action text-sari-blue">${this.t('sendForSignature', 'Envoyer à signer')}</button>` : ''}${!contract.companySignature?.signedAt ? `<button onclick="ContractsModule.openCompanySigning('${contract.id}')" class="doc-action text-green-700"><i data-lucide="pen-tool"></i>Signer entreprise</button>` : ''}<button onclick="ContractsModule.removeContract('${contract.id}')" class="doc-action text-red-600">${this.t('delete', 'Supprimer')}</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="11" class="p-8 text-slate-400">${this.t('noContract', 'Aucun contrat enregistré.')}</td></tr>`}</tbody></table></section>
     </div>`;
   },
   async openContractEditor(id = '') {
@@ -173,7 +173,20 @@ const ContractsModule = {
     app.showToast(this.t('contractSent', 'Contrat envoyé à la signature dans l’espace collaborateur.'), 'success');
     await this.render();
   },
-  async removeContract(id) { if (!await DialogManager.confirm(this.t('deleteContractConfirm', 'Supprimer ce contrat ?'))) return; await sariDB.delete('employmentContracts', id); await this.render(); },
+  async batchAction(action) {
+     const ids = BatchSelect.ids('contracts');
+     if (!ids.length) return;
+     if (action === 'export') { const all = await sariDB.getAll('employmentContracts'); return BatchSelect.exportCsv('sari-contrats-selection.csv', all.filter(r => ids.includes(r.id))); }
+     if (action === 'delete') {
+       if (!await BatchSelect.confirmDelete(ids.length)) return;
+       let done = 0;
+       for (const id of ids) { await sariDB.delete('employmentContracts', id); done++; }
+       BatchSelect.clear('contracts');
+       app.showToast(`${done} contrat(s) supprimé(s).`, 'success');
+       await this.render();
+     }
+   },
+   async removeContract(id) { if (!await DialogManager.confirm(this.t('deleteContractConfirm', 'Supprimer ce contrat ?'))) return; await sariDB.delete('employmentContracts', id); await this.render(); },
   async viewContract(id) {
     const contract = await sariDB.getById('employmentContracts', id); if (!contract) return;
     const root = document.getElementById('sari-modal-root');

@@ -29,6 +29,7 @@ import '../js/utils.js';
 import '../js/xlsx-writer.js';
 import '../js/table-sort.js';
 import '../js/dialogs.js';
+import '../js/batch-select.js';
 import '../js/validation.js';
 import '../js/managed-autocomplete.js';
 import '../js/mobile-autocomplete.js';

@@ -210,7 +210,7 @@ const TendersModule = {
     const tenderCode = this.tenderCodeOf(t);
     const lotLabel = this.tenderLotLabelOf(t);
     return `
-      <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 ${grouped ? 'tender-lot-row bg-slate-50/60 dark:bg-slate-800/20' : ''}">
+      <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 ${grouped ? 'tender-lot-row bg-slate-50/60 dark:bg-slate-800/20' : ''}">${BatchSelect.cell('tenders',t.id,'TendersModule.render()')}
         <td class="p-3 font-mono-tech font-bold text-sari-blue">${grouped ? '<i data-lucide="corner-down-right" class="w-3.5 h-3.5 inline -mt-0.5 mr-1 text-sari-blue"></i>' : ''}${t.order || '—'}</td>
         <td class="p-3 font-mono-tech font-bold text-sari-blue">
           ${SariUtils.escapeHtml(tenderCode || '—')}
@@ -273,7 +273,7 @@ const TendersModule = {
     const deadlineClass = group.earliestDeadline && new Date(group.earliestDeadline) <= new Date() ? 'text-red-500' : 'text-slate-700 dark:text-slate-300';
     const toggleLabel = collapsed ? 'Développer les lots' : 'Réduire les lots';
     return `
-      <tr class="tender-group-row border-b-2 border-slate-300 dark:border-slate-700 bg-sari-blue/5 dark:bg-sari-blue/10 hover:bg-sari-blue/10 dark:hover:bg-sari-blue/20">
+      <tr class="tender-group-row border-b-2 border-slate-300 dark:border-slate-700 bg-sari-blue/5 dark:bg-sari-blue/10 hover:bg-sari-blue/10 dark:hover:bg-sari-blue/20"><td class="batch-select-td"></td>
         <td class="p-3">
           <button type="button" data-group-key="${SariUtils.escapeHtml(group.key)}" onclick="TendersModule.toggleTenderGroup(this)" aria-expanded="${!collapsed}" title="${toggleLabel} — ${SariUtils.escapeHtml(group.tenderCode || '')}" class="tender-group-toggle text-sari-blue">
             <i data-lucide="${collapsed ? 'chevron-down' : 'chevron-up'}" class="w-5 h-5"></i>
@@ -464,10 +464,10 @@ const TendersModule = {
 
         <!-- Tenders Table -->
         <div class="sari-tile overflow-x-auto">
-          <table class="w-full text-left border-collapse sari-table text-sm">
+          ${BatchSelect.toolbar('tenders','TendersModule',[{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}])}<table class="w-full text-left border-collapse sari-table text-sm">
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                ${TableSort.th('tenders','order','Ordre','TendersModule.render()')}
+                ${BatchSelect.header('tenders',filtered.map(t=>t.id),'TendersModule.render()')}${TableSort.th('tenders','order','Ordre','TendersModule.render()')}
                 ${TableSort.th('tenders','tenderCode','Code AO','TendersModule.render()')}
                 ${TableSort.th('tenders','lotNumber','Lot','TendersModule.render()')}
                 ${TableSort.th('tenders','referenceCode','Réf. ERP','TendersModule.render()')}
@@ -483,7 +483,7 @@ const TendersModule = {
             <tbody>
               ${filtered.length === 0 ? `
                 <tr>
-                  <td colspan="11" class="p-8 text-center text-slate-500">
+                  <td colspan="12" class="p-8 text-center text-slate-500">
                     <i data-lucide="file-check" class="text-2xl mb-2 block"></i>
                     Aucun appel d'offres ne correspond à vos filtres.
                   </td>
@@ -718,7 +718,22 @@ const TendersModule = {
     await this.render();
   },
 
-  async deleteTender(id) {
+  async batchAction(action) {
+     const ids = BatchSelect.ids('tenders');
+     if (!ids.length) return;
+     if (action === 'export') return BatchSelect.exportCsv('sari-appels-offres-selection.csv', this.state.tenders.filter(r => ids.includes(r.id)));
+     if (action === 'delete') {
+       if (!auth.can('tenders','delete')) return window.app.showToast('Action non autorisée', 'error');
+       if (!await BatchSelect.confirmDelete(ids.length)) return;
+       const checklist = await sariDB.getAll('checklistItems');
+       let done = 0;
+       for (const id of ids) { await window.syncController.enqueueMutation('tenders', 'delete', { id }); for (const item of checklist.filter(row => row.tenderId === id)) await sariDB.delete('checklistItems', item.id); done++; }
+       BatchSelect.clear('tenders');
+       window.app.showToast(`${done} appel(s) d’offres supprimé(s).`, 'info');
+       await this.render();
+     }
+   },
+   async deleteTender(id) {
     if (!auth.can('tenders','delete')) return window.app.showToast('Action non autorisée', 'error');
     if (!await DialogManager.confirm('Supprimer cet appel d\'offres ?')) return;
     await window.syncController.enqueueMutation('tenders', 'delete', { id });

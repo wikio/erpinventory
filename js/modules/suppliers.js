@@ -95,10 +95,10 @@ const SuppliersModule = {
 
         <!-- Suppliers Table -->
         <div class="sari-tile overflow-x-auto">
-          <table class="w-full text-left border-collapse sari-table text-sm">
+          ${BatchSelect.toolbar('suppliers','SuppliersModule',[{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}])}<table class="w-full text-left border-collapse sari-table text-sm">
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                ${TableSort.th('suppliers','order','Ordre','SuppliersModule.render()')}
+                ${BatchSelect.header('suppliers',filtered.map(s=>s.id),'SuppliersModule.render()')}${TableSort.th('suppliers','order','Ordre','SuppliersModule.render()')}
                 ${TableSort.th('suppliers','name','Fournisseur & Pays','SuppliersModule.render()')}
                 ${TableSort.th('suppliers','type','Type & Devise','SuppliersModule.render()')}
                 ${TableSort.th('suppliers','incoterms','Incoterm Habituel','SuppliersModule.render()')}
@@ -111,7 +111,7 @@ const SuppliersModule = {
             <tbody>
               ${filtered.length === 0 ? `
                 <tr>
-                  <td colspan="8" class="p-8 text-center text-slate-500">
+                  <td colspan="9" class="p-8 text-center text-slate-500">
                     <i data-lucide="factory" class="text-2xl mb-2 block"></i>
                     Aucun fournisseur ne correspond à vos filtres.
                   </td>
@@ -122,7 +122,7 @@ const SuppliersModule = {
                 const badgeColor = isLocal ? 'bg-sari-lime/20 text-sari-lime-dark' : 'bg-sari-blue/10 text-sari-blue';
 
                 return `
-                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">${BatchSelect.cell('suppliers',s.id,'SuppliersModule.render()')}
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">${s.order||'—'}</td>
                     <td class="p-3">
                       <div class="font-bold text-slate-900 dark:text-white">${s.name}</div><div class="font-mono-tech text-[10px] text-sari-blue">${s.referenceCode||s.id}</div>
@@ -351,7 +351,21 @@ const SuppliersModule = {
 
   async openDetail(id){return Partner360.open('supplier',id);},async open360(id){return Partner360.open('supplier',id);},
 
-  async deleteSupplier(id) {
+  async batchAction(action) {
+     const ids = BatchSelect.ids('suppliers');
+     if (!ids.length) return;
+     if (action === 'export') return BatchSelect.exportCsv('sari-fournisseurs-selection.csv', this.state.suppliers.filter(r => ids.includes(r.id)));
+     if (action === 'delete') {
+       if (!auth.can('suppliers','delete')) return window.app.showToast('Action non autorisée', 'error');
+       if (!await BatchSelect.confirmDelete(ids.length)) return;
+       let done = 0;
+       for (const id of ids) { await window.syncController.enqueueMutation('suppliers', 'delete', { id }); done++; }
+       BatchSelect.clear('suppliers');
+       window.app.showToast(`${done} fournisseur(s) supprimé(s).`, 'info');
+       await this.render();
+     }
+   },
+   async deleteSupplier(id) {
     if (!auth.can('suppliers','delete')) return window.app.showToast('Action non autorisée', 'error');
     if (!await DialogManager.confirm('Supprimer ce fournisseur médical ?')) return;
     await window.syncController.enqueueMutation('suppliers', 'delete', { id });

@@ -7,10 +7,17 @@ const tendersSource = source('js/modules/tenders.js');
 const stylesSource = source('css/styles.css');
 const externalSource = source('external-db.js');
 const iconSetSource = source('src/icon-set.ts');
+const batchSelectSource = source('js/batch-select.js');
 
 /** Loads the browser module with minimal stubs so the grouping helpers can be exercised functionally. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyModule = any;
+
+function loadBatchSelect(): AnyModule {
+  const code = batchSelectSource.replace(/export\s*\{\s*\};?\s*$/, '') + '\nreturn BatchSelect;';
+  const factory = new Function('window', code) as (win: unknown) => AnyModule;
+  return factory({});
+}
 
 function loadTendersModule(): AnyModule {
   const code = tendersSource.replace(/export\s*\{\s*\};?\s*$/, '') + '\nreturn TendersModule;';
@@ -19,7 +26,7 @@ function loadTendersModule(): AnyModule {
     .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
   const factory = new Function(
     'window', 'document', 'SariUtils', 'i18n', 'DynamicI18n', 'TableSort',
-    'RichTextEditor', 'DocumentManager', 'auth', 'app', 'ReferenceCodeManager', 'sariDB', code
+    'RichTextEditor', 'DocumentManager', 'auth', 'app', 'ReferenceCodeManager', 'sariDB', 'BatchSelect', code
   ) as (...args: unknown[]) => AnyModule;
   return factory(
     {},
@@ -39,7 +46,8 @@ function loadTendersModule(): AnyModule {
     {},
     {},
     {},
-    {}
+    {},
+    loadBatchSelect()
   );
 }
 

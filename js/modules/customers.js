@@ -147,10 +147,10 @@ const CustomersModule = {
 
         <!-- Customers Table -->
         <div class="sari-tile overflow-x-auto">
-          <table class="w-full text-left border-collapse sari-table text-sm">
+          ${BatchSelect.toolbar('customers','CustomersModule',[{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}])}<table class="w-full text-left border-collapse sari-table text-sm">
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                ${TableSort.th('customers','order','Ordre','CustomersModule.render()')}
+                ${BatchSelect.header('customers',filtered.map(c=>c.id),'CustomersModule.render()')}${TableSort.th('customers','order','Ordre','CustomersModule.render()')}
                 ${TableSort.th('customers','name','Client / Établissement','CustomersModule.render()')}
                 ${TableSort.th('customers','type','Type & Catégorie','CustomersModule.render()')}
                 ${TableSort.th('customers','wilaya','Wilaya & Localisation','CustomersModule.render()')}
@@ -163,7 +163,7 @@ const CustomersModule = {
             <tbody>
               ${filtered.length === 0 ? `
                 <tr>
-                  <td colspan="8" class="p-8 text-center text-slate-500">
+                  <td colspan="9" class="p-8 text-center text-slate-500">
                     <i data-lucide="user-round" class="text-2xl mb-2 block"></i>
                     Aucun client ne correspond à vos filtres.
                   </td>
@@ -181,7 +181,7 @@ const CustomersModule = {
                 const companyTypeLabel = companyTypeRecord ? (companyTypeRecord.name?.[i18n.currentLang]||companyTypeRecord.name?.fr||c.companyType) : (c.companyType||'');
 
                 return `
-                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">${BatchSelect.cell('customers',c.id,'CustomersModule.render()')}
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">${c.order||'—'}</td>
                     <td class="p-3">
                       <div class="font-bold text-slate-900 dark:text-white">${c.name}</div><div class="font-mono-tech text-[10px] text-sari-blue">${c.referenceCode||c.id}</div>
@@ -405,7 +405,21 @@ const CustomersModule = {
   async startSale(id){sessionStorage.setItem('sari_sales_customer_id',id);if(window.SalesModule?.state)window.SalesModule.state.selectedCustomerId=id;await window.app.navigate('sales');if(window.SalesModule?.state){window.SalesModule.state.selectedCustomerId=id;await window.SalesModule.render();document.querySelector('[data-sales-customer-field]')?.scrollIntoView({behavior:'smooth',block:'center'});}},
   async openDetail(id){return Partner360.open('customer',id);},async open360(id){return Partner360.open('customer',id);},
 
-  async deleteCustomer(id) {
+  async batchAction(action) {
+     const ids = BatchSelect.ids('customers');
+     if (!ids.length) return;
+     if (action === 'export') return BatchSelect.exportCsv('sari-clients-selection.csv', this.state.customers.filter(r => ids.includes(r.id)));
+     if (action === 'delete') {
+       if (!auth.can('customers','delete')) return window.app.showToast('Action non autorisée', 'error');
+       if (!await BatchSelect.confirmDelete(ids.length)) return;
+       let done = 0;
+       for (const id of ids) { await window.syncController.enqueueMutation('customers', 'delete', { id }); done++; }
+       BatchSelect.clear('customers');
+       window.app.showToast(`${done} client(s) supprimé(s).`, 'info');
+       await this.render();
+     }
+   },
+   async deleteCustomer(id) {
     if (!auth.can('customers','delete')) return window.app.showToast('Action non autorisée', 'error');
     if (!await DialogManager.confirm('Supprimer ce client ?')) return;
     await window.syncController.enqueueMutation('customers', 'delete', { id });

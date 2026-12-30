@@ -148,11 +148,13 @@ const InventoryModule = {
           </div>
         </div>
 
+        ${window.BatchSelect?BatchSelect.toolbar('products','InventoryModule',[{id:'labels',label:'Étiquettes code-barres/QR',icon:'barcode'},{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}]):''}
         <!-- Inventory Table -->
         <div class="sari-tile overflow-x-auto">
           <table class="w-full text-left border-collapse sari-table text-sm">
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
+                ${window.BatchSelect?BatchSelect.header('products',displayRows.map(p=>p.id),'InventoryModule.render()'):''}
                 ${TableSort.th('inventory','order','Ordre','InventoryModule.render()')}
                 ${TableSort.th('inventory','referenceCode',i18n.t('skuReference'),'InventoryModule.render()')}
                 ${TableSort.th('inventory','name',i18n.t('productCompliance'),'InventoryModule.render()')}
@@ -167,7 +169,7 @@ const InventoryModule = {
             <tbody>
               ${displayRows.length === 0 ? `
                 <tr>
-                  <td colspan="9" class="p-8 text-center text-slate-500">
+                  <td colspan="10" class="p-8 text-center text-slate-500">
                     <i data-lucide="inbox" class="text-2xl mb-2 block"></i>
                     ${i18n.t('noDataFound')}
                   </td>
@@ -193,7 +195,7 @@ const InventoryModule = {
                 const rowClass = p._isVariantRow ? 'bg-violet-50/70 dark:bg-violet-900/10' : (p._isParentRow && p._variantCount ? 'bg-slate-50 dark:bg-slate-800/50 font-semibold' : '');
                 return `
                   <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 ${rowClass}" ${p._isVariantRow ? 'title="Variante"' : ''}>
-                    <td class="p-3 font-mono-tech font-bold text-sari-blue">${p.order||'—'}</td>
+                    ${window.BatchSelect?BatchSelect.cell('products',p.id,'InventoryModule.render()'):''}<td class="p-3 font-mono-tech font-bold text-sari-blue">${p.order||'—'}</td>
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">
                       ${p.referenceCode || p.sku}
                       <div class="text-[10px] text-slate-400 font-normal">${p.sku} • ${p.barcode || ''}</div>
@@ -724,6 +726,22 @@ const InventoryModule = {
     await this.render();
   },
 
+  async batchAction(action) {
+    const ids = window.BatchSelect?.ids('products') || [];
+    if (!ids.length) return;
+    if (action === 'export') { BatchSelect.exportCsv('sari-produits-selection.csv', (this.state.products || []).filter(item => ids.includes(item.id))); return; }
+    if (action === 'labels') { if (!auth.can('inventory', 'view')) return window.app.showToast('Action non autorisée', 'error'); this.openBarcodeBatchModal(ids); return; }
+    if (action === 'delete') {
+      if (!auth.can('inventory', 'delete')) return window.app.showToast('Action non autorisée', 'error');
+      if (!await BatchSelect.confirmDelete(ids.length)) return;
+      let ok = 0, ko = 0;
+      for (const id of ids) { try { await window.syncController.enqueueMutation('products', 'delete', { id }); ok++; } catch (error) { ko++; console.warn('[BatchDelete] products', id, error); } }
+      BatchSelect.clear('products');
+      await this.render();
+      window.app.showToast(`Produits : ${ok} supprimé(s)${ko ? ` — ${ko} échec(s)` : ''}`, ko ? 'warning' : 'success');
+    }
+  },
+
   async deleteProduct(id) {
     if (!auth.can('inventory','delete')) return window.app.showToast('Action non autorisée', 'error');
     if (!await DialogManager.confirm('Êtes-vous sûr de vouloir supprimer ce produit médical ?')) return;
@@ -804,6 +822,204 @@ const InventoryModule = {
       if (barcodeCanvas&&labelConfig.showBarcode) SariUtils.drawBarcode(barcodeCanvas,p.barcode||p.sku);
       if(qrCanvas&&labelConfig.showQr)SariUtils.drawQRCode(qrCanvas,qrContent);
     }, 50);
+  },
+
+  labelBatchPapers() {
+    return [
+      { id: 'A4', label: 'A4 (210 × 297 mm)', width: 210, height: 297 },
+      { id: 'A5', label: 'A5 (148 × 210 mm)', width: 148, height: 210 },
+      { id: 'Letter', label: 'Lettre (216 × 279 mm)', width: 216, height: 279 },
+      { id: 'etag-100x74', label: 'Étiquettes 100 × 74 mm', width: 100, height: 74 },
+      { id: 'etag-70x40', label: 'Étiquettes 70 × 40 mm', width: 70, height: 40 }
+    ];
+  },
+  labelBatchDims(cfg) {
+    const paper = this.labelBatchPapers().find(item => item.id === cfg.paper) || this.labelBatchPapers()[0];
+    let width = paper.width, height = paper.height;
+    if (cfg.orientation === 'landscape') [width, height] = [height, width];
+    const columns = Math.max(1, Number(cfg.columns) || 1);
+    const labelWidth = Math.max(20, Number(cfg.labelWidth) || 100);
+    const labelHeight = Math.max(15, Number(cfg.labelHeight) || 60);
+    const gap = Math.max(0, Number(cfg.gap) || 0);
+    const margin = Math.max(0, Number(cfg.margin) || 0);
+    const rows = Math.max(1, Math.floor((height - 2 * margin + gap) / (labelHeight + gap)));
+    return { paper, width, height, columns, rows, labelWidth, labelHeight, gap, margin, perPage: columns * rows };
+  },
+  labelBatchPreset() {
+    const presets = { A4: { columns: 2, labelWidth: 100, labelHeight: 60 }, A5: { columns: 1, labelWidth: 130, labelHeight: 80 }, Letter: { columns: 2, labelWidth: 100, labelHeight: 60 }, 'etag-100x74': { columns: 1, labelWidth: 100, labelHeight: 74 }, 'etag-70x40': { columns: 1, labelWidth: 70, labelHeight: 40 } };
+    const preset = presets[document.getElementById('lb-paper')?.value];
+    if (!preset) return;
+    const setValue = (id, value) => { const el = document.getElementById(id); if (el) el.value = value; };
+    setValue('lb-columns', preset.columns); setValue('lb-labelw', preset.labelWidth); setValue('lb-labelh', preset.labelHeight);
+  },
+  readLabelBatchConfig() {
+    const value = id => document.getElementById(id)?.value;
+    const checked = id => Boolean(document.getElementById(id)?.checked);
+    const base = this.state.labelBatch?.config || {};
+    return { ...base, paper: value('lb-paper') || base.paper || 'A4', orientation: value('lb-orientation') || 'portrait', columns: Number(value('lb-columns')) || 1, copies: Math.max(1, Number(value('lb-copies')) || 1), labelWidth: Number(value('lb-labelw')) || 100, labelHeight: Number(value('lb-labelh')) || 60, gap: Number(value('lb-gap')) || 0, margin: Number(value('lb-margin')) || 0, showBarcode: checked('lb-showBarcode'), showQr: checked('lb-showQr'), showProductName: checked('lb-showProductName'), showSku: checked('lb-showSku'), showPrice: checked('lb-showPrice'), showCategory: checked('lb-showCategory'), showLot: checked('lb-showLot'), showExpiry: checked('lb-showExpiry'), showCertification: checked('lb-showCertification'), showOrigin: checked('lb-showOrigin'), showWarehouse: checked('lb-showWarehouse'), includeHash: checked('lb-includeHash') };
+  },
+  async openBarcodeBatchModal(ids) {
+    const products = (this.state.products || []).filter(item => ids.includes(item.id));
+    if (!products.length) return window.app.showToast('Sélectionnez au moins un produit.', 'warning');
+    const cfg = await sariDB.getById('barcodeLabelSettings', 'default') || {};
+    this.state.labelBatch = {
+      products,
+      config: {
+        paper: this.labelBatchPapers().some(item => item.id === cfg.batchPaper) ? cfg.batchPaper : 'A4',
+        orientation: cfg.batchOrientation === 'landscape' ? 'landscape' : 'portrait',
+        columns: Number(cfg.batchColumns) || 2,
+        labelWidth: Number(cfg.batchLabelWidth) || 100,
+        labelHeight: Number(cfg.batchLabelHeight) || 60,
+        gap: Number(cfg.batchGap) || 3,
+        margin: Number(cfg.batchMargin) || 5,
+        copies: Number(cfg.batchCopies) || 1,
+        showBarcode: cfg.showBarcode !== false,
+        showQr: cfg.showQr !== false,
+        showProductName: cfg.showProductName !== false,
+        showSku: cfg.showSku !== false,
+        showPrice: Boolean(cfg.showPrice),
+        showCategory: Boolean(cfg.showCategory),
+        showLot: Boolean(cfg.showLot),
+        showExpiry: Boolean(cfg.showExpiry),
+        showCertification: Boolean(cfg.showCertification),
+        showOrigin: Boolean(cfg.showOrigin),
+        showWarehouse: Boolean(cfg.showWarehouse),
+        includeHash: Boolean(cfg.includeHash),
+        qrPattern: cfg.qrPattern || ''
+      }
+    };
+    const modalEl = document.getElementById('inv-barcode-modal');
+    if (!modalEl) return;
+    const c = this.state.labelBatch.config;
+    const check = (id, label, isChecked) => `<label class="flex items-center gap-2 text-xs"><input type="checkbox" id="${id}" ${isChecked ? 'checked' : ''} onchange="InventoryModule.renderLabelBatchPreview()" class="w-4 h-4 accent-lime-600" />${label}</label>`;
+    const num = (id, label, value, min, max) => `<label class="doc-label">${label}<input type="number" id="${id}" value="${value}" min="${min}" max="${max}" step="any" onchange="InventoryModule.renderLabelBatchPreview()" class="doc-input" /></label>`;
+    modalEl.innerHTML = `
+      <div class="fixed inset-0 z-[120] flex items-center justify-center p-3 sari-modal-backdrop overflow-y-auto">
+        <div class="sari-tile w-full max-w-6xl bg-white dark:bg-slate-900 shadow-2xl my-4">
+          <div class="flex justify-between items-center border-b px-5 py-3">
+            <h4 class="font-extrabold text-slate-900 dark:text-white"><i data-lucide="barcode"></i> Étiquettes groupées — ${products.length} produit(s) sélectionné(s)</h4>
+            <button onclick="InventoryModule.closeBarcodeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x"></i></button>
+          </div>
+          <div class="grid lg:grid-cols-[340px_1fr] gap-4 p-5">
+            <div class="space-y-3">
+              <label class="doc-label">Format papier<select id="lb-paper" onchange="InventoryModule.labelBatchPreset();InventoryModule.renderLabelBatchPreview()" class="doc-input">${this.labelBatchPapers().map(paper => `<option value="${paper.id}" ${c.paper === paper.id ? 'selected' : ''}>${paper.label}</option>`).join('')}</select></label>
+              <label class="doc-label">Orientation<select id="lb-orientation" onchange="InventoryModule.renderLabelBatchPreview()" class="doc-input"><option value="portrait" ${c.orientation === 'portrait' ? 'selected' : ''}>Portrait</option><option value="landscape" ${c.orientation === 'landscape' ? 'selected' : ''}>Paysage</option></select></label>
+              <div class="grid grid-cols-2 gap-2">
+                ${num('lb-columns', 'Colonnes / page', c.columns, 1, 8)}
+                ${num('lb-copies', 'Exemplaires / produit', c.copies, 1, 100)}
+                ${num('lb-labelw', 'Largeur étiquette (mm)', c.labelWidth, 20, 300)}
+                ${num('lb-labelh', 'Hauteur étiquette (mm)', c.labelHeight, 15, 300)}
+                ${num('lb-gap', 'Espacement (mm)', c.gap, 0, 30)}
+                ${num('lb-margin', 'Marge page (mm)', c.margin, 0, 50)}
+              </div>
+              <div class="border rounded-xl p-3 space-y-2">
+                <p class="text-xs font-bold uppercase text-slate-500">Contenu des étiquettes</p>
+                <div class="grid grid-cols-2 gap-2">
+                  ${check('lb-showBarcode', 'Code-barres', c.showBarcode)}
+                  ${check('lb-showQr', 'QR Code', c.showQr)}
+                  ${check('lb-showProductName', 'Nom du produit', c.showProductName)}
+                  ${check('lb-showSku', 'SKU', c.showSku)}
+                  ${check('lb-showPrice', 'Prix', c.showPrice)}
+                  ${check('lb-showCategory', 'Catégorie', c.showCategory)}
+                  ${check('lb-showLot', 'N° de lot', c.showLot)}
+                  ${check('lb-showExpiry', 'Péremption', c.showExpiry)}
+                  ${check('lb-showCertification', 'Certification', c.showCertification)}
+                  ${check('lb-showOrigin', 'Origine', c.showOrigin)}
+                  ${check('lb-showWarehouse', 'Dépôt', c.showWarehouse)}
+                  ${check('lb-includeHash', 'QR signé (hash)', c.includeHash)}
+                </div>
+              </div>
+              <p id="label-batch-summary" class="text-xs font-bold text-slate-600 dark:text-slate-300"></p>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button onclick="InventoryModule.printBarcodeBatch()" class="sari-btn px-4 py-2 bg-sari-blue text-white font-bold text-xs"><i data-lucide="printer"></i>Imprimer</button>
+                <button onclick="InventoryModule.downloadBarcodeBatchPdf()" class="sari-btn px-4 py-2 bg-slate-800 text-white font-bold text-xs"><i data-lucide="file-down"></i>Générer le PDF</button>
+              </div>
+              <p class="text-[11px] text-slate-400">La configuration (format, cadrage, contenu) est mémorisée pour la prochaine impression groupée.</p>
+            </div>
+            <div class="border rounded-xl bg-slate-200 dark:bg-slate-800 p-4 overflow-auto max-h-[70vh]">
+              <p class="text-xs font-bold uppercase text-slate-500 mb-3">Aperçu avant impression</p>
+              <div id="label-batch-preview" class="space-y-4"></div>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 border-t px-5 py-3">
+            <button onclick="InventoryModule.closeBarcodeModal()" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs">Fermer</button>
+          </div>
+        </div>
+      </div>`;
+    window.SariIcons?.hydrate?.();
+    await this.renderLabelBatchPreview();
+  },
+  async buildLabelBatchPages(forPrint = false) {
+    const cfg = this.readLabelBatchConfig();
+    this.state.labelBatch.config = cfg;
+    const dims = this.labelBatchDims(cfg);
+    const appSettings = await sariDB.getById('settings', 'app-settings') || {};
+    const pattern = cfg.qrPattern || String(appSettings.verificationBaseUrl || 'https://sari-systeme.com/verification');
+    const sequence = [];
+    for (const product of this.state.labelBatch.products) for (let i = 0; i < cfg.copies; i++) sequence.push(product);
+    const unit = value => forPrint ? `${value}mm` : `${Math.round(value * 3.7795)}px`;
+    const fontSize = mm => forPrint ? `${mm}mm` : `${Math.round(mm * 3.7795)}px`;
+    const pages = [];
+    for (let start = 0; start < sequence.length; start += dims.perPage) {
+      const labels = [];
+      for (const p of sequence.slice(start, start + dims.perPage)) {
+        const productCode = p.referenceCode || p.sku;
+        const hash = cfg.includeHash && typeof DocumentSecurity !== 'undefined' ? await DocumentSecurity.hash(productCode) : '';
+        const qrContent = SariUtils.buildVerificationUrl(pattern, { code: productCode, referenceCode: productCode, sku: p.sku, barcode: p.barcode || p.sku, hash, numericId: p.numericId, id: p.id });
+        const barcodeImg = cfg.showBarcode ? SariUtils.barcodeImageDataUrl(p.barcode || p.sku || productCode, Math.max(160, Math.round(dims.labelWidth * (forPrint ? 8 : 3))), Math.max(40, Math.round(dims.labelHeight * (forPrint ? 3 : 1.2)))) : '';
+        const qrImg = cfg.showQr ? SariUtils.qrImageDataUrl(qrContent, 160) : '';
+        labels.push(`<div style="width:${unit(dims.labelWidth)};height:${unit(dims.labelHeight)};border:${forPrint ? '0.2mm' : '1px'} solid #cbd5e1;padding:${unit(1.5)};box-sizing:border-box;overflow:hidden;font-family:Arial,sans-serif;color:#0f172a;background:#fff">
+          <div style="font-weight:700;font-size:${fontSize(2.8)};text-transform:uppercase;color:#0082a8">SARI SYSTÈME ALGÉRIE</div>
+          ${cfg.showProductName ? `<div style="font-weight:800;font-size:${fontSize(3.6)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${SariUtils.escapeHtml(p.name || '')}">${SariUtils.escapeHtml(DynamicI18n.get('products', p.id, 'name', p.name))}</div>` : ''}
+          ${cfg.showCategory ? `<div style="font-size:${fontSize(2.6)}">${SariUtils.escapeHtml(i18n.getCategoryName(p.category))}</div>` : ''}
+          <div style="font-size:${fontSize(2.6)};color:#334155">${cfg.showSku ? `<div>SKU: <b>${SariUtils.escapeHtml(p.sku || '—')}</b></div>` : ''}${cfg.showLot ? `<span>Lot: <b>${SariUtils.escapeHtml(p.lotNumber || 'N/A')}</b></span>` : ''}${cfg.showLot && cfg.showExpiry ? ' • ' : ''}${cfg.showExpiry ? `<span>Péremp: <b>${SariUtils.escapeHtml(i18n.formatDate(p.expirationDate))}</b></span>` : ''}</div>
+          ${cfg.showCertification ? `<div style="font-size:${fontSize(2.6)}">Certif: <b>${SariUtils.escapeHtml(p.certificationRef || '—')}</b></div>` : ''}
+          <div style="display:flex;align-items:center;gap:${unit(2)};margin-top:${unit(1)}">
+            ${cfg.showBarcode ? `<img src="${barcodeImg}" alt="" style="max-width:62%;height:${unit(Math.min(16, dims.labelHeight * 0.3))};object-fit:contain" />` : ''}
+            ${qrImg ? `<img src="${qrImg}" alt="" style="height:${unit(Math.min(16, dims.labelHeight * 0.32))};width:${unit(Math.min(16, dims.labelHeight * 0.32))};object-fit:contain" />` : ''}
+            <div style="font-size:${fontSize(2.4)};font-family:monospace;color:#334155">${cfg.showPrice ? `<div><b>${SariUtils.escapeHtml(i18n.formatCurrency(p.sellingPrice))}</b></div>` : ''}${cfg.showOrigin ? `<div>${SariUtils.escapeHtml(p.countryOfOrigin || '—')}</div>` : ''}${cfg.showWarehouse ? `<div>${SariUtils.escapeHtml(p.warehouseId || '—')}</div>` : ''}</div>
+          </div>
+        </div>`);
+      }
+      pages.push(`<div style="width:${unit(dims.width)};height:${unit(dims.height)};padding:${unit(dims.margin)};box-sizing:border-box;overflow:hidden;background:#fff;color:#0f172a;${forPrint ? 'page-break-after:always;' : 'box-shadow:0 10px 30px rgba(15,23,42,.18);margin:0 auto;'}"><div style="display:grid;grid-template-columns:repeat(${dims.columns},${unit(dims.labelWidth)});gap:${unit(dims.gap)}">${labels.join('')}</div></div>`);
+    }
+    return { cfg, dims, pages, html: pages.join(''), pageCount: pages.length, total: sequence.length };
+  },
+  async renderLabelBatchPreview() {
+    const host = document.getElementById('label-batch-preview');
+    if (!host || !this.state.labelBatch) return;
+    const built = await this.buildLabelBatchPages(false);
+    host.innerHTML = built.html;
+    const summary = document.getElementById('label-batch-summary');
+    if (summary) summary.textContent = `${this.state.labelBatch.products.length} produit(s) • ${built.total} étiquette(s) • ${built.pageCount} page(s) — ${built.dims.columns} × ${built.dims.rows} par page (${built.dims.width} × ${built.dims.height} mm)`;
+    window.SariIcons?.hydrate?.();
+  },
+  async persistLabelBatchConfig(cfg) {
+    try {
+      const existing = await sariDB.getById('barcodeLabelSettings', 'default') || {};
+      await sariDB.save('barcodeLabelSettings', { ...existing, id: 'default', batchPaper: cfg.paper, batchOrientation: cfg.orientation, batchColumns: cfg.columns, batchLabelWidth: cfg.labelWidth, batchLabelHeight: cfg.labelHeight, batchGap: cfg.gap, batchMargin: cfg.margin, batchCopies: cfg.copies });
+    } catch (error) { console.warn('[Étiquettes] configuration non mémorisée', error); }
+  },
+  async printBarcodeBatch() {
+    const built = await this.buildLabelBatchPages(true);
+    await this.persistLabelBatchConfig(built.cfg);
+    const win = window.open('', '_blank');
+    if (!win) return window.app.showToast('Fenêtre contextuelle bloquée : autorisez les popups pour imprimer.', 'warning');
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Étiquettes SARI — ${built.pageCount} page(s)</title><style>@page{size:${built.dims.width}mm ${built.dims.height}mm;margin:0}html,body{margin:0;padding:0;background:#fff}img{max-width:100%}</style></head><body>${built.html}</body></html>`);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { win.print(); }, 350);
+  },
+  async downloadBarcodeBatchPdf() {
+    const built = await this.buildLabelBatchPages(true);
+    await this.persistLabelBatchConfig(built.cfg);
+    let host = document.getElementById('label-batch-print');
+    if (!host) { host = document.createElement('div'); host.id = 'label-batch-print'; host.style.cssText = 'position:absolute;left:-10000px;top:0;width:fit-content;'; document.body.appendChild(host); }
+    host.innerHTML = built.html;
+    await new Promise(resolve => setTimeout(resolve, 120));
+    await SariUtils.downloadPDF('label-batch-print', 'sari-etiquettes-selection.pdf', built.cfg.paper === 'Letter' ? 'Letter' : 'A4');
+    host.remove();
+    window.app.showToast('PDF des étiquettes généré.', 'success');
   },
 
   closeBarcodeModal() {

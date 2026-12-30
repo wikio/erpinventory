@@ -5,6 +5,7 @@ import { join } from 'node:path';
 const source = (file: string) => readFileSync(join(process.cwd(), file), 'utf8');
 const dbSource = source('js/db.js');
 const opsSource = source('js/modules/inventory-ops.js');
+const batchSelectSource = source('js/batch-select.js');
 const referenceCodesSource = source('js/reference-codes.js');
 const schemaSource = source('sql/schema.sql');
 const migration018 = source('sql/migrations/018_product_lot_reference_code.sql');
@@ -37,6 +38,12 @@ function loadReferenceCodeManager(mask = 'SARI-LOT{YY}-{SEQ}') {
   const factory = new Function('window', 'sariDB', code) as (...args: unknown[]) => AnyModule;
   const manager: AnyModule = factory({}, sariDB);
   return { manager, definition, counters };
+}
+
+function loadBatchSelect(): AnyModule {
+  const code = batchSelectSource.replace(/export\s*\{\s*\};?\s*$/, '') + '\nreturn BatchSelect;';
+  const factory = new Function('window', 'SariUtils', 'DialogManager', code) as (...args: unknown[]) => AnyModule;
+  return factory({}, { escapeHtml: (v: unknown) => String(v ?? '') }, { confirm: async () => true });
 }
 
 /**
@@ -74,7 +81,7 @@ function loadInventoryOps() {
   };
   const factory = new Function(
     'window', 'document', 'i18n', 'SariUtils', 'TableSort',
-    'DialogManager', 'auth', 'app', 'sariDB', code
+    'DialogManager', 'auth', 'app', 'sariDB', 'ManagedAutocomplete', 'BatchSelect', code
   ) as (...args: unknown[]) => AnyModule;
   const mod: AnyModule = factory(
     { SariIcons: { hydrate: () => undefined } },
@@ -85,7 +92,9 @@ function loadInventoryOps() {
     { form: async () => formValues, confirm: async () => true },
     { can: () => true, currentUser: { id: 'user-1', name: 'Testeur' } },
     { showToast: (message: string, type?: string) => { toasts.push({ message, type }); } },
-    sariDB
+    sariDB,
+    { html: () => '', set: () => '' },
+    loadBatchSelect()
   );
   mod.state.products = products;
   mod.state.warehouses = warehouses;

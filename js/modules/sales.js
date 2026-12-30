@@ -362,10 +362,10 @@ const SalesModule = {
 
           <div class="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4"><select onchange="SalesModule.setHistoryFilter('historyStatus',this.value)" class="doc-input"><option value="all">Tous statuts</option>${OptionCatalog.html('documentStatus',this.state.historyStatus)}</select><label class="sr-only" for="sales-document-type-filter">${i18n.t('documentTypeFilter','Type de document')}</label><select id="sales-document-type-filter" title="${i18n.t('documentTypeFilter','Type de document')}" onchange="SalesModule.setHistoryFilter('historyType',this.value)" class="doc-input"><option value="all">${i18n.t('allDocumentTypes','Tous les types de documents')}</option>${this.documentTypeOptions().map(option=>`<option value="${option.value}" ${option.value===this.state.historyType?'selected':''}>${SariUtils.escapeHtml(option.label)} (${option.code})</option>`).join('')}</select><select onchange="SalesModule.setHistoryFilter('historyCustomer',this.value)" class="doc-input"><option value="all">Tous clients</option>${this.state.customers.map(c=>`<option value="${c.id}" ${c.id===this.state.historyCustomer?'selected':''}>${c.name}</option>`).join('')}</select><input type="date" value="${this.state.historyFrom}" onchange="SalesModule.setHistoryFilter('historyFrom',this.value)" class="doc-input" title="Date début"><input type="date" value="${this.state.historyTo}" onchange="SalesModule.setHistoryFilter('historyTo',this.value)" class="doc-input" title="Date fin"></div>
           <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse sari-table text-sm">
+            ${BatchSelect.toolbar('orders','SalesModule',[{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}])}<table class="w-full text-left border-collapse sari-table text-sm">
               <thead>
                 <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500">
-                  ${TableSort.th('salesHistory','order','Ordre','SalesModule.render()')}
+                  ${BatchSelect.header('orders',historyOrders.map(o=>o.id),'SalesModule.render()')}${TableSort.th('salesHistory','order','Ordre','SalesModule.render()')}
                   ${TableSort.th('salesHistory','referenceCode','N° Commande / BL','SalesModule.render()')}
                   ${TableSort.th('salesHistory','customerName','Client & Wilaya','SalesModule.render()')}
                   ${TableSort.th('salesHistory','warehouseId','Dépôt','SalesModule.render()')}
@@ -379,7 +379,7 @@ const SalesModule = {
               <tbody>
                 ${historyOrders.length === 0 ? `
                   <tr>
-                    <td colspan="9" class="p-8 text-center text-slate-500">
+                    <td colspan="10" class="p-8 text-center text-slate-500">
                       Aucune commande ou facture enregistrée.
                     </td>
                   </tr>
@@ -394,7 +394,7 @@ const SalesModule = {
                   const wh = this.state.warehouses.find(w => w.id === o.warehouseId);
 
                   return `
-                    <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <tr class="border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40">${BatchSelect.cell('orders',o.id,'SalesModule.render()')}
                       <td class="p-3 font-mono-tech font-bold text-sari-blue">${this.normalizeDocumentType(o)==='route_invoice'?(o.farOrder||'—'):(o.order||'—')}</td>
                       <td class="p-3 font-mono-tech font-bold text-sari-blue">
                         ${o.referenceCode || o.id}
@@ -673,7 +673,21 @@ const SalesModule = {
   async convertOrder(id){const o=await sariDB.getById('orders',id);const v=await DialogManager.form('Convertir le document',[{name:'target',label:'Document cible',type:'select',options:[{value:'sales_invoice',label:'Facture vente'},{value:'purchase_invoice',label:'Facture achat'}]}]);if(!v)return;await DocumentLifecycle.record('order',o,'DOCUMENT_CONVERTED',{description:`${o.referenceCode||o.id} → ${v.target}`});if(v.target==='purchase_invoice')return PurchasesModule.createFromSales(o);await this.createFromDocument(o);},
   async createFromDocument(source){this.state.editingOrderId='';this.state.cart=SariUtils.deepClone(source.items||[]);this.state.selectedCustomerId=source.customerId||this.state.customers[0]?.id;this.state.currency=source.currency||'DZD';this.state.documentType='invoice';this.state.tradeRegisterId=source.tradeRegisterId||this.activeRegister()?.id||'';this.state.documentDate=this.today();this.state.documentNote=`Conversion de ${source.referenceCode||source.id}`;this.state.shippingFee=source.shippingFee||0;this.state.discountPercent=source.discountPercent||0;this.state.discountExpression=source.discountExpression||(source.discountPercent?source.discountPercent+'%':'0');this.state.linkedTenderId=source.linkedTenderId||'';await app.navigate('sales');await this.render();window.scrollTo({top:0});},
 
-  async deleteOrder(id) {
+  async batchAction(action) {
+     const ids = BatchSelect.ids('orders');
+     if (!ids.length) return;
+     if (action === 'export') return BatchSelect.exportCsv('sari-commandes-selection.csv', this.state.orders.filter(r => ids.includes(r.id)));
+     if (action === 'delete') {
+       if (!auth.can('sales','delete')) return window.app.showToast('Action non autorisée', 'error');
+       if (!await BatchSelect.confirmDelete(ids.length)) return;
+       let done = 0;
+       for (const id of ids) { await window.syncController.enqueueMutation('orders', 'delete', { id }); done++; }
+       BatchSelect.clear('orders');
+       window.app.showToast(`${done} commande(s)/facture(s) supprimée(s).`, 'info');
+       await this.render();
+     }
+   },
+   async deleteOrder(id) {
     if (!auth.can('sales','delete')) return window.app.showToast('Action non autorisée', 'error');
     if (!await DialogManager.confirm('Supprimer cette commande ?')) return;
     await window.syncController.enqueueMutation('orders', 'delete', { id });
