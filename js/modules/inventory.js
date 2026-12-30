@@ -349,7 +349,7 @@ const InventoryModule = {
         </div>
 
         <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          ${item('SKU / Référence',`${SariUtils.escapeHtml(p.sku||'—')}<span class="block text-xs font-normal text-slate-400">Réf. dérivée : ${SariUtils.escapeHtml(p.referenceCode||'—')}</span>`)}
+          ${item('SKU / Référence',`${SariUtils.escapeHtml(p.sku||'—')}<span class="block text-xs font-normal text-slate-400">Réf. dérivée : ${SariUtils.escapeHtml(p.referenceCode||'—')}${p.skuAuto?' • SKU automatique (suit l’ordre)':''}</span>`)}
           ${item('Code-barres',SariUtils.escapeHtml(p.barcode||'—'))}
           ${item('Catégorie / Sous-type',`${SariUtils.escapeHtml(i18n.getCategoryName(p.category))}${p.subtype?`<span class="block text-xs font-normal text-slate-400">Code : ${SariUtils.escapeHtml(p.subtype)}</span>`:''}`)}
           ${item('Fabricant / Pays',`${SariUtils.escapeHtml(p.manufacturer||'—')} • ${SariUtils.escapeHtml(p.countryOfOrigin||'—')}`)}
@@ -437,12 +437,13 @@ const InventoryModule = {
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800"><label class="doc-label">${i18n.t('technicalIdImmutable','ID technique (immuable)')}<input value="${prod.numericId||i18n.t('assignedToRecord','Attribué à l’enregistrement')}" readonly class="doc-input bg-slate-100 dark:bg-slate-900"></label><label class="doc-label">${i18n.t('businessOrder','Ordre / séquence métier')}<input id="form-order" type="number" min="1" value="${prod.order||this.state.products.length+1}" class="doc-input"></label></div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">SKU / Référence *</label>
-                <input type="text" id="form-sku" required value="${prod.sku}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">SKU / Référence (vide = code automatique)</label>
+                <input type="text" id="form-sku" value="${prod.sku}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Code-barres / QR</label>
                 <input type="text" id="form-barcode" value="${prod.barcode || ''}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+                <p class="text-[10px] text-slate-400 mt-1">EAN/GTIN du fabricant (norme GS1 internationale) : saisi ou scanné, jamais généré par l'app. Vide = étiquette imprimée sur le SKU.</p>
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Catégorie *</label>
@@ -602,12 +603,15 @@ const InventoryModule = {
     const subType = categoryRecord.code || '01';
     const countryInput=document.getElementById('form-country')?.value.trim()||'';const countryRecord=countryInput?this.state.countries.find(c=>c.iso3===countryInput||c.iso2===countryInput||[c.name?.fr,c.name?.ar,c.name?.en].includes(countryInput)):null;if(countryInput&&!countryRecord)return app.showToast('Sélectionnez un pays configuré valide ou laissez le champ vide.','error');
     const referenceCode = original.referenceCode || await ReferenceCodeManager.generate('PRO', { subType });
+    const enteredSku = document.getElementById('form-sku').value.trim();
+    const skuAuto = !enteredSku || !!(original.sku && enteredSku === original.sku && (!!original.skuAuto || enteredSku === original.referenceCode));
     const payload = {
       ...original,
       id,
       referenceCode,
       order: Number(document.getElementById('form-order').value),
-      sku: document.getElementById('form-sku').value.trim(),
+      sku: enteredSku || referenceCode,
+      skuAuto,
       barcode: document.getElementById('form-barcode').value.trim(),
       category,
       name: document.getElementById('form-name').value.trim(),
