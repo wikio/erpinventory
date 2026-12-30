@@ -209,7 +209,8 @@ class SyncController {
         const chunkSize=storeName==='documents'?1:25;
         for(let offset=0;offset<records.length;offset+=chunkSize){
           const chunk=records.slice(offset,offset+chunkSize);
-          try{const response=await fetch('/api/db/migrate-batch',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName,records:chunk})}),result=await response.json();if(!response.ok)throw new Error(result.error||'External sync failed');migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;}catch(error){failed+=chunk.length;console.warn('[Sync] Backfill batch failed',storeName,error);}
+          const postChunk=async()=>{const response=await fetch('/api/db/migrate-batch',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName,records:chunk})}),result=await response.json();if(!response.ok)throw new Error(result.error||'External sync failed');return result;};
+          try{const result=await postChunk();migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;}catch(error){const transient=/closed state|ECONNRESET|EPIPE|ETIMEDOUT|PROTOCOL_CONNECTION_LOST/i.test(String(error?.message||error));if(transient){await new Promise(resolve=>setTimeout(resolve,400));try{const result=await postChunk();migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;continue;}catch(retryError){console.warn('[Sync] Backfill batch failed after retry',storeName,retryError);}}failed+=chunk.length;if(!transient)console.warn('[Sync] Backfill batch failed',storeName,error);}
         }
       }
       if(!failed)localStorage.setItem(flag,new Date().toISOString());

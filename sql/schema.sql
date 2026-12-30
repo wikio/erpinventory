@@ -191,8 +191,8 @@ CREATE TABLE `tenders` (
 CREATE TABLE `customers` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   `name` VARCHAR(200) NOT NULL,
-  `type` VARCHAR(64) NOT NULL COMMENT 'public_hospital, private_clinic, pharmacy, government, wholesaler',
-  `wilaya` VARCHAR(10) NOT NULL COMMENT 'Algerian Wilaya Code (01-58)',
+  `type` VARCHAR(64) NULL COMMENT 'public_hospital, private_clinic, pharmacy, government, wholesaler',
+  `wilaya` VARCHAR(10) NULL COMMENT 'Algerian Wilaya Code (01-58)',
   `contact_info` VARCHAR(255) NULL,
   `tax_id` VARCHAR(150) NULL COMMENT 'Fiscal NIF and Register of Commerce RC numbers',
   `payment_terms` VARCHAR(150) NULL COMMENT 'e.g., Virement Trésor Public - 60 Jours',
@@ -207,7 +207,7 @@ CREATE TABLE `customers` (
 -- 7. ORDERS TABLE (Commandes B2B & Ventes POS / الطلبيات والفواتير)
 CREATE TABLE `orders` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  `customer_id` BIGINT UNSIGNED NOT NULL,
+  `customer_id` BIGINT UNSIGNED NULL,
   `customer_name` VARCHAR(200) NOT NULL,
   `warehouse_id` BIGINT UNSIGNED NULL,
   `subtotal` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,

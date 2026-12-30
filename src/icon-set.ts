@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Anchor,
   ArrowLeft,
   ArrowRightLeft,
   Ban,
@@ -10,6 +11,7 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarRange,
+  Hourglass,
   CalendarX2,
   ClipboardSignature,
   Eraser,
@@ -202,6 +204,7 @@ import {
 export const sariIcons = {
   AlertCircle,
   AlertTriangle,
+  Anchor,
   ArrowLeft,
   ArrowRightLeft,
   Ban,
@@ -211,6 +214,7 @@ export const sariIcons = {
   CalendarClock,
   CalendarDays,
   CalendarRange,
+  Hourglass,
   CalendarX2,
   ClipboardSignature,
   Eraser,

@@ -157,8 +157,12 @@ class DBAdapter {
         try { localStorage.setItem('sari_db_driver', status.type); localStorage.setItem('sari_db_config', JSON.stringify(this.driverConfig)); } catch (_) {}
         console.log('[DBAdapter] Base externe active côté serveur:', status.type, '— synchronisation locale→externe armée.');
         setTimeout(() => {
-          window.syncController?.processSyncQueue?.().catch(() => {});
-          window.syncController?.backfillExistingData?.().catch(error => console.warn('[DBAdapter] External backfill failed', error));
+          const sync = window.syncController;
+          if (!sync) return;
+          // Backfill first: it pushes the master records (customers,
+          // warehouses, suppliers...) that queued documents may reference;
+          // the queue pass afterwards can then resolve its foreign keys.
+          Promise.resolve(sync.backfillExistingData?.()).catch(error => console.warn('[DBAdapter] External backfill failed', error)).finally(() => sync.processSyncQueue?.().catch(() => {}));
         }, 2000);
       } else if (status.requestedActive) {
         // Configured server-side but currently unavailable — most often the
