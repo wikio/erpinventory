@@ -58,7 +58,23 @@ ALTER TABLE `g50_payments` ADD COLUMN IF NOT EXISTS `fiscal_year_id` VARCHAR(64)
 ALTER TABLE `cnas_declarations` ADD COLUMN IF NOT EXISTS `fiscal_year_id` VARCHAR(64) NULL;
 ALTER TABLE `casnos_declarations` ADD COLUMN IF NOT EXISTS `fiscal_year_id` VARCHAR(64) NULL;
 
-CREATE INDEX `idx_orders_fiscal_year` ON `orders` (`fiscal_year_id`, `document_type`, `fiscal_sequence`);
-CREATE INDEX `idx_purchase_docs_fiscal_year` ON `purchase_documents` (`fiscal_year_id`, `document_type`, `fiscal_sequence`);
-CREATE INDEX `idx_tax_records_fiscal_year` ON `tax_records` (`fiscal_year_id`, `type`);
-CREATE INDEX `idx_payslips_fiscal_year` ON `payslips` (`fiscal_year_id`, `period`);
+SET @sari_idx_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND INDEX_NAME = 'idx_orders_fiscal_year');
+SET @sari_idx_sql = IF(@sari_idx_exists = 0, 'CREATE INDEX `idx_orders_fiscal_year` ON `orders` (`fiscal_year_id`, `fiscal_sequence`)', 'SELECT 1');
+PREPARE sari_idx_stmt FROM @sari_idx_sql;
+EXECUTE sari_idx_stmt;
+DEALLOCATE PREPARE sari_idx_stmt;
+SET @sari_idx_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'purchase_documents' AND INDEX_NAME = 'idx_purchase_docs_fiscal_year');
+SET @sari_idx_sql = IF(@sari_idx_exists = 0, 'CREATE INDEX `idx_purchase_docs_fiscal_year` ON `purchase_documents` (`fiscal_year_id`, `document_type`, `fiscal_sequence`)', 'SELECT 1');
+PREPARE sari_idx_stmt FROM @sari_idx_sql;
+EXECUTE sari_idx_stmt;
+DEALLOCATE PREPARE sari_idx_stmt;
+SET @sari_idx_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tax_records' AND INDEX_NAME = 'idx_tax_records_fiscal_year');
+SET @sari_idx_sql = IF(@sari_idx_exists = 0, 'CREATE INDEX `idx_tax_records_fiscal_year` ON `tax_records` (`fiscal_year_id`, `type`)', 'SELECT 1');
+PREPARE sari_idx_stmt FROM @sari_idx_sql;
+EXECUTE sari_idx_stmt;
+DEALLOCATE PREPARE sari_idx_stmt;
+SET @sari_idx_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payslips' AND INDEX_NAME = 'idx_payslips_fiscal_year');
+SET @sari_idx_sql = IF(@sari_idx_exists = 0, 'CREATE INDEX `idx_payslips_fiscal_year` ON `payslips` (`fiscal_year_id`, `period`)', 'SELECT 1');
+PREPARE sari_idx_stmt FROM @sari_idx_sql;
+EXECUTE sari_idx_stmt;
+DEALLOCATE PREPARE sari_idx_stmt;

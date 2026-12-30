@@ -11,5 +11,5 @@
 -- (purchase_document_items). Existing rows simply keep NULL (= product
 -- name) until the document is saved again.
 
-ALTER TABLE `order_items` ADD COLUMN `designation_html` MEDIUMTEXT NULL;
-ALTER TABLE `purchase_document_items` ADD COLUMN `designation_html` MEDIUMTEXT NULL;
+ALTER TABLE `order_items` ADD COLUMN IF NOT EXISTS `designation_html` MEDIUMTEXT NULL;
+ALTER TABLE `purchase_document_items` ADD COLUMN IF NOT EXISTS `designation_html` MEDIUMTEXT NULL;

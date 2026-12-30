@@ -11,5 +11,13 @@ ALTER TABLE `tenders` ADD COLUMN IF NOT EXISTS `tender_code` VARCHAR(100) NULL C
 ALTER TABLE `tenders` ADD COLUMN IF NOT EXISTS `lot_number` VARCHAR(50) NULL COMMENT 'Lot number within the parent tender' AFTER `tender_code`;
 ALTER TABLE `tenders` ADD COLUMN IF NOT EXISTS `lot_label` VARCHAR(255) NULL COMMENT 'Human-readable lot label' AFTER `lot_number`;
 
-CREATE INDEX `idx_tender_parent_group` ON `tenders` (`tender_code`, `issuing_organization`);
-CREATE INDEX `idx_tender_lot` ON `tenders` (`tender_code`, `lot_number`);
+SET @sari_idx_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenders' AND INDEX_NAME = 'idx_tender_parent_group');
+SET @sari_idx_sql = IF(@sari_idx_exists = 0, 'CREATE INDEX `idx_tender_parent_group` ON `tenders` (`tender_code`, `issuing_organization`)', 'SELECT 1');
+PREPARE sari_idx_stmt FROM @sari_idx_sql;
+EXECUTE sari_idx_stmt;
+DEALLOCATE PREPARE sari_idx_stmt;
+SET @sari_idx_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenders' AND INDEX_NAME = 'idx_tender_lot');
+SET @sari_idx_sql = IF(@sari_idx_exists = 0, 'CREATE INDEX `idx_tender_lot` ON `tenders` (`tender_code`, `lot_number`)', 'SELECT 1');
+PREPARE sari_idx_stmt FROM @sari_idx_sql;
+EXECUTE sari_idx_stmt;
+DEALLOCATE PREPARE sari_idx_stmt;

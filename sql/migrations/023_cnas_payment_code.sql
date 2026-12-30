@@ -9,6 +9,10 @@
 -- automatically (existing payments are recoded at startup from their
 -- internal numeric id) and the MySQL synchronization writes both columns.
 
-ALTER TABLE `cnas_payments` ADD COLUMN `reference_code` VARCHAR(150) NULL;
-ALTER TABLE `cnas_payments` ADD COLUMN `name` VARCHAR(255) NULL;
-CREATE INDEX `idx_cnas_payment_code` ON `cnas_payments` (`reference_code`);
+ALTER TABLE `cnas_payments` ADD COLUMN IF NOT EXISTS `reference_code` VARCHAR(150) NULL;
+ALTER TABLE `cnas_payments` ADD COLUMN IF NOT EXISTS `name` VARCHAR(255) NULL;
+SET @sari_idx_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cnas_payments' AND INDEX_NAME = 'idx_cnas_payment_code');
+SET @sari_idx_sql = IF(@sari_idx_exists = 0, 'CREATE INDEX `idx_cnas_payment_code` ON `cnas_payments` (`reference_code`)', 'SELECT 1');
+PREPARE sari_idx_stmt FROM @sari_idx_sql;
+EXECUTE sari_idx_stmt;
+DEALLOCATE PREPARE sari_idx_stmt;

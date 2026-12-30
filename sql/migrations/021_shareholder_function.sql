@@ -6,4 +6,4 @@
 -- For fresh installs the column is already declared in sql/schema.sql;
 -- this incremental migration covers databases created before it existed.
 
-ALTER TABLE `shareholders` ADD COLUMN `function` VARCHAR(100);
+ALTER TABLE `shareholders` ADD COLUMN IF NOT EXISTS `function` VARCHAR(100);
