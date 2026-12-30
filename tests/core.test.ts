@@ -13,6 +13,8 @@ describe('critical database contracts', () => {
     expect(isExternalSyncStore('products')).toBe(true);
     expect(isExternalSyncStore('syncQueue')).toBe(false);
     expect(isExternalSyncStore('recordSequences')).toBe(false);
+    expect(isExternalSyncStore('fiscalYears')).toBe(false);
+    expect(isExternalSyncStore('fiscalYearReports')).toBe(false);
   });
 });
 

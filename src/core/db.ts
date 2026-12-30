@@ -1,4 +1,7 @@
-export const EXTERNAL_SYNC_EXCLUDED_STORES = new Set(['syncQueue', 'recordSequences']);
+// fiscalYears/fiscalYearReports stay local: their MySQL tables (migration 014)
+// use natural keys (code) and have no normalized mapping in external-db.js, so
+// attempting to sync them only produced permanent 400s and poisoned the queue.
+export const EXTERNAL_SYNC_EXCLUDED_STORES = new Set(['syncQueue', 'recordSequences', 'fiscalYears', 'fiscalYearReports']);
 
 export interface SariRecord {
   id: string;

@@ -641,7 +641,19 @@ class ExternalDatabaseManager {
       const connection = await this.getMySqlPool(true).getConnection();
       try {
         if (storeName === 'productLots') {
-          const [rows] = await connection.query('SELECT l.id AS numericId, l.legacy_uid AS legacyId, l.reference_code AS referenceCode, l.lot_number AS lotNumber, l.quantity AS quantity, l.manufacturing_date AS manufacturingDate, l.expiration_date AS expirationDate, l.status AS status, l.warehouse_id AS warehouseNumericId, p.legacy_uid AS productLegacyId, p.name AS productName, p.sku AS productSku FROM `product_lots` l LEFT JOIN `products` p ON p.id = l.product_id ORDER BY l.id DESC LIMIT 500');
+          const lotCols = await this.mysqlColumns(connection, table);
+          let productCols = [];
+          try { productCols = await this.mysqlColumns(connection, 'products'); } catch (_) { productCols = []; }
+          const pick = (cols, name, expr) => cols.some(c => c.name === name) ? expr : `NULL AS ${name}`;
+          const hasProductJoin = productCols.length > 0 && lotCols.some(c => c.name === 'product_id');
+          const selectParts = [
+            pick(lotCols, 'id', 'l.id AS numericId'), pick(lotCols, 'legacy_uid', 'l.legacy_uid AS legacyId'), pick(lotCols, 'reference_code', 'l.reference_code AS referenceCode'),
+            pick(lotCols, 'lot_number', 'l.lot_number AS lotNumber'), pick(lotCols, 'quantity', 'l.quantity AS quantity'),
+            pick(lotCols, 'manufacturing_date', 'l.manufacturing_date AS manufacturingDate'), pick(lotCols, 'expiration_date', 'l.expiration_date AS expirationDate'),
+            pick(lotCols, 'status', 'l.status AS status'), pick(lotCols, 'warehouse_id', 'l.warehouse_id AS warehouseNumericId'),
+            ...(hasProductJoin ? [pick(productCols, 'legacy_uid', 'p.legacy_uid AS productLegacyId'), pick(productCols, 'name', 'p.name AS productName'), pick(productCols, 'sku', 'p.sku AS productSku')] : ['NULL AS productLegacyId', 'NULL AS productName', 'NULL AS productSku'])
+          ];
+          const [rows] = await connection.query(`SELECT ${selectParts.join(', ')} FROM \`product_lots\` l${hasProductJoin ? ' LEFT JOIN \`products\` p ON p.id = l.product_id' : ''} ORDER BY l.id DESC LIMIT 500`);
           const toDate = value => !value ? '' : value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
           return rows.map(row => ({ id: row.legacyId || `remote-lot-${row.numericId}`, numericId: Number(row.numericId), lotNumber: row.lotNumber || '', referenceCode: row.referenceCode || '', quantity: Number(row.quantity || 0), manufacturingDate: toDate(row.manufacturingDate), expirationDate: toDate(row.expirationDate), status: row.status || 'active', warehouseId: row.warehouseNumericId != null ? Number(row.warehouseNumericId) : '', productId: row.productLegacyId || '', _productName: row.productName || '', _productSku: row.productSku || '', _remote: true }));
         }

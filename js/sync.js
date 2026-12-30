@@ -147,8 +147,9 @@ class SyncController {
         try {
           if (this.externalSyncUnavailable()) { paused++; continue; }
           const managed = window.dbAdapter?.currentDriver !== 'indexeddb' && Boolean(window.dbAdapter?.driverConfig?.serverManaged);
+          const excluded = window.SariCore?.db?.isExternalSyncStore?.(item.storeName) === false;
           if (item.externalOnly) {
-            if (managed) {
+            if (managed && !excluded) {
               const { endpoint, body } = window.SariCore.sync.externalMutationRequest(item), response = await fetch(endpoint, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), result = await response.json();
               if (!response.ok) { const error = Error(result.error || 'External sync failed'); error.code = result.code; throw error; }
               if (Array.isArray(result.failed) && result.failed.length) { const error = Error(result.failed[0].reason || 'External sync failed'); error.code = result.failed[0].code || result.code; throw error; }
@@ -156,7 +157,7 @@ class SyncController {
             // Genuine local-only mode: mutation already applied locally, nothing remote to replay.
           } else if (item.action === 'save') {
             this.suppressBridge = true; try { await window.sariDB.save(item.storeName, item.payload); } finally { this.suppressBridge = false; }
-            if (managed) {
+            if (managed && !excluded) {
               const response = await fetch('/api/db/migrate-batch', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeName: item.storeName, records: [item.payload] }) }), result = await response.json();
               if (!response.ok) { const error = Error(result.error || 'External sync failed'); error.code = result.code; throw error; }
               if (Array.isArray(result.failed) && result.failed.length) { const error = Error(result.failed[0].reason || 'External sync failed'); error.code = result.failed[0].code || result.code; throw error; }
@@ -164,7 +165,7 @@ class SyncController {
           } else if (item.action === 'delete') {
             const existing = await window.sariDB.getById(item.storeName, item.payload.id);
             const numericId = item.numericId ?? existing?.numericId;
-            if (numericId && managed) {
+            if (numericId && managed && !excluded) {
               const response = await fetch('/api/db/delete-record', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeName: item.storeName, numericId }) }), result = await response.json();
               if (!response.ok) { const error = Error(result.error || 'External delete failed'); error.code = result.code; throw error; }
             }
