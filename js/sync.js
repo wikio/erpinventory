@@ -193,7 +193,8 @@ class SyncController {
   }
 
   async backfillExistingData({force=false}={}) {
-    if (!window.sariDB || window.dbAdapter?.currentDriver==='indexeddb' || !window.dbAdapter?.driverConfig?.serverManaged || this._backfilling) return {skipped:true};
+    if (!window.sariDB || window.dbAdapter?.currentDriver==='indexeddb' || !window.dbAdapter?.driverConfig?.serverManaged) return {skipped:true};
+    if (this._backfilling) { const started=Date.now(); while(this._backfilling&&Date.now()-started<300000) await new Promise(resolve=>setTimeout(resolve,300)); return {migrated:0,verified:0,failed:0,alreadyRunning:true}; }
     const type=window.dbAdapter.currentDriver, flag=`sari_external_backfilled_${type}`;
     if (!force && localStorage.getItem(flag)) return {skipped:true};
     this._backfilling=true;

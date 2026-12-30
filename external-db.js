@@ -493,7 +493,7 @@ class ExternalDatabaseManager {
     const target = FOREIGN_TABLES[columnName];
     if (!target) return value;
     const columns = await this.pgColumns(client, target);
-    const searchable = ['legacy_uid', 'reference_code', 'username', 'code'].filter(name => columns.some(column => column.name === name));
+    const searchable = ['legacy_uid', 'reference_code', 'username', 'code', 'sku', 'barcode'].filter(name => columns.some(column => column.name === name));
     if (!searchable.length) return null;
     const values = searchable.map(name => target==='users'&&name==='username'?String(value).replace(/^usr-/,''):String(value));
     const query = `SELECT id FROM "${target}" WHERE ${searchable.map((name,index) => `"${name}" = $${index+1}`).join(' OR ')} LIMIT 1`;
@@ -527,7 +527,7 @@ class ExternalDatabaseManager {
     const target = FOREIGN_TABLES[columnName];
     if (!target) return value;
     const columns = await this.mysqlColumns(connection, target);
-    const searchable = ['legacy_uid', 'reference_code', 'username', 'code'].filter((name) => columns.some((column) => column.name === name));
+    const searchable = ['legacy_uid', 'reference_code', 'username', 'code', 'sku', 'barcode'].filter((name) => columns.some((column) => column.name === name));
     if (!searchable.length) return null;
     const [rows] = await connection.execute(
       `SELECT id FROM \`${target}\` WHERE ${searchable.map((name) => `\`${name}\` = ?`).join(' OR ')} LIMIT 1`,
@@ -567,8 +567,13 @@ class ExternalDatabaseManager {
     const orderId = Number(record.numericId);
     await connection.execute('DELETE FROM `order_items` WHERE `order_id` = ?', [orderId]);
     for (const item of record.items) {
-      const productId = await this.resolveMySqlForeignId(connection, 'product_id', item.productId);
-      if (!productId) throw Error(`Order item product not found: ${item.productId || item.name}`);
+      const productId = item.productId ? await this.resolveMySqlForeignId(connection, 'product_id', item.productId) : null;
+      // Unresolved product (deleted from the catalog, or not yet pushed):
+      // keep the line with product_id NULL — name/qty/prices are denormalized
+      // and the full record stays in payload_json. Throwing here rolled back
+      // the whole order and poisoned the sync queue forever (same tolerance
+      // as purchase document items).
+      if (item.productId && !productId) this.log('warn', 'migration.order_item.product_unresolved', `Produit non résolu en MySQL pour une ligne de commande : ${item.productId} (${item.name || ''}) — ligne conservée sans product_id.`, { orderId, productId: item.productId });
       await connection.execute(
         'INSERT INTO `order_items` (`order_id`,`product_id`,`product_name`,`qty`,`unit_price`,`total`,`designation_html`) VALUES (?,?,?,?,?,?,?)',
         [orderId, productId, String(item.name || ''), Number(item.qty || 1), Number(item.unitPrice || 0), Number(item.total || Number(item.qty || 1) * Number(item.unitPrice || 0)), item.customDesignationHtml || null]
