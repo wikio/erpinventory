@@ -50,6 +50,7 @@ class DBAdapter {
     if (!Object.keys(this.driverConfig).length) {
       this.driverConfig = this.defaultConfigs[this.currentDriver] || this.defaultConfigs.indexeddb;
     }
+    this.serverStatus = { known: false, active: false, requestedActive: false, credentialsReady: true };
   }
 
   getDriverName() {
@@ -136,9 +137,49 @@ class DBAdapter {
   // Abstraction methods calling the underlying storage engine
   async init() {
     if (window.sariDB) await window.sariDB.init();
-    try{const wasServerManaged=this.currentDriver!=='indexeddb'&&Boolean(this.driverConfig?.serverManaged),response=await fetch('/api/db/status',{credentials:'same-origin'});if(response.ok){const status=await response.json();if(status.active){this.currentDriver=status.type;this.driverConfig={...this.defaultConfigs[status.type],serverManaged:true};if(!wasServerManaged)setTimeout(()=>{window.syncController?.backfillExistingData?.().catch(error=>console.warn('[DBAdapter] External backfill failed',error));},2000);}else{this.currentDriver='indexeddb';this.driverConfig=this.defaultConfigs.indexeddb;}}}catch(_){/* offline: retain IndexedDB/local preference */}
+    await this.refreshServerStatus();
   }
 
+  // Ask the server whether the external database is really active. The
+  // answer drives the local bridge: serverManaged=true arms the automatic
+  // enqueue of every local save/delete towards MySQL/PostgreSQL/MongoDB.
+  async refreshServerStatus() {
+    try {
+      const response = await fetch('/api/db/status', { credentials: 'same-origin' });
+      if (!response.ok) return false;
+      const status = await response.json();
+      this.serverStatus = { known: true, active: Boolean(status.active), requestedActive: Boolean(status.requestedActive), credentialsReady: status.credentialsReady !== false };
+      if (status.active) {
+        this.currentDriver = status.type;
+        this.driverConfig = { ...this.defaultConfigs[status.type], serverManaged: true };
+        // Persist the flip so the bridge is armed from the next boot on,
+        // even before this status round-trip completes.
+        try { localStorage.setItem('sari_db_driver', status.type); localStorage.setItem('sari_db_config', JSON.stringify(this.driverConfig)); } catch (_) {}
+        console.log('[DBAdapter] Base externe active côté serveur:', status.type, '— synchronisation locale→externe armée.');
+        setTimeout(() => {
+          window.syncController?.processSyncQueue?.().catch(() => {});
+          window.syncController?.backfillExistingData?.().catch(error => console.warn('[DBAdapter] External backfill failed', error));
+        }, 2000);
+      } else if (status.requestedActive) {
+        // Configured server-side but currently unavailable — most often the
+        // password entered in Paramètres lived only in server memory and was
+        // lost when the Node server restarted (no SARI_DB_PASSWORD env var).
+        this.currentDriver = status.type || this.currentDriver;
+        this.driverConfig = { ...(this.defaultConfigs[status.type] || this.driverConfig), serverManaged: false };
+        try { localStorage.setItem('sari_db_driver', this.currentDriver); localStorage.setItem('sari_db_config', JSON.stringify(this.driverConfig)); } catch (_) {}
+        console.warn('[DBAdapter] Base externe configurée mais inactive côté serveur (mot de passe manquant ?). Synchronisation externe suspendue : les données restent en local et la file de synchro est conservée.', status);
+        if (!this._secretWarned) {
+          this._secretWarned = true;
+          window.app?.showToast?.('Base externe configurée mais inactive côté serveur (mot de passe manquant après redémarrage ?). Définissez SARI_DB_PASSWORD et redémarrez le serveur, ou réenregistrez la configuration dans Paramètres → Base de données. En attendant, la synchronisation externe est suspendue et les données restent en local.', 'warning');
+        }
+      } else {
+        this.currentDriver = 'indexeddb';
+        this.driverConfig = this.defaultConfigs.indexeddb;
+        try { localStorage.setItem('sari_db_driver', 'indexeddb'); localStorage.setItem('sari_db_config', JSON.stringify(this.driverConfig)); } catch (_) {}
+      }
+      return true;
+    } catch (_) { /* offline: retain IndexedDB/local preference */ return false; }
+  }
   async getAll(storeName) {
     return window.sariDB.getAll(storeName);
   }

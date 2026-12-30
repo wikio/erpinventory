@@ -91,7 +91,7 @@ describe('normalized external repository', () => {
     }
   });
 
-  it('pauses queued external-only mutations instead of hammering migrate-batch without a backend',()=>{const sync=readFileSync(join(process.cwd(),'js','sync.js'),'utf8');expect(sync).toContain("if(window.dbAdapter?.currentDriver==='indexeddb'");expect(sync).toContain("err?.code==='DB_SECRET_REQUIRED'");expect(sync).toContain('Queue pass completed:');});
+  it('pauses queued external-only mutations instead of hammering migrate-batch without a backend',()=>{const sync=readFileSync(join(process.cwd(),'js','sync.js'),'utf8');expect(sync).toContain('externalSyncUnavailable()');expect(sync).toContain('if (this.externalSyncUnavailable()) { paused++; continue; }');expect(sync).toContain('result.failed[0].reason');expect(sync).toContain("err?.code==='DB_SECRET_REQUIRED'");expect(sync).toContain('Queue pass completed:');});
 
   it('never persists passwords in runtime metadata', () => {
     const root = mkdtempSync(join(tmpdir(), 'sari-db-'));
