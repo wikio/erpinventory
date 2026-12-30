@@ -560,8 +560,8 @@ class ExternalDatabaseManager {
       const productId = await this.resolveMySqlForeignId(connection, 'product_id', item.productId);
       if (!productId) throw Error(`Order item product not found: ${item.productId || item.name}`);
       await connection.execute(
-        'INSERT INTO `order_items` (`order_id`,`product_id`,`product_name`,`qty`,`unit_price`,`total`) VALUES (?,?,?,?,?,?)',
-        [orderId, productId, String(item.name || ''), Number(item.qty || 1), Number(item.unitPrice || 0), Number(item.total || Number(item.qty || 1) * Number(item.unitPrice || 0))]
+        'INSERT INTO `order_items` (`order_id`,`product_id`,`product_name`,`qty`,`unit_price`,`total`,`designation_html`) VALUES (?,?,?,?,?,?,?)',
+        [orderId, productId, String(item.name || ''), Number(item.qty || 1), Number(item.unitPrice || 0), Number(item.total || Number(item.qty || 1) * Number(item.unitPrice || 0)), item.customDesignationHtml || null]
       );
     }
   }
@@ -572,8 +572,8 @@ class ExternalDatabaseManager {
     for (const item of record.items) {
       const productId = item.productId ? await this.resolveMySqlForeignId(connection, 'product_id', item.productId) : null;
       await connection.execute(
-        'INSERT INTO `purchase_document_items` (`purchase_document_id`,`product_id`,`product_name`,`description`,`qty`,`unit_price`,`discount_percent`,`vat_rate`,`line_total`) VALUES (?,?,?,?,?,?,?,?,?)',
-        [documentId, productId, String(item.name || ''), item.description || null, Number(item.qty || 1), Number(item.unitPrice || 0), Number(item.discountPercent || 0), Number(item.vatRate ?? 0.19), Number(item.total || Number(item.qty || 1) * Number(item.unitPrice || 0))]
+        'INSERT INTO `purchase_document_items` (`purchase_document_id`,`product_id`,`product_name`,`description`,`qty`,`unit_price`,`discount_percent`,`vat_rate`,`line_total`,`designation_html`) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [documentId, productId, String(item.name || ''), item.description || null, Number(item.qty || 1), Number(item.unitPrice || 0), Number(item.discountPercent || 0), Number(item.vatRate ?? 0.19), Number(item.total || Number(item.qty || 1) * Number(item.unitPrice || 0)), item.customDesignationHtml || null]
       );
     }
   }
