@@ -245,6 +245,8 @@ class ExternalDatabaseManager {
     this.root = root;
     this.runtime = runtimeRoot;
     this.configFile = resolveRuntimeFile(root, runtimeRoot, 'SARI_EXTERNAL_DB_CONFIG_FILE', 'external-db.json');
+    this.diagnosticsFile = resolveRuntimeFile(root, runtimeRoot, 'SARI_EXTERNAL_DB_LOG_FILE', 'sync-diagnostics.log');
+    this._diagnosticsDirReady = false;
     this.config = this.load();
     this.mysqlPools = new Map();
     this.pgPools = new Map();
@@ -259,6 +261,14 @@ class ExternalDatabaseManager {
     const entry = { id: ++this.diagnosticSequence, timestamp: new Date().toISOString(), level, event, message, details };
     this.diagnostics.push(entry);
     if (this.diagnostics.length > 500) this.diagnostics.splice(0, this.diagnostics.length - 500);
+    // Persistent copy on disk (one JSON object per line, rotated at 5 MB):
+    // the in-memory ring above is lost on server restart, this file is the
+    // durable audit trail of every migration batch and record failure.
+    try {
+      if (!this._diagnosticsDirReady) { fs.mkdirSync(path.dirname(this.diagnosticsFile), { recursive: true }); this._diagnosticsDirReady = true; }
+      try { if (fs.statSync(this.diagnosticsFile).size > 5 * 1024 * 1024) fs.renameSync(this.diagnosticsFile, `${this.diagnosticsFile}.1`); } catch (_) {}
+      fs.appendFileSync(this.diagnosticsFile, JSON.stringify(entry) + '\n');
+    } catch (_) { /* logging must never break synchronization */ }
     return entry;
   }
 

@@ -45,6 +45,7 @@ const integrationEndpointAliases = new Map(['products','customers','suppliers','
 let integrationBasePath = '/api/v1';
 const storagePaths = new StoragePathManager(__dirname);
 const externalDB = new ExternalDatabaseManager(__dirname, storagePaths.runtimeRoot);
+console.log(`[SARI] Journal de diagnostic de synchronisation : ${externalDB.diagnosticsFile}`);
 {
   const extCfg = externalDB.publicConfig();
   console.log(`[SARI] Base externe : type=${extCfg.type} active=${extCfg.active} requestedActive=${extCfg.requestedActive} credentialsReady=${extCfg.credentialsReady} secretsSource=${extCfg.secretsSource} cible=${extCfg.host || '?'}:${extCfg.port || '?'}/${extCfg.database || '?'}${extCfg.credentialError ? ' (' + extCfg.credentialError + ', voir SARI_DB_PASSWORD)' : ''}`);
