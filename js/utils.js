@@ -34,36 +34,47 @@ const SariUtils = {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
 
-    // Generate deterministic bar widths from characters in codeText
-    ctx.fillStyle = '#0F172A';
     const str = String(codeText || '000000');
-    let x = 14;
-    const barHeight = height - 26;
+    const fontPx = Math.max(10, Math.round(height * 0.16));
+    const barTop = 8;
+    const barHeight = Math.max(10, height - fontPx - 18);
 
-    // Start guard bars
-    ctx.fillRect(x, 8, 2, barHeight + 4); x += 4;
-    ctx.fillRect(x, 8, 2, barHeight + 4); x += 6;
-
+    // Build the bar pattern in abstract units, then scale it to fit the
+    // canvas width so the whole code (guard bars included) stays centered:
+    // the human-readable number below is centered on the same axis.
+    const segments = []; // { units, kind: 'bar' | 'gap' | 'guard' }
+    const guard = (withTrailingGap) => { segments.push({ units: 1, kind: 'guard' }, { units: 1, kind: 'gap' }, { units: 1, kind: 'guard' }); if (withTrailingGap) segments.push({ units: 1, kind: 'gap' }); };
+    guard(true);
     for (let i = 0; i < str.length; i++) {
       const charCode = str.charCodeAt(i);
-      const w1 = (charCode % 3) + 1;
-      const w2 = ((charCode * 3) % 2) + 1;
-      const gap = ((charCode * 5) % 2) + 2;
+      segments.push({ units: (charCode % 3) + 1, kind: 'bar' });
+      segments.push({ units: ((charCode * 5) % 2) + 2, kind: 'gap' });
+      segments.push({ units: ((charCode * 3) % 2) + 1, kind: 'bar' });
+      segments.push({ units: ((charCode * 7) % 2) + 2, kind: 'gap' });
+    }
+    guard(false);
+    const totalUnits = segments.reduce((sum, seg) => sum + seg.units, 0);
+    const usableWidth = Math.max(40, width - 16);
+    const unitPx = usableWidth / totalUnits;
+    let x = (width - totalUnits * unitPx) / 2;
 
-      ctx.fillRect(x, 8, w1 * 2, barHeight);
-      x += (w1 * 2) + gap;
-      ctx.fillRect(x, 8, w2 * 2, barHeight);
-      x += (w2 * 2) + gap;
-
-      if (x > width - 30) break;
+    ctx.fillStyle = '#0F172A';
+    for (const seg of segments) {
+      const w = seg.units * unitPx;
+      if (seg.kind === 'guard') ctx.fillRect(x, barTop - 2, Math.max(1, w), barHeight + 4);
+      else if (seg.kind === 'bar') ctx.fillRect(x, barTop, Math.max(1, w), barHeight);
+      x += w;
     }
 
-    // End guard bars
-    ctx.fillRect(width - 20, 8, 2, barHeight + 4);
-    ctx.fillRect(width - 14, 8, 2, barHeight + 4);
-
-    // Render human-readable SKU / barcode number below
-    ctx.font = 'bold 12px "IBM Plex Mono", monospace';
+    // Human-readable number centered under the bars (same axis)
+    let textPx = fontPx;
+    ctx.font = `bold ${textPx}px "IBM Plex Mono", monospace`;
+    if (ctx.measureText) {
+      while (ctx.measureText(str).width > usableWidth && textPx > 8) {
+        textPx -= 1;
+        ctx.font = `bold ${textPx}px "IBM Plex Mono", monospace`;
+      }
+    }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#0F172A';
     ctx.fillText(str, width / 2, height - 6);
