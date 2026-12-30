@@ -233,9 +233,9 @@ const SalesModule = {
                     Aucun produit dans le panier.<br/>Cliquez ou scannez pour ajouter.
                   </div>
                 ` : this.state.cart.map(item => `
-                  <div class="p-2.5 bg-slate-50 dark:bg-slate-800 rounded border flex justify-between items-center text-xs">
+                  <div class="p-2.5 bg-slate-50 dark:bg-slate-800 rounded border text-xs"><div class="flex justify-between items-center">
                     <div class="flex-1 pr-2">
-                      <p class="font-bold text-slate-800 dark:text-slate-200" ${DynamicI18n.attributes('products',item.productId,'name',item.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',item.productId,'name',item.name))}</p><button type="button" onclick="SalesModule.toggleLineDesignation('${item.productId}')" class="text-[10px] flex items-center gap-1 mt-0.5 ${item.customDesignationHtml?'text-sari-blue font-bold':'text-slate-400'}" title="${i18n.t('customDesignationLabel','Désignation personnalisée (HTML) — remplace le nom du produit sur les documents imprimés, les PDF et la consultation. Laissez vide pour garder le nom du produit.')}"<i data-lucide="type" class="w-3 h-3"></i>${i18n.t('customDesignation','Désignation libre')}</button>${(this.state.openDesignationLines?.[item.productId]||item.customDesignationHtml)?`<div class="mt-1.5" onfocusout="SalesModule.syncLineDesignation('${item.productId}')">${RichTextEditor.html('sales-line-designation-'+item.productId,item.customDesignationHtml||'',i18n.t('customDesignationLabel','Désignation personnalisée (HTML) — remplace le nom du produit sur les documents imprimés, les PDF et la consultation. Laissez vide pour garder le nom du produit.'))}</div>`:''}
+                      <p class="font-bold text-slate-800 dark:text-slate-200" ${DynamicI18n.attributes('products',item.productId,'name',item.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',item.productId,'name',item.name))}</p><button type="button" onclick="SalesModule.toggleLineDesignation('${item.productId}')" class="text-[10px] flex items-center gap-1 mt-0.5 ${item.customDesignationHtml?'text-sari-blue font-bold':'text-slate-400'}" title="${i18n.t('customDesignationLabel','Désignation personnalisée (HTML) — remplace le nom du produit sur les documents imprimés, les PDF et la consultation. Laissez vide pour garder le nom du produit.')}"<i data-lucide="type" class="w-3 h-3"></i>${i18n.t('customDesignation','Désignation libre')}</button>
                       <p class="text-[11px] text-slate-500 font-mono-tech">${i18n.formatCurrency(item.unitPrice)} unitaire</p>
                     </div>
                     <div class="flex items-center gap-2">
@@ -253,6 +253,7 @@ const SalesModule = {
                         <i data-lucide="x"></i>
                       </button>
                     </div>
+                    </div>${(this.state.openDesignationLines?.[item.productId]||item.customDesignationHtml)?`<div class="mt-2 line-designation-editor" onfocusout="SalesModule.syncLineDesignation('${item.productId}')">${RichTextEditor.html('sales-line-designation-'+item.productId,item.customDesignationHtml||'',i18n.t('customDesignationLabel','Désignation personnalisée (HTML) — remplace le nom du produit sur les documents imprimés, les PDF et la consultation. Laissez vide pour garder le nom du produit.'),true)}</div>`:''}
                   </div>
                 `).join('')}
               </div>
