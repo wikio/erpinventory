@@ -168,9 +168,9 @@ const SalesModule = {
                   oninput="SalesModule.state.searchQuery=this.value"
                   onkeydown="SariUtils.searchKeyHandler(event,()=>SalesModule.applyProductSearch())"
                   placeholder="Rechercher ou scanner code-barres / SKU (Ex: Moniteur, Seringues, 361427...)"
-                  class="w-full px-4 py-2.5 bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 rounded-lg text-sm font-medium focus:outline-none focus:border-sari-blue"
+                  class="w-full ps-4 pe-12 py-2.5 bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 rounded-lg text-sm font-medium focus:outline-none focus:border-sari-blue"
                 />
-                <button onclick="SalesModule.applyProductSearch()" class="absolute right-3.5 top-3 text-sari-blue"><i data-lucide="search" class="w-4 h-4"></i></button>
+                <button onclick="SalesModule.applyProductSearch()" class="sari-search-submit text-sari-blue"><i data-lucide="search" class="w-4 h-4"></i></button>
               </div>
 
               <button onclick="CatalogPicker.open(p=>SalesModule.addToCart(p.id))" class="sari-btn px-3 py-2 mb-3 bg-slate-800 text-white text-xs"><i data-lucide="panel-right-open" class="w-4 h-4"></i> Parcourir le catalogue</button>
