@@ -148,7 +148,7 @@ class DBAdapter {
       const response = await fetch('/api/db/status', { credentials: 'same-origin' });
       if (!response.ok) return false;
       const status = await response.json();
-      this.serverStatus = { known: true, active: Boolean(status.active), requestedActive: Boolean(status.requestedActive), credentialsReady: status.credentialsReady !== false };
+      this.serverStatus = { known: true, active: Boolean(status.active), requestedActive: Boolean(status.requestedActive), credentialsReady: status.credentialsReady !== false, configured: Boolean(status.configured) };
       if (status.active) {
         this.currentDriver = status.type;
         this.driverConfig = { ...this.defaultConfigs[status.type], serverManaged: true };
@@ -176,6 +176,11 @@ class DBAdapter {
         this.currentDriver = 'indexeddb';
         this.driverConfig = this.defaultConfigs.indexeddb;
         try { localStorage.setItem('sari_db_driver', 'indexeddb'); localStorage.setItem('sari_db_config', JSON.stringify(this.driverConfig)); } catch (_) {}
+        if (status.configured && !this._inactiveWarned) {
+          this._inactiveWarned = true;
+          console.warn('[DBAdapter] Base externe détectée dans la configuration serveur mais non activée (SARI_DB_ACTIVE).', status);
+          window.app?.showToast?.('Base de données externe détectée côté serveur mais non activée : définissez SARI_DB_TYPE=mysql et SARI_DB_ACTIVE=true dans le fichier .env du serveur, puis redémarrez le serveur. En attendant, les données restent en local.', 'warning');
+        }
       }
       return true;
     } catch (_) { /* offline: retain IndexedDB/local preference */ return false; }

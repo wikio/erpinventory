@@ -1,5 +1,6 @@
 const { loadLocalEnvironment } = require('./load-env');
-loadLocalEnvironment();
+const sariEnvLoaded = loadLocalEnvironment();
+console.log(sariEnvLoaded ? `[SARI] Fichier .env chargé : ${__dirname}/.env` : "[SARI] Aucun fichier .env à la racine du projet — les variables SARI_DB_* ne seront pas chargées depuis un fichier (mode 100% local si la base externe n’est pas configurée dans Paramètres).");
 
 const http = require('http');
 const fs = require('fs');
@@ -44,6 +45,10 @@ const integrationEndpointAliases = new Map(['products','customers','suppliers','
 let integrationBasePath = '/api/v1';
 const storagePaths = new StoragePathManager(__dirname);
 const externalDB = new ExternalDatabaseManager(__dirname, storagePaths.runtimeRoot);
+{
+  const extCfg = externalDB.publicConfig();
+  console.log(`[SARI] Base externe : type=${extCfg.type} active=${extCfg.active} requestedActive=${extCfg.requestedActive} credentialsReady=${extCfg.credentialsReady} secretsSource=${extCfg.secretsSource} cible=${extCfg.host || '?'}:${extCfg.port || '?'}/${extCfg.database || '?'}${extCfg.credentialError ? ' (' + extCfg.credentialError + ', voir SARI_DB_PASSWORD)' : ''}`);
+}
 const fileContent = new FileContentRepository(__dirname, storagePaths.get('content'));
 const authVault = new AuthVault(__dirname, storagePaths.runtimeRoot);
 const smtpService = new SmtpService(__dirname, storagePaths.runtimeRoot);
