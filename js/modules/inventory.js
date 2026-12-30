@@ -200,7 +200,7 @@ const InventoryModule = {
                     </td>
                     <td class="p-3">
                       <div class="font-bold text-slate-900 dark:text-white" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</div>
-                      <div class="text-xs text-slate-500 dark:text-slate-400">${p.manufacturer} • <span class="text-sari-blue">${p.certificationRef || 'CE'}</span></div>
+                      <div class="text-xs text-slate-500 dark:text-slate-400">${p.manufacturer} • <span class="text-sari-blue">${p.certificationRef || '—'}</span></div>
                       ${p._isVariantRow ? `<div class="mt-1"><span class="sari-badge bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-300/50">Variante</span>${parentProduct ? ` <span class="text-[11px] text-slate-400">de ${SariUtils.escapeHtml(parentProduct.sku || parentProduct.referenceCode || '')}</span>` : ''}</div>` : ''}
                       ${p._isParentRow && p._variantCount ? `<div class="mt-1"><span class="sari-badge bg-sari-lime/20 text-sari-lime-dark border border-sari-lime/40">${p._variantCount} variante(s) • stock variantes ${p._variantStock}</span></div>` : ''}
                     </td>
@@ -392,27 +392,28 @@ const InventoryModule = {
   async openModal(productId = null) {
     this.state.editingId = productId;
     const prod = productId ? await window.sariDB.getById('products', productId) : {
-      sku: `MED-${Math.floor(100 + Math.random() * 900)}`,
-      barcode: `3614271000${Math.floor(100 + Math.random() * 900)}`,
+      sku: '',
+      barcode: '',
       name: '',
-      category: 'diagnostic',
-      manufacturer: 'Shenzhen MediCare Tech Ltd',
-      countryOfOrigin: 'Chine',
-      unit: 'piece',
-      purchasePrice: 10000,
-      sellingPrice: 15000,
-      vatRateId: 'vat-19',
+      category: '',
+      manufacturer: '',
+      countryCode: '',
+      countryOfOrigin: '',
+      unit: '',
+      purchasePrice: '',
+      sellingPrice: '',
+      vatRateId: '',
       discountPercent: 0,
       additionalFees: 0,
       extendedDescription: '',
-      stock: 20,
-      minimumStock: 5,
+      stock: 0,
+      minimumStock: '',
       lotNumber: '',
-      manufacturingDate: new Date().toISOString().split('T')[0],
-      expirationDate: '2029-12-31',
-      certificationRef: 'CE 0123',
-      storageConditions: 'Température ambiante 10°C - 30°C',
-      warehouseId: 'wh-alger',
+      manufacturingDate: '',
+      expirationDate: '',
+      certificationRef: '',
+      storageConditions: '',
+      warehouseId: '',
       notes: ''
     };
     this.state.currentProductLots = productId ? (await sariDB.getAll('productLots')).filter(item => item.productId === productId) : [];
@@ -460,12 +461,13 @@ const InventoryModule = {
                 <input type="text" id="form-manufacturer" value="${prod.manufacturer || ''}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Pays d'Origine</label>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Pays d'Origine (optionnel)</label>
                 ${ManagedAutocomplete.html({id:'form-country',items:this.state.countries,selected:prod.countryCode||'',valueFor:c=>c.iso3,labelFor:c=>c.name?.[i18n.currentLang]||c.name?.fr,className:'w-full px-3 py-2 border rounded bg-white dark:bg-slate-800'})}
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Unité de Mesure</label>
                 <select id="form-unit" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800">
+                  <option value="" ${!prod.unit?'selected':''}>—</option>
                   ${SARI_CONFIG.UNITS.map(u => `
                     <option value="${u.id}" ${prod.unit === u.id ? 'selected' : ''}>${i18n.getUnitName(u.id)}</option>
                   `).join('')}
@@ -475,7 +477,7 @@ const InventoryModule = {
 
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 rounded-xl bg-violet-500/5 border border-violet-300/40">
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Produit parent (variante de)</label>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Produit parent (variante de) — optionnel</label>
                 ${ManagedAutocomplete.html({id:'form-parent',items:(this.state.products||[]).filter(x=>x.id!==prod.id&&!x.parentId),selected:prod.parentId||'',valueFor:item=>item.id,labelFor:item=>`${item.sku||''} ${item.name}${item.referenceCode?' • '+item.referenceCode:''}`.trim(),required:false,className:'doc-input'})}
               </div>
               <div>
@@ -506,20 +508,20 @@ const InventoryModule = {
                 <input type="number" id="form-stock" required value="${prod.stock}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800 font-mono-tech" />
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Seuil Min Alerte *</label>
-                <input type="number" id="form-minstock" required value="${prod.minimumStock}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800 font-mono-tech" />
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Seuil Min Alerte</label>
+                <input type="number" id="form-minstock" value="${prod.minimumStock}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800 font-mono-tech" />
               </div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-sari-blue/5 border border-sari-blue/20">
-              <div><label class="doc-label">Taux TVA applicable</label><select id="form-vat" class="doc-input">${(this.state.vatRates||[]).map(rate=>`<option value="${rate.id}" ${rate.id===(prod.vatRateId||'vat-19')?'selected':''}>${SariUtils.escapeHtml(rate.name?.[i18n.currentLang]||rate.label)} (${rate.percentage}%)</option>`).join('')}</select></div>
+              <div><label class="doc-label">Taux TVA applicable</label><select id="form-vat" class="doc-input"><option value="" ${!prod.vatRateId?'selected':''}>—</option>${(this.state.vatRates||[]).map(rate=>`<option value="${rate.id}" ${rate.id===prod.vatRateId?'selected':''}>${SariUtils.escapeHtml(rate.name?.[i18n.currentLang]||rate.label)} (${rate.percentage}%)</option>`).join('')}</select></div>
               <div><label class="doc-label">Remise (% ou montant fixe)</label><input id="form-discount" type="text" value="${prod.discountExpression || (prod.discountPercent ? prod.discountPercent+'%' : '0')}" placeholder="10% ou 1500" class="doc-input"><p class="text-[10px] text-slate-400">Ajoutez % pour un pourcentage.</p></div>
               <div><label class="doc-label">Autres frais applicables (DZD)</label><input id="form-fees" type="number" min="0" step="0.01" value="${prod.additionalFees||0}" class="doc-input"></div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° Lot / Batch (lot existant ou nouveau numéro)</label>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° Lot / Batch (optionnel — lot existant ou nouveau numéro)</label>
                 ${ManagedAutocomplete.html({id:'form-lot-ac',items:this.state.currentProductLots||[],selected:prod.lotNumber||'',valueFor:lot=>lot.lotNumber,labelFor:lot=>`${lot.lotNumber} • ${(this.state.warehouses||[]).find(w=>w.id===lot.warehouseId)?.name||'—'} • Qté ${lot.quantity||0} • Exp ${i18n.formatDate(lot.expirationDate)}`,required:false,className:'w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800',onChange:'InventoryModule.syncProductLotDates()'})}
               </div>
               <div>
@@ -534,12 +536,13 @@ const InventoryModule = {
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Référence Certification CE / MSPRH DZ</label>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Référence Certification CE / MSPRH DZ (optionnel)</label>
                 <input type="text" id="form-cert" value="${prod.certificationRef || ''}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Dépôt / Entrepôt de Stockage *</label>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Dépôt / Entrepôt de Stockage (optionnel)</label>
                 <select id="form-warehouse" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800">
+                  <option value="" ${!prod.warehouseId?'selected':''}>—</option>
                   ${this.state.warehouses.map(w => `
                     <option value="${w.id}" ${prod.warehouseId === w.id ? 'selected' : ''} ${DynamicI18n.attributes('warehouses',w.id,'name',w.name)}>${SariUtils.escapeHtml(DynamicI18n.get('warehouses',w.id,'name',w.name))}</option>
                   `).join('')}
@@ -597,7 +600,7 @@ const InventoryModule = {
     if(!categoryRecord)return app.showToast('Sélectionnez une catégorie configurée valide.','error');
     const category = categoryRecord.id;
     const subType = categoryRecord.code || '01';
-    const countryInput=document.getElementById('form-country').value.trim();const countryRecord=this.state.countries.find(c=>c.iso3===countryInput||c.iso2===countryInput||[c.name?.fr,c.name?.ar,c.name?.en].includes(countryInput));if(!countryRecord)return app.showToast('Sélectionnez un pays configuré.','error');
+    const countryInput=document.getElementById('form-country')?.value.trim()||'';const countryRecord=countryInput?this.state.countries.find(c=>c.iso3===countryInput||c.iso2===countryInput||[c.name?.fr,c.name?.ar,c.name?.en].includes(countryInput)):null;if(countryInput&&!countryRecord)return app.showToast('Sélectionnez un pays configuré valide ou laissez le champ vide.','error');
     const referenceCode = original.referenceCode || await ReferenceCodeManager.generate('PRO', { subType });
     const payload = {
       ...original,
@@ -609,8 +612,8 @@ const InventoryModule = {
       category,
       name: document.getElementById('form-name').value.trim(),
       manufacturer: document.getElementById('form-manufacturer').value.trim(),
-      countryCode: countryRecord.iso3,
-      countryOfOrigin: countryRecord.name?.fr||countryRecord.iso3,
+      countryCode: countryRecord?.iso3||'',
+      countryOfOrigin: countryRecord?.name?.fr||countryRecord?.iso3||'',
       unit: document.getElementById('form-unit').value,
       purchasePrice: Number(document.getElementById('form-purchase').value),
       sellingPrice: Number(document.getElementById('form-selling').value),
@@ -691,7 +694,7 @@ const InventoryModule = {
               ${labelConfig.showWarehouse?`<span class="text-[10px] font-mono-tech font-bold bg-slate-100 px-1 rounded">${p.warehouseId}</span>`:''}
             </div>
             ${labelConfig.showProductName?`<h3 class="font-extrabold text-sm text-slate-900 truncate" title="${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</h3>`:''}${labelConfig.showCategory?`<p class="text-xs">${i18n.getCategoryName(p.category)}</p>`:''}
-            <div class="text-xs text-slate-600 flex justify-between mt-1">${labelConfig.showLot?`<span>Lot: <strong class="font-mono-tech">${p.lotNumber||'N/A'}</strong></span>`:''}${labelConfig.showExpiry?`<span>Péremp: <strong class="font-mono-tech text-red-600">${i18n.formatDate(p.expirationDate)}</strong></span>`:''}</div>${labelConfig.showCertification?`<div class="text-xs text-slate-600 mt-0.5">Certif: <strong>${p.certificationRef||'CE 0123'}</strong></div>`:''}
+            <div class="text-xs text-slate-600 flex justify-between mt-1">${labelConfig.showLot?`<span>Lot: <strong class="font-mono-tech">${p.lotNumber||'N/A'}</strong></span>`:''}${labelConfig.showExpiry?`<span>Péremp: <strong class="font-mono-tech text-red-600">${i18n.formatDate(p.expirationDate)}</strong></span>`:''}</div>${labelConfig.showCertification?`<div class="text-xs text-slate-600 mt-0.5">Certif: <strong>${p.certificationRef||'—'}</strong></div>`:''}
 
             <!-- Canvas Barcode & QR Code render area -->
             <div class="mt-4 flex flex-col items-center gap-3">
