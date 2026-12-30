@@ -179,6 +179,7 @@ class SyncController {
       }
 
       console.log(`[Sync] Queue pass completed: ${processed} processed, ${paused} paused, ${failed} failed.`);
+      return { processed, paused, failed };
       if (typeof window !== 'undefined' && window.app) {
         if(processed)window.app.showToast(i18n ? i18n.t('syncSuccessMessage') : 'Offline queue synced successfully!', 'success');
         if(paused&&!this.pauseNoticeShown){this.pauseNoticeShown=true;window.app.showToast(i18n?.t('externalSyncPaused','Synchronisation externe suspendue : configurez le mot de passe de la base de données.')||'External synchronization paused.','warning');}
@@ -212,7 +213,7 @@ class SyncController {
         }
       }
       if(!failed)localStorage.setItem(flag,new Date().toISOString());
-      if(window.app?.showToast)window.app.showToast(window.i18n?.t(failed?'externalBackfillPartial':'externalBackfillSuccess')||(failed?'Synchronisation initiale terminée avec des échecs — relancez la migration depuis Paramètres → Base de données.':'Données locales synchronisées vers la base externe.'),failed?'warning':'success');
+      if(window.app?.showToast&&!this._suppressBackfillToast)window.app.showToast(window.i18n?.t(failed?'externalBackfillPartial':'externalBackfillSuccess')||(failed?'Synchronisation initiale terminée avec des échecs — relancez la migration depuis Paramètres → Base de données.':'Données locales synchronisées vers la base externe.'),failed?'warning':'success');
       return {migrated,verified,failed};
     } finally { this._backfilling=false; }
   }
