@@ -42,6 +42,17 @@
   <style>
     html.sari-session-hint #sari-auth-gate { display: none !important; }
     body { background-color: #f8fafc; }
+    /* Écran de chargement initial : CSS critique inline, appliqué avant le bundle
+       pour ne jamais afficher la page non stylée (anti-glitch / anti-FOUC). */
+    #sari-boot-loader{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:linear-gradient(145deg,#006f8c 0%,#009cc5 52%,#c6da34 115%);color:#fff;transition:opacity .35s ease}
+    #sari-boot-loader:before{content:'SARI';position:absolute;top:20%;left:0;right:0;text-align:center;font-family:Arial,sans-serif;font-size:clamp(2rem,10vw,5rem);font-weight:950;letter-spacing:.12em;color:#fff;text-shadow:0 8px 30px rgba(0,0,0,.18)}
+    #sari-boot-loader .sari-grid-loader-wrap{position:relative;z-index:1;display:grid;justify-items:center;gap:.85rem;font-family:Arial,sans-serif;font-size:.78rem;font-weight:800}
+    #sari-boot-loader .sari-grid-loader{display:grid;grid-template-columns:repeat(3,.7rem);gap:.25rem;padding:.65rem;border:1px solid rgba(255,255,255,.35);border-radius:10px;background:rgba(255,255,255,.12);box-shadow:0 12px 30px rgba(0,0,0,.16)}
+    #sari-boot-loader .sari-grid-loader span{width:.7rem;height:.7rem;background:#ebb51a;border-radius:2px;animation:sariGridPulseCritical 1.15s calc(var(--grid-index,0)*.07s) infinite ease-in-out}
+    @keyframes sariGridPulseCritical{0%,100%{opacity:.2;transform:scale(.7)}45%{opacity:1;transform:scale(1)}}
+    #sari-boot-loader.sari-boot-hidden{opacity:0;pointer-events:none}
+    #sari-boot-loader.hidden{display:none!important}
+    @media (prefers-reduced-motion:reduce){#sari-boot-loader .sari-grid-loader span{animation:none}}
   </style>
 
   <!-- Compiled Tailwind, self-hosted fonts/icons and application bundles are
@@ -50,6 +61,24 @@
 </head>
 
 <body class="theme-classic theme-light antialiased min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+
+  <!-- Écran de chargement animé initial : présent dès la première peinture (CSS critique
+       inline ci-dessus), repris ensuite par showBootLoader/hideBootLoader de l'application. -->
+  <div id="sari-boot-loader" class="sari-boot-loader sari-grid-pattern" role="status" aria-live="polite">
+    <div class="sari-grid-loader-wrap">
+      <div class="sari-grid-loader" aria-hidden="true"><span style="--grid-index:0"></span><span style="--grid-index:1"></span><span style="--grid-index:2"></span><span style="--grid-index:3"></span><span style="--grid-index:4"></span><span style="--grid-index:5"></span><span style="--grid-index:6"></span><span style="--grid-index:7"></span><span style="--grid-index:8"></span></div>
+      <p data-sari-boot-message>Ouverture de votre espace SARI…</p>
+    </div>
+  </div>
+  <script>
+    window.__sariBootFailsafe = setTimeout(function () {
+      var l = document.getElementById('sari-boot-loader');
+      if (l && !l.classList.contains('hidden') && !l.classList.contains('sari-boot-hidden') && !window.__sariBooted) {
+        var t = l.querySelector('[data-sari-boot-message]');
+        if (t) t.textContent = 'Le chargement prend plus de temps que prévu… vérifiez votre connexion, puis actualisez la page (F5).';
+      }
+    }, 20000);
+  </script>
 
   <!-- Secure authentication gate -->
   <div id="sari-auth-gate" class="fixed inset-0 z-[100] overflow-y-auto auth-gate sari-grid-pattern" role="dialog" aria-modal="true" aria-labelledby="login-title">

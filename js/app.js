@@ -24,6 +24,7 @@ class SariApp {
     if (window.auth) {
       const authenticated = await window.auth.init();
       if (!authenticated) {
+        this.hideBootLoader('login-required');
         window.SariIcons?.hydrate();
         return false;
       }
@@ -44,14 +45,14 @@ class SariApp {
       document.body.appendChild(loader);
     }
     loader.innerHTML = this.loadingMarkup(i18n?.t?.('loadingModule', 'Ouverture de votre espace SARI') || 'Ouverture de votre espace SARI');
-    loader.classList.remove('hidden');
+    loader.classList.remove('hidden', 'sari-boot-hidden');
     loader.dataset.reason=reason;
     console.info('[SARI Startup] Écran de chargement affiché', {reason});
   }
 
   hideBootLoader(reason='workspace-ready') {
     const loader=document.getElementById('sari-boot-loader');
-    loader?.classList.add('hidden');
+    if(loader){loader.classList.add('sari-boot-hidden');setTimeout(()=>loader.classList.add('hidden'),380);}
     console.info('[SARI Startup] Écran de chargement masqué', {reason,wasPresent:Boolean(loader),previousReason:loader?.dataset.reason||''});
   }
 
