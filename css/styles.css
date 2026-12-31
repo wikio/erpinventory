@@ -874,3 +874,6 @@ body{font-size:max(14px,1rem)}label,.doc-label{font-size:max(14px,.8125rem)}.sar
 /* Notification center: sidebar unread badge. */
 .sari-notif-badge{display:inline-flex;align-items:center;justify-content:center;min-width:1.35rem;height:1.35rem;padding:0 .35rem;border-radius:999px;background:#ebb51a;color:#0f172a;font-size:.68rem;font-weight:800;line-height:1;margin-inline-start:auto;flex-shrink:0}
 .sari-notif-badge.hidden{display:none}
+
+/* Notification center search: keep submit button centered on the input itself. */
+.notif-search-wrap{height:fit-content}

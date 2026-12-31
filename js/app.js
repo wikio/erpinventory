@@ -133,6 +133,7 @@ class SariApp {
       const hash = window.location.hash.replace('#', '');
       await this.startupStage('module-initial',()=>this.navigate(Object.prototype.hasOwnProperty.call(this.modules,hash)?hash:'dashboard'),{timeoutMs:20000,critical:true});
       await this.startupStage('notifications',()=>this.updateNotificationsBadge(),{timeoutMs:8000,critical:false});
+      await this.startupStage('alertes',async()=>{const m=await window.SariModuleLoader?.load('notifications').catch(()=>null);await m?.generateAlerts?.();await this.updateNotificationsBadge();},{timeoutMs:15000,critical:false});
       window.DocumentRegression?.run().catch(error => console.warn('[Print regression]', error));
       this.workspaceReady = true;
       this.hideBootLoader('workspace-ready');
@@ -549,12 +550,25 @@ class SariApp {
     if (!modalEl || !window.sariDB) return;
 
     let notifs = (await window.sariDB.getAll('notifications')).filter(n => !n.targetUserId || n.targetUserId === window.auth?.currentUser?.id);
-    const moduleOfType = { contract: 'contracts', leave: 'leaves', message: 'portal', near_expiry: 'inventory', stock: 'inventory', stock_alert: 'inventory', tender_deadline: 'tenders', tender: 'tenders', shipment: 'importExport', payment: 'reports', process: 'notifications' };
+    const moduleOfType = { contract: 'contracts', leave: 'leaves', message: 'portal', near_expiry: 'inventory', stock: 'inventory', stock_alert: 'inventory', tender_deadline: 'tenders', tender: 'tenders', shipment: 'importExport', payment: 'reports', process: 'notifications', invoice_due: 'sales', invoice_overdue: 'sales', supplier_due: 'purchases', payment_due: 'purchases', quote_expiry: 'sales', delivery_unbilled: 'sales', fiscal_deadline: 'taxes', bilan_deadline: 'taxes', cnas_deadline: 'cnas', casnos_deadline: 'casnos', social_deadline: 'companyMinutes' };
     notifs = notifs.filter(n => {
       const mod = n.module || n.targetModule || moduleOfType[n.type];
       return !mod || mod === 'notifications' || !window.auth || window.auth.can(mod, 'view');
     });
     notifs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const SEED_FALLBACK = {
+      'notif-01': { title: { ar: 'تنبيه قرب الانتهاء - المستهلكات', en: 'Near-expiry alert - Consumables' }, message: { ar: 'المنتج [CON-SER-005] محاقن معقمة 5مل (الدفعة LOT-SER-2026-A) ينتهي في أقل من 30 يوماً!', en: 'Product [CON-SER-005] Sterile Syringes 5ml (Lot LOT-SER-2026-A) expires in less than 30 days!' } },
+      'notif-02': { title: { ar: 'اقتراب أجل المناقصة', en: 'Tender deadline approaching' }, message: { ar: 'يجب تقديم المناقصة [AO-2026-DSP-04] DSP البليدة قبل 30/08/2026.', en: 'Tender [AO-2026-DSP-04] DSP Blida must be submitted before 30/08/2026.' } },
+      'notif-03': { title: { ar: 'شحنة في الجمرك - ميناء الجزائر', en: 'Shipment in customs - Port of Algiers' }, message: { ar: 'وصلت الشحنة [SHIP-2026-002] BioMed Diagnostics إلى الجمرك. وثائق D10 مطلوبة.', en: 'Shipment [SHIP-2026-002] BioMed Diagnostics has arrived in customs. D10 documents required.' } }
+    };
+    const locText = (n, field) => {
+      const mod = window.NotificationsModule;
+      if (mod?.[field === 'title' ? 'titleOf' : 'messageOf']) return mod[field === 'title' ? 'titleOf' : 'messageOf'](n);
+      const lang = i18n.currentLang;
+      const i18nVal = n[`${field}I18n`]?.[lang];
+      if (i18nVal && i18nVal !== (n[`${field}I18n`]?.fr || '')) return i18nVal;
+      return SEED_FALLBACK[n.id]?.[field]?.[lang] || i18nVal || n[`${field}I18n`]?.fr || n[field] || '';
+    };
 
     modalEl.innerHTML = `
       <div class="fixed inset-0 z-50 flex items-start justify-end p-4 sari-modal-backdrop">
@@ -586,10 +600,10 @@ class SariApp {
                     <i data-lucide="${icon}" class="w-4 h-4 mt-0.5" style="color:${bar}"></i>
                     <div class="flex-1">
                       <div class="flex justify-between items-center">
-                        <span class="text-xs font-bold text-slate-800 dark:text-slate-200">${n.titleI18n?.[i18n.currentLang]||n.title}</span>
+                        <span class="text-xs font-bold text-slate-800 dark:text-slate-200">${locText(n, 'title')}</span>
                         <span class="text-[10px] text-slate-400">${i18n ? i18n.formatDate(n.createdAt) : ''}</span>
                       </div>
-                      <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">${n.messageI18n?.[i18n.currentLang]||n.message}</p>
+                      <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">${locText(n, 'message')}</p>
                     </div>
                   </div>
                 </div>

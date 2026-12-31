@@ -342,7 +342,7 @@ const EmployeePortalModule = {
     await sariDB.save('leaveRequests', request); await this.notifyLeave(request, labels[kind]); app.showToast('Demande de changement transmise pour approbation.', 'success'); await this.render();
   },
   async notifyLeave(record, title) {
-    await sariDB.save('notifications', { id: `notif-${crypto.randomUUID()}`, type: 'leave', targetUserId: null, title, titleI18n: { fr: title, ar: title, en: title }, message: `${record.employeeName} — ${i18n.formatDate(record.startDate)} → ${i18n.formatDate(record.endDate)}${record.changeReason ? ` • ${record.changeReason}` : ''}`, isRead: false, createdAt: new Date().toISOString() });
+    await sariDB.save('notifications', { id: `notif-${crypto.randomUUID()}`, type: 'leave', targetUserId: null, title, titleI18n: { fr: title, ar: 'طلب إجازة', en: 'Leave request' }, message: `${record.employeeName} — ${i18n.formatDate(record.startDate)} → ${i18n.formatDate(record.endDate)}${record.changeReason ? ` • ${record.changeReason}` : ''}`, isRead: false, createdAt: new Date().toISOString() });
   },
 
   /* ───────────────────────────── Work certificates (321) ───────────────────────────── */

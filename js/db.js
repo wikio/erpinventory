@@ -1389,7 +1389,9 @@ class SariDB {
         id: 'notif-01',
         type: 'near_expiry',
         title: 'Alerte Péremption Proche - Consommables',
+        titleI18n: { fr: 'Alerte Péremption Proche - Consommables', ar: 'تنبيه قرب الانتهاء - المستهلكات', en: 'Near-expiry alert - Consumables' },
         message: 'Produit [CON-SER-005] Seringues Stériles 5ml (Lot LOT-SER-2026-A) expire dans moins de 30 jours !',
+        messageI18n: { fr: 'Produit [CON-SER-005] Seringues Stériles 5ml (Lot LOT-SER-2026-A) expire dans moins de 30 jours !', ar: 'المنتج [CON-SER-005] محاقن معقمة 5مل (الدفعة LOT-SER-2026-A) ينتهي في أقل من 30 يوماً!', en: 'Product [CON-SER-005] Sterile Syringes 5ml (Lot LOT-SER-2026-A) expires in less than 30 days!' },
         isRead: false,
         createdAt: '2026-08-11T08:00:00.000Z'
       },
@@ -1397,7 +1399,9 @@ class SariDB {
         id: 'notif-02',
         type: 'tender_deadline',
         title: 'Échéance Appel d\'Offres Proche',
+        titleI18n: { fr: 'Échéance Appel d\'Offres Proche', ar: 'اقتراب أجل المناقصة', en: 'Tender deadline approaching' },
         message: 'L\'appel d\'offres [AO-2026-DSP-04] DSP Blida doit être soumissionné avant le 30/08/2026.',
+        messageI18n: { fr: 'L\'appel d\'offres [AO-2026-DSP-04] DSP Blida doit être soumissionné avant le 30/08/2026.', ar: 'يجب تقديم المناقصة [AO-2026-DSP-04] DSP البليدة قبل 30/08/2026.', en: 'Tender [AO-2026-DSP-04] DSP Blida must be submitted before 30/08/2026.' },
         isRead: false,
         createdAt: '2026-08-10T11:20:00.000Z'
       },
@@ -1405,7 +1409,9 @@ class SariDB {
         id: 'notif-03',
         type: 'shipment',
         title: 'Expédition en Dédouanement - Port d\'Alger',
-        message: 'La shchune [SHIP-2026-002] BioMed Diagnostics est arrivée en douane. Documents D10 requis.',
+        titleI18n: { fr: 'Expédition en Dédouanement - Port d\'Alger', ar: 'شحنة في الجمرك - ميناء الجزائر', en: 'Shipment in customs - Port of Algiers' },
+        message: 'Le navire [SHIP-2026-002] BioMed Diagnostics est arrivé en douane. Documents D10 requis.',
+        messageI18n: { fr: 'Le navire [SHIP-2026-002] BioMed Diagnostics est arrivé en douane. Documents D10 requis.', ar: 'وصلت الشحنة [SHIP-2026-002] BioMed Diagnostics إلى الجمرك. وثائق D10 مطلوبة.', en: 'Shipment [SHIP-2026-002] BioMed Diagnostics has arrived in customs. D10 documents required.' },
         isRead: true,
         createdAt: '2026-08-09T16:45:00.000Z'
       }

@@ -114,6 +114,7 @@ import {
   MailOpen,
   ArrowUpRight,
   BellOff,
+  BellRing,
   CheckCheck,
   MailCheck,
   MailX,

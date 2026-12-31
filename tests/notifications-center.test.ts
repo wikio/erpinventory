@@ -37,7 +37,7 @@ describe('notification center page (module, menu, rights-aware visibility)', () 
 
   it('derives importance with icons and colors', () => {
     const source = read('js/modules/notifications.js');
-    expect(source).toContain("['near_expiry', 'tender_deadline', 'stock_alert', 'alert']");
+    expect(source).toContain("['near_expiry', 'tender_deadline', 'stock_alert', 'alert', 'invoice_overdue']");
     expect(source).toContain("n.status === 'failed'");
     expect(source).toContain("'#ef4444'");
     expect(source).toContain("'#ebb51a'");
