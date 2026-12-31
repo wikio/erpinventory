@@ -40,6 +40,6 @@ describe('mobile topbar menus (overflow "..." and profile)', () => {
     expect(css).not.toContain('.topbar-overflow-wrap{margin-inline-start:auto}');
     expect(css).toContain('.topbar-overflow-lang{display:grid');
     expect(css).toContain('max-width:calc(100vw - 1rem)');
-    expect(css).toContain('.profile-dropdown{position:fixed;top:calc(7.5rem');
+    expect(css).toContain('.profile-dropdown{position:fixed;top:calc(3.9rem');expect(css).toContain("grid-template-areas:'brand primary'");
   });
 });
