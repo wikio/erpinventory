@@ -66,24 +66,27 @@ function loadEnvironment() {
 const fillForm = (registry: Record<string, { value: string }>, values: Record<string, string>) => {
   const defaults: Record<string, string> = {
     'cust-type': 'public_hospital', 'cust-country': 'DZA', 'cust-company-type': '', 'cust-order': '2',
-    'cust-name': 'Client Test', 'cust-wilaya': '16', 'cust-tax': 'NIF: ancien libre / RC: ',
+    'cust-name': 'Client Test', 'cust-wilaya': '16',
     'cust-credit': '5000000', 'cust-payment': '60 jours', 'cust-contact': 'ancien champ libre', 'cust-notes': ''
   };
   for (const [id, value] of Object.entries({ ...defaults, ...values })) registry[id] = { value };
 };
 
 describe('customer fiscal section + email (like suppliers)', () => {
-  it('shows the Fiscalité section (NIF / RC / article) and Email in the editor, legacy free-text tax field kept', async () => {
+  it('shows the Fiscalité section (NIF / RC / article) and Email in the editor, WITHOUT the legacy free-text tax field', async () => {
     const { mod, modalEl } = loadEnvironment();
     await mod.openModal(null);
     const html = modalEl.innerHTML;
-    for (const id of ['cust-nif', 'cust-rc', 'cust-tax-article', 'cust-tax', 'cust-email'])
+    for (const id of ['cust-nif', 'cust-rc', 'cust-tax-article', 'cust-email'])
       expect(html, id).toContain(`id="${id}"`);
-    for (const label of ['Fiscalité (NIF / RC / Article Imposition)', 'NIF', 'N° RC (registre de commerce)', "Article d'imposition", 'Précisions fiscales (texte libre)', 'Email'])
+    for (const label of ['Fiscalité (NIF / RC / Article Imposition)', 'NIF', 'N° RC (registre de commerce)', "Article d'imposition", 'Email'])
       expect(html, label).toContain(label);
+    // Le champ fiscal libre a été retiré de l'édition client.
+    expect(html).not.toContain('id="cust-tax"');
+    expect(html).not.toContain('Précisions fiscales (texte libre)');
   });
 
-  it('saves the trimmed fiscal/email values (legacy taxId + contactInfo preserved)', async () => {
+  it('saves the trimmed fiscal/email values without the removed free-text tax field', async () => {
     const { context, mod, registry } = loadEnvironment();
     await mod.openModal(null);
     fillForm(registry, {
@@ -100,13 +103,14 @@ describe('customer fiscal section + email (like suppliers)', () => {
       tradeRegisterNumber: '16/00-1234567B19',
       taxArticle: 'Article 123',
       email: 'contact@client.dz',
-      taxId: 'NIF: ancien libre / RC:',
       contactInfo: 'ancien champ libre'
     });
+    // Nouveau client : plus aucun taxId libre écrit.
+    expect(calls[0].payload.taxId).toBeUndefined();
   });
 
-  it('prefills existing fiscal/email values (HTML-escaped) when editing a customer', async () => {
-    const { context, mod, modalEl } = loadEnvironment();
+  it('prefills existing fiscal/email values (HTML-escaped) when editing a customer; legacy taxId stays in storage untouched', async () => {
+    const { context, mod, modalEl, registry } = loadEnvironment();
     context.sariDB.rows['customers:cust-9'] = {
       id: 'cust-9', name: 'Client Existant', type: 'public_hospital', country: 'Algérie', countryCode: 'DZA', wilaya: '16',
       nif: '987654321098765', tradeRegisterNumber: '16/00-7654321B19', taxArticle: 'Art. "77"',
@@ -118,7 +122,12 @@ describe('customer fiscal section + email (like suppliers)', () => {
     expect(html).toContain('value="16/00-7654321B19"');
     expect(html).toContain('value="Art. &quot;77&quot;"');
     expect(html).toContain('value="boss@client.dz"');
-    expect(html).toContain('value="NIF: legacy"');
+    expect(html).not.toContain('id="cust-tax"');
+    // L'ancien taxId libre n'est plus éditable mais n'est pas effacé de l'enregistrement.
+    fillForm(registry, {});
+    await mod.saveCustomer({ preventDefault() {} });
+    const calls = context.window.syncController.calls;
+    expect(calls[0].payload).toMatchObject({ taxId: 'NIF: legacy' });
   });
 
   it('displays structured fiscality + email in the list (fallback to legacy taxId) and searches them', () => {
@@ -146,14 +155,12 @@ describe('customer fiscal section + email (like suppliers)', () => {
     expect(source('js/modules/suppliers.js')).toContain("Partner360.open('supplier',id)");
   });
 
-  it('registers the free-text fiscal label translation (UI copy catalog v18)', () => {
+  it('no longer carries the removed free-text fiscal label (UI copy catalog v18)', () => {
     const context = vm.createContext({ console }) as AnyModule;
     context.window = context;
     vm.runInContext('var UICopy = { phrases: {} };', context);
     vm.runInContext(stripExport('js/module-translations.js'), context);
-    expect(context.UICopy.phrases['Précisions fiscales (texte libre)']).toMatchObject({
-      ar: 'معلومات جبائية أخرى (نص حر)', en: 'Other tax details (free text)'
-    });
+    expect(context.UICopy.phrases['Précisions fiscales (texte libre)']).toBeUndefined();
     expect(source('js/ui-copy.js')).toContain('uiCopyCatalogVersion===18');
   });
 
@@ -169,5 +176,30 @@ describe('customer fiscal section + email (like suppliers)', () => {
     expect(external).toContain('ensureMySqlCustomerFiscalEmailColumns');
     expect(external).toContain("storeName === 'customers'");
     expect(external).toContain("'trade_register_number'");
+  });
+
+  it('updates both MySQL partners tables (consolidated idempotent 031 + canonical CREATE TABLEs)', () => {
+    const suppliersCols = ['nif', 'trade_register_number', 'tax_article', 'address', 'contact_person', 'email', 'website', 'phone'];
+    const customersCols = ['contact_person', 'phone', 'website', 'nif', 'trade_register_number', 'tax_article', 'email'];
+    expect(existsSync(join(process.cwd(), 'sql/migrations/031_partners_fiscal_contact_columns.sql'))).toBe(true);
+    const m031 = source('sql/migrations/031_partners_fiscal_contact_columns.sql');
+    for (const column of suppliersCols)
+      expect(m031, `suppliers.${column}`).toContain(`TABLE_NAME = 'suppliers' AND COLUMN_NAME = '${column}'`);
+    for (const column of customersCols)
+      expect(m031, `customers.${column}`).toContain(`TABLE_NAME = 'customers' AND COLUMN_NAME = '${column}'`);
+    // Mamie : chaque ALTER est gardé (idempotent, MySQL 8 + MariaDB).
+    expect(m031).toContain('information_schema.COLUMNS');
+    expect(m031).toContain('PREPARE sari_col_stmt');
+    // Les définitions canoniques portent directement les colonnes.
+    const schema = source('sql/schema.sql');
+    const createBlock = (table: string) => {
+      const start = schema.indexOf(`CREATE TABLE \`${table}\``);
+      expect(start, table).toBeGreaterThan(-1);
+      return schema.slice(start, schema.indexOf(') ENGINE', start));
+    };
+    for (const column of suppliersCols)
+      expect(createBlock('suppliers'), `suppliers.${column}`).toContain(`\`${column}\``);
+    for (const column of customersCols)
+      expect(createBlock('customers'), `customers.${column}`).toContain(`\`${column}\``);
   });
 });
