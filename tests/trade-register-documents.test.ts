@@ -88,6 +88,8 @@ describe('documents carry their trade register (editors)', () => {
     expect(fiscalYears).toContain('record.rcId === registerId');
 
     const dashboard = source('js/modules/dashboard.js');
-    expect(dashboard).toContain('filterByRegister(this.state.data.orders');
+    expect(dashboard).toContain('commerce.filterByRegister(rows');
+    expect(dashboard).toContain('selectedTradeRegisterId');
+    expect(dashboard).toContain('scopedDocs(this.state.data.orders');
   });
 });

@@ -849,3 +849,24 @@ body{font-size:max(14px,1rem)}label,.doc-label{font-size:max(14px,.8125rem)}.sar
 .process-action-row.dragging{opacity:.45;outline:2px dashed #009CC5;outline-offset:2px}
 .process-action-row .process-drag-handle{cursor:grab}
 .process-action-row .process-drag-handle:active{cursor:grabbing}
+
+/* Dashboard enhancements: staggered entrances, animated CSS charts, lively cards. */
+@keyframes dashFadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes dashBarGrowY{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes dashBarGrowX{from{width:0}}
+.dash-anim{animation:dashFadeUp .55s cubic-bezier(.22,.9,.32,1) both}
+.dash-card{transition:transform .25s ease,box-shadow .25s ease}
+.dash-card:hover{transform:translateY(-4px);box-shadow:0 16px 34px rgba(2,32,71,.16)}
+.dash-chart{display:flex;align-items:flex-end;gap:14px;height:190px;padding-top:10px}
+.dash-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%;min-width:0}
+.dash-bars{display:flex;align-items:flex-end;justify-content:center;gap:4px;height:158px;width:100%}
+.dash-bar{flex:1;max-width:26px;border-radius:6px 6px 2px 2px;transform-origin:bottom;animation:dashBarGrowY .8s cubic-bezier(.22,.9,.32,1) both}
+.dash-bar.sales{background:linear-gradient(180deg,#38bdf8,#009cc5)}
+.dash-bar.purchases{background:linear-gradient(180deg,#ffd34d,#ebb51a)}
+.dash-hbar{height:8px;border-radius:999px;background:color-mix(in srgb,var(--color-text-muted) 18%,transparent);overflow:hidden}
+.dash-hbar>i{display:block;height:100%;border-radius:inherit;animation:dashBarGrowX .9s cubic-bezier(.22,.9,.32,1) both}
+.dash-donut{width:148px;height:148px;border-radius:50%;display:grid;place-items:center;position:relative;flex-shrink:0;box-shadow:0 10px 24px rgba(2,32,71,.14)}
+.dash-donut:before{content:'';position:absolute;inset:20px;border-radius:50%;background:var(--color-card)}
+.dash-donut>span{position:relative;text-align:center}
+.dash-legend-dot{width:10px;height:10px;border-radius:3px;display:inline-block;flex-shrink:0}
+@media (prefers-reduced-motion:reduce){.dash-anim,.dash-bar,.dash-hbar>i{animation:none}.dash-card:hover{transform:none}}
