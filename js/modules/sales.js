@@ -862,9 +862,9 @@ const SalesModule = {
             </div>
 
             <!-- Items Table -->
-            <table class="w-full text-left border-collapse border border-slate-300 text-xs mb-6">
+            <table class="w-full text-start border-collapse border border-slate-300 text-xs mb-6">
               <thead class="bg-slate-100 font-bold uppercase text-slate-700 border-b-2 border-slate-300">
-                <tr class="document-continuation-header"><th colspan="6" class="p-2 text-left text-[9px] text-slate-500">${SariUtils.escapeHtml(o.printHeader||`${companySettings.companyName||'Entreprise'} — Total: ${formatMoney(o.total)} — ${docCode}`)} — <span class="print-page-counter"></span></th></tr>
+                <tr class="document-continuation-header"><th colspan="6" class="p-2 text-start text-[9px] text-slate-500">${SariUtils.escapeHtml(o.printHeader||`${companySettings.companyName||'Entreprise'} — Total: ${formatMoney(o.total)} — ${docCode}`)} — <span class="print-page-counter"></span></th></tr>
                 <tr>
                   <th class="p-2.5 border-r border-slate-300">N°</th>
                   <th class="p-2.5 border-r border-slate-300">Désignation Dispositif Médical</th>
