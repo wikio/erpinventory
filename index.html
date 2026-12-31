@@ -272,6 +272,12 @@
           <span class="sari-nav-label" data-i18n="dashboard">Tableau de Bord</span>
         </button>
 
+        <button onclick="window.app.navigate('notifications'); window.app.closeMobileSidebar();" data-nav-item="notifications" class="sari-sidebar-item w-full">
+          <i data-lucide="bell" class="w-4 h-4"></i>
+          <span class="sari-nav-label" data-i18n="notificationsCenter">Centre de notifications</span>
+          <span id="sari-notif-badge-menu" class="sari-notif-badge hidden">0</span>
+        </button>
+
         <button onclick="window.app.navigate('inventory'); window.app.closeMobileSidebar();" data-nav-item="inventory" class="sari-sidebar-item w-full">
           <i data-lucide="package" class="w-4 h-4"></i>
           <span class="sari-nav-label" data-i18n="inventory">Stock & Consommables</span>

@@ -11,7 +11,7 @@ class SariApp {
     // Values are populated on first navigation by the Vite dynamic-import
     // registry. Keeping the route keys here preserves hash routing and RBAC.
     this.modules = Object.fromEntries([
-      'dashboard', 'inventory', 'suppliers', 'importExport', 'tenders', 'sales',
+      'dashboard', 'notifications', 'inventory', 'suppliers', 'importExport', 'tenders', 'sales',
       'customers', 'reports', 'translations', 'auditLogs', 'settings', 'hr',
       'tasks', 'portal', 'purchases', 'ged', 'taxes', 'masterData',
       'inventoryOps', 'bulkImport', 'api', 'users', 'smtp', 'cnas', 'casnos', 'commerceDirection', 'companyMinutes', 'payslips',
@@ -534,6 +534,11 @@ class SariApp {
         badge.textContent = unread > 0 ? unread : '';
         badge.classList.toggle('hidden', unread === 0);
       }
+      const badgeMenu = document.getElementById('sari-notif-badge-menu');
+      if (badgeMenu) {
+        badgeMenu.textContent = unread > 0 ? unread : '';
+        badgeMenu.classList.toggle('hidden', unread === 0);
+      }
     } catch (e) {
       // ignore
     }
@@ -543,7 +548,12 @@ class SariApp {
     const modalEl = document.getElementById('sari-modal-root');
     if (!modalEl || !window.sariDB) return;
 
-    const notifs = (await window.sariDB.getAll('notifications')).filter(n => !n.targetUserId || n.targetUserId === window.auth?.currentUser?.id);
+    let notifs = (await window.sariDB.getAll('notifications')).filter(n => !n.targetUserId || n.targetUserId === window.auth?.currentUser?.id);
+    const moduleOfType = { contract: 'contracts', leave: 'leaves', message: 'portal', near_expiry: 'inventory', stock: 'inventory', stock_alert: 'inventory', tender_deadline: 'tenders', tender: 'tenders', shipment: 'importExport', payment: 'reports', process: 'notifications' };
+    notifs = notifs.filter(n => {
+      const mod = n.module || n.targetModule || moduleOfType[n.type];
+      return !mod || mod === 'notifications' || !window.auth || window.auth.can(mod, 'view');
+    });
     notifs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     modalEl.innerHTML = `
@@ -568,10 +578,12 @@ class SariApp {
               if (n.type === 'tender_deadline') icon = 'file-check';
               if (n.type === 'shipment') icon = 'ship';
 
+              const lvl = (n.priority === 'critical' || n.priority === 'urgent' || n.severity === 'high' || n.status === 'failed' || n.type === 'near_expiry' || n.type === 'tender_deadline') ? 'high' : (n.type === 'contract' || n.type === 'leave' || n.type === 'shipment' ? 'medium' : 'low');
+              const bar = lvl === 'high' ? '#ef4444' : lvl === 'medium' ? '#ebb51a' : '#009cc5';
               return `
-                <div class="p-3 bg-slate-50 dark:bg-slate-800 rounded border ${n.isRead ? 'opacity-70' : 'border-l-4 border-l-sari-blue font-semibold'}">
+                <div class="p-3 bg-slate-50 dark:bg-slate-800 rounded border ${n.isRead ? 'opacity-70' : 'font-semibold'}" style="border-left:4px solid ${bar}">
                   <div class="flex items-start gap-2.5">
-                    <i data-lucide="${icon}" class="w-4 h-4 text-sari-blue mt-0.5"></i>
+                    <i data-lucide="${icon}" class="w-4 h-4 mt-0.5" style="color:${bar}"></i>
                     <div class="flex-1">
                       <div class="flex justify-between items-center">
                         <span class="text-xs font-bold text-slate-800 dark:text-slate-200">${n.titleI18n?.[i18n.currentLang]||n.title}</span>
@@ -588,6 +600,9 @@ class SariApp {
           <div class="mt-4 pt-3 border-t flex justify-between items-center">
             <button onclick="window.app.markAllNotificationsRead()" class="text-xs text-sari-blue font-bold hover:underline">
               Tout marquer comme lu
+            </button>
+            <button onclick="window.app.closeModalRoot(); window.app.navigate('notifications')" class="sari-btn px-4 py-1.5 bg-sari-blue text-white text-xs">
+              ${window.i18n?.t?.('openNotificationCenter', 'Voir tout dans le centre')}
             </button>
             <button onclick="window.app.closeModalRoot()" class="sari-btn px-4 py-1.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs">
               Fermer

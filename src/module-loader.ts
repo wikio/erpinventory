@@ -50,6 +50,7 @@ const loaders: Record<string, () => Promise<LegacyModule>> = {
   casnos: async () => { await complianceShared(); return importModule(() => import('../js/modules/casnos.js'), 'CASNOSModule'); },
   commerceDirection: async () => { await complianceShared(); return importModule(() => import('../js/modules/commerce-direction.js'), 'CommerceDirectionModule'); },
   companyMinutes: async () => { await complianceShared(); return importModule(() => import('../js/modules/company-minutes.js'), 'CompanyMinutesModule'); },
+  notifications: () => importModule(() => import('../js/modules/notifications.js'), 'NotificationsModule'),
   documentDetail: () => importModule(sharedDetail, 'DocumentDetailModule'),
   bankAccountDetail: () => importModule(() => import('../js/modules/bank-account-detail.js'), 'BankAccountDetailModule'),
 };
