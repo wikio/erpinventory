@@ -185,7 +185,10 @@ const CustomersModule = {
                     <td class="p-3 font-mono-tech font-bold text-sari-blue">${c.order||'—'}</td>
                     <td class="p-3">
                       <div class="font-bold text-slate-900 dark:text-white">${c.name}</div><div class="font-mono-tech text-[10px] text-sari-blue">${c.referenceCode||c.id}</div>
-                      <div class="text-xs text-slate-500 mt-0.5">${c.contactInfo || '-'}</div>
+                      ${c.contactPerson?`<div class="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5">${SariUtils.escapeHtml(c.contactPerson)}</div>`:''}
+                      ${c.phone?`<div class="text-xs text-slate-500">${SariUtils.escapeHtml(c.phone)}</div>`:''}
+                      ${c.website?`<div class="text-xs text-sari-blue break-all">${SariUtils.escapeHtml(c.website)}</div>`:''}
+                      ${!c.contactPerson&&!c.phone&&!c.website?`<div class="text-xs text-slate-500 mt-0.5">${SariUtils.escapeHtml(c.contactInfo || '-')}</div>`:''}
                     </td>
                     <td class="p-3">
                       <span class="sari-badge ${badgeClass}">
@@ -247,7 +250,7 @@ const CustomersModule = {
       if ((this.state.filterCountry==='all'||this.state.filterCountry==='DZA')&&this.state.filterWilaya !== 'all' && c.wilaya !== this.state.filterWilaya) {
         return false;
       }
-      if (!SariUtils.matchesAdvancedSearch(c,this.state.searchQuery,['referenceCode','name','taxId','contactInfo','richDetails'])) return false;
+      if (!SariUtils.matchesAdvancedSearch(c,this.state.searchQuery,['referenceCode','name','taxId','contactPerson','phone','website','contactInfo','richDetails'])) return false;
       return true;
     });
   },
@@ -279,6 +282,9 @@ const CustomersModule = {
       name: '',
       type: 'public_hospital',
       wilaya: '16',
+      contactPerson: '',
+      phone: '',
+      website: '',
       contactInfo: '',
       taxId: 'NIF: 000000000000000 / RC: ',
       paymentTerms: 'Virement Trésor Public - 60 Jours',
@@ -344,8 +350,26 @@ const CustomersModule = {
               <input type="text" id="cust-payment" value="${cust.paymentTerms || ''}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
             </div>
 
+            <div class="p-3 border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/60 dark:bg-slate-800/40 rounded-xl space-y-3">
+              <h4 class="font-extrabold text-xs uppercase tracking-wide text-slate-600 dark:text-slate-300 flex items-center gap-1"><i data-lucide="map-pin" class="w-4 h-4"></i>Coordonnées</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Personne de contact</label>
+                  <input type="text" id="cust-contact-person" value="${SariUtils.escapeHtml(cust.contactPerson||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Téléphone</label>
+                  <input type="tel" id="cust-phone" value="${SariUtils.escapeHtml(cust.phone||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" placeholder="05 / 06 / 07 …" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Site web</label>
+                  <input type="text" id="cust-website" value="${SariUtils.escapeHtml(cust.website||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" placeholder="https://www.client.dz" />
+                </div>
+              </div>
+            </div>
+
             <div>
-              <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Coordonnées / Adresse Complète</label>
+              <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Autres coordonnées (texte libre)</label>
               <input type="text" id="cust-contact" value="${cust.contactInfo || ''}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
             </div>
 
@@ -390,6 +414,9 @@ const CustomersModule = {
       taxId: document.getElementById('cust-tax').value.trim(),
       creditLimit: Number(document.getElementById('cust-credit').value),
       paymentTerms: document.getElementById('cust-payment').value.trim(),
+      contactPerson: document.getElementById('cust-contact-person')?.value.trim()||'',
+      phone: document.getElementById('cust-phone')?.value.trim()||'',
+      website: document.getElementById('cust-website')?.value.trim()||'',
       contactInfo: document.getElementById('cust-contact').value.trim(),
       notes: document.getElementById('cust-notes').value.trim(),
       logo: ImageDropzone.value('cust-logo',original.logo||''),

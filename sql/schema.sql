@@ -815,4 +815,9 @@ ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `email` VARCHAR(255) NULL;
 ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `website` VARCHAR(255) NULL;
 ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `phone` VARCHAR(60) NULL;
 
+-- Customer structured contact details (029).
+ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `contact_person` VARCHAR(150) NULL;
+ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `phone` VARCHAR(60) NULL;
+ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `website` VARCHAR(255) NULL;
+
 -- End of DDL Schema

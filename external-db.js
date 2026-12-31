@@ -676,6 +676,28 @@ class ExternalDatabaseManager {
     this.columns.delete(`mysql:${table}`);
   }
 
+  /** Adds the customer structured contact columns (contact person, phone, website) when missing. */
+  async ensureMySqlCustomerContactColumns(connection) {
+    const table = this.tableFor('customers');
+    this.columns.delete(`mysql:${table}`);
+    const existing = (await this.mysqlColumns(connection, table)).map(column => column.name);
+    const definitions = [
+      ['contact_person', 'VARCHAR(150) NULL'],
+      ['phone', 'VARCHAR(60) NULL'],
+      ['website', 'VARCHAR(255) NULL']
+    ];
+    for (const [column, definition] of definitions) {
+      if (existing.includes(column)) continue;
+      try {
+        await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+        this.log?.('info', 'mysql.customers.column_added', `Colonne ${column} ajoutée à la table customers (coordonnées structurées client)`, { table, column });
+      } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || error))) this.log?.('warn', 'mysql.customers.column_failed', `Ajout de la colonne ${column} impossible : la donnée restera dans IndexedDB`, { table, column, error: String(error?.message || error) });
+      }
+    }
+    this.columns.delete(`mysql:${table}`);
+  }
+
   async listRecords(storeName) {
     const table = this.tableFor(storeName);
     const type = this.publicConfig().type;
@@ -727,6 +749,9 @@ class ExternalDatabaseManager {
       }
       if (storeName === 'suppliers') {
         await this.ensureMySqlSupplierFiscalContactColumns(connection);
+      }
+      if (storeName === 'customers') {
+        await this.ensureMySqlCustomerContactColumns(connection);
       }
       await connection.beginTransaction();
       for (const record of records) {
