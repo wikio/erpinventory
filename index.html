@@ -46,13 +46,15 @@
        pour ne jamais afficher la page non stylée (anti-glitch / anti-FOUC). */
     #sari-boot-loader{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:linear-gradient(145deg,#006f8c 0%,#009cc5 52%,#c6da34 115%);color:#fff;transition:opacity .35s ease}
     #sari-boot-loader:before{content:'SARI';position:absolute;top:20%;left:0;right:0;text-align:center;font-family:Arial,sans-serif;font-size:clamp(2rem,10vw,5rem);font-weight:950;letter-spacing:.12em;color:#fff;text-shadow:0 8px 30px rgba(0,0,0,.18)}
-    #sari-boot-loader .sari-grid-loader-wrap{position:relative;z-index:1;display:grid;justify-items:center;gap:.85rem;font-family:Arial,sans-serif;font-size:.78rem;font-weight:800}
-    #sari-boot-loader .sari-grid-loader{display:grid;grid-template-columns:repeat(3,.7rem);gap:.25rem;padding:.65rem;border:1px solid rgba(255,255,255,.35);border-radius:10px;background:rgba(255,255,255,.12);box-shadow:0 12px 30px rgba(0,0,0,.16)}
-    #sari-boot-loader .sari-grid-loader span{width:.7rem;height:.7rem;background:#ebb51a;border-radius:2px;animation:sariGridPulseCritical 1.15s calc(var(--grid-index,0)*.07s) infinite ease-in-out}
-    @keyframes sariGridPulseCritical{0%,100%{opacity:.2;transform:scale(.7)}45%{opacity:1;transform:scale(1)}}
+    #sari-boot-loader .sari-grid-loader-wrap{position:relative;z-index:1;display:grid;justify-items:center;gap:1rem;font-family:Arial,sans-serif;font-size:clamp(1.15rem,2.4vw,1.5rem);font-weight:900;color:#fff;text-align:center;line-height:1.35;text-shadow:0 2px 14px rgba(0,60,80,.28)}
+    #sari-boot-loader .sari-grid-loader-wrap p{margin:0;color:#fff;background:linear-gradient(90deg,#fff 0%,#dff6ff 22%,#ebb51a 50%,#eaf7c8 78%,#fff 100%);background-size:220% auto;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:sariLoaderGradientCritical 2.4s linear infinite}
+    #sari-boot-loader .sari-grid-loader{display:grid;grid-template-columns:repeat(3,.95rem);gap:.35rem;padding:.9rem;border:1px solid rgba(255,255,255,.45);border-radius:14px;background:rgba(255,255,255,.16);box-shadow:0 16px 38px rgba(0,60,80,.28),inset 0 1px 0 rgba(255,255,255,.35)}
+    #sari-boot-loader .sari-grid-loader span{width:.95rem;height:.95rem;background:linear-gradient(145deg,#ffd34d,#ebb51a);border-radius:4px;box-shadow:0 3px 8px rgba(120,80,0,.25);animation:sariGridPulseCritical 1s calc(var(--grid-index,0)*.08s) infinite ease-in-out}
+    @keyframes sariGridPulseCritical{0%,100%{opacity:.25;transform:scale(.68) rotate(0deg)}45%{opacity:1;transform:scale(1.18) rotate(6deg)}}
+    @keyframes sariLoaderGradientCritical{to{background-position:220% center}}
     #sari-boot-loader.sari-boot-hidden{opacity:0;pointer-events:none}
     #sari-boot-loader.hidden{display:none!important}
-    @media (prefers-reduced-motion:reduce){#sari-boot-loader .sari-grid-loader span{animation:none}}
+    @media (prefers-reduced-motion:reduce){#sari-boot-loader .sari-grid-loader span{animation:none}#sari-boot-loader .sari-grid-loader-wrap p{-webkit-text-fill-color:#fff;color:#fff;animation:none}}
   </style>
 
   <!-- Compiled Tailwind, self-hosted fonts/icons and application bundles are

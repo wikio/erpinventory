@@ -603,10 +603,14 @@ h2 { font-size: clamp(1.15rem, calc(1rem + .6vw), 1.5rem); }
 /* Sections 224–239: lifecycle, analytics, modern consultation and grid loading. */
 .sari-boot-loader{position:fixed;inset:0;z-index:105;display:grid;place-items:center;background:color-mix(in srgb,var(--color-bg) 92%,transparent);backdrop-filter:blur(12px);color:var(--color-text)}
 .sari-boot-loader.hidden{display:none}
-.sari-grid-loader-wrap{display:grid;justify-items:center;gap:.85rem;color:var(--color-text-muted);font-size:.78rem;font-weight:800}
-.sari-grid-loader{display:grid;grid-template-columns:repeat(3,.7rem);gap:.25rem;padding:.65rem;border:1px solid color-mix(in srgb,var(--color-primary) 35%,transparent);border-radius:10px;background:color-mix(in srgb,var(--color-card) 90%,var(--color-primary) 10%);box-shadow:0 12px 30px color-mix(in srgb,var(--color-primary) 16%,transparent)}
-.sari-grid-loader span{width:.7rem;height:.7rem;background:var(--color-primary);border-radius:2px;animation:sariGridPulse 1.15s calc(var(--grid-index) * .07s) infinite ease-in-out}
-@keyframes sariGridPulse{0%,100%{opacity:.2;transform:scale(.7)}45%{opacity:1;transform:scale(1)}}
+.sari-grid-loader-wrap{display:grid;justify-items:center;gap:1rem;color:#fff;font-size:clamp(1.15rem,2.4vw,1.5rem);font-weight:900;letter-spacing:.01em;text-align:center;line-height:1.35;text-shadow:0 2px 14px rgba(0,60,80,.28)}
+.sari-grid-loader-wrap p{margin:0;font-size:inherit;line-height:inherit;color:#fff;background:linear-gradient(90deg,#fff 0%,#dff6ff 22%,#ebb51a 50%,#eaf7c8 78%,#fff 100%);background-size:220% auto;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:sariLoaderGradient 2.4s linear infinite}
+.sari-grid-loader{display:grid;grid-template-columns:repeat(3,.95rem);gap:.35rem;padding:.9rem;border:1px solid rgba(255,255,255,.45);border-radius:14px;background:rgba(255,255,255,.16);box-shadow:0 16px 38px rgba(0,60,80,.28),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(6px)}
+.sari-grid-loader span{width:.95rem;height:.95rem;background:linear-gradient(145deg,#ffd34d,#ebb51a);border-radius:4px;box-shadow:0 3px 8px rgba(120,80,0,.25);animation:sariGridPulse 1s calc(var(--grid-index) * .08s) infinite ease-in-out}
+.sari-boot-loader .sari-grid-loader-wrap p{color:#fff}
+@keyframes sariGridPulse{0%,100%{opacity:.25;transform:scale(.68) rotate(0deg)}45%{opacity:1;transform:scale(1.18) rotate(6deg)}}
+@keyframes sariLoaderGradient{to{background-position:220% center}}
+@media (prefers-reduced-motion:reduce){.sari-grid-loader-wrap p{-webkit-text-fill-color:#fff;color:#fff;animation:none}.sari-grid-loader span{animation:none}}
 
 .lifecycle-timeline{position:relative;margin-left:.8rem;padding-left:1.8rem;border-left:2px solid color-mix(in srgb,var(--color-primary) 35%,var(--color-border))}
 .lifecycle-event{position:relative;padding:0 0 1.2rem}

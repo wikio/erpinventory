@@ -116,18 +116,37 @@ class I18nController {
     });
   }
 
+  currencySymbol(currencyCode = 'DZD') {
+    const code = String(currencyCode || 'DZD').toUpperCase();
+    if (code === 'DZD') return this.currentLang === 'ar' ? 'د.ج.' : this.currentLang === 'en' ? 'DZD' : 'DA';
+    return SARI_CONFIG.CURRENCIES?.[code]?.symbol || code;
+  }
+
+  currencyName(currencyCode = 'DZD') {
+    const code = String(currencyCode || 'DZD').toUpperCase();
+    const curr = SARI_CONFIG.CURRENCIES?.[code];
+    return curr?.name?.[this.currentLang] || curr?.name?.fr || code;
+  }
+
+  currencyLabel(currencyCode = 'DZD') {
+    const code = String(currencyCode || 'DZD').toUpperCase();
+    const symbol = this.currencySymbol(code);
+    const name = this.currencyName(code);
+    return symbol === code ? `${name} (${code})` : `${symbol} — ${name} (${code})`;
+  }
+
   formatCurrency(amount, currencyCode = 'DZD') {
     const num = Number(amount) || 0;
-    const curr = SARI_CONFIG.CURRENCIES[currencyCode] || SARI_CONFIG.CURRENCIES.DZD;
-    
-    // Format numbers with space or comma separators
+    const code = String(currencyCode || 'DZD').toUpperCase();
+
+    // Format numbers with space or comma separators, then append the
+    // currency symbol in the interface language (DZD -> د.ج. / DA / DZD).
     const formattedNum = new Intl.NumberFormat(
       this.currentLang === 'ar' ? 'ar-DZ' : (this.currentLang === 'fr' ? 'fr-FR' : 'en-US'),
-      { minimumFractionDigits: currencyCode === 'DZD' ? 0 : 2, maximumFractionDigits: 2 }
+      { minimumFractionDigits: code === 'DZD' ? 0 : 2, maximumFractionDigits: 2 }
     ).format(num);
 
-    const symbol = currencyCode === 'DZD' ? (this.currentLang === 'ar' ? 'د.ج' : 'DA') : curr.symbol;
-    return `${formattedNum} ${symbol}`;
+    return `${formattedNum} ${this.currencySymbol(code)}`;
   }
 
   formatDate(dateString) {
