@@ -148,7 +148,12 @@ const SuppliersModule = {
                       </span>
                     </td>
                     <td class="p-3 text-xs text-slate-600 dark:text-slate-300">
-                      <div>${s.contactInfo || '-'}</div>
+                      ${s.contactPerson?`<div class="font-bold text-slate-900 dark:text-white">${SariUtils.escapeHtml(s.contactPerson)}</div>`:''}
+                      ${s.phone?`<div>${SariUtils.escapeHtml(s.phone)}</div>`:''}
+                      ${s.email?`<div>${SariUtils.escapeHtml(s.email)}</div>`:''}
+                      ${s.website?`<div class="text-sari-blue">${SariUtils.escapeHtml(s.website)}</div>`:''}
+                      ${!s.contactPerson&&!s.phone&&!s.email&&!s.website?`<div>${SariUtils.escapeHtml(s.contactInfo || '-')}</div>`:''}
+                      ${s.nif||s.tradeRegisterNumber?`<div class="mt-1 font-mono-tech text-[10px] text-slate-500">${s.nif?`NIF: ${SariUtils.escapeHtml(s.nif)}`:''}${s.nif&&s.tradeRegisterNumber?' • ':''}${s.tradeRegisterNumber?`RC: ${SariUtils.escapeHtml(s.tradeRegisterNumber)}`:''}</div>`:''}
                     </td>
                     <td class="p-3">
                       <div class="flex items-center gap-2">
@@ -195,7 +200,7 @@ const SuppliersModule = {
       if (this.state.filterType !== 'all' && s.type !== this.state.filterType) return false;
       if (this.state.filterCompanyType !== 'all' && s.companyType !== this.state.filterCompanyType) return false;
       if(this.state.filterCountry!=='all'&&this.supplierCountryCode(s)!==this.state.filterCountry)return false;
-      if (!SariUtils.matchesAdvancedSearch(s,this.state.searchQuery,['referenceCode','name','country','certifications','richDetails'])) return false;
+      if (!SariUtils.matchesAdvancedSearch(s,this.state.searchQuery,['referenceCode','name','country','certifications','nif','tradeRegisterNumber','taxArticle','address','contactPerson','email','phone','website','contactInfo','richDetails'])) return false;
       return true;
     });
   },
@@ -222,6 +227,14 @@ const SuppliersModule = {
       name: '',
       country: 'Algérie',
       type: 'local',
+      nif: '',
+      tradeRegisterNumber: '',
+      taxArticle: '',
+      address: '',
+      contactPerson: '',
+      email: '',
+      phone: '',
+      website: '',
       contactInfo: '',
       currency: 'DZD',
       incoterms: 'EXW',
@@ -290,8 +303,52 @@ const SuppliersModule = {
               <input type="text" id="sup-cert" value="${sup.certifications || ''}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
             </div>
 
+            <div class="p-3 border border-dashed border-sari-blue/40 bg-sari-blue/5 rounded-xl space-y-3">
+              <h4 class="font-extrabold text-xs uppercase tracking-wide text-sari-blue flex items-center gap-1"><i data-lucide="landmark" class="w-4 h-4"></i>Fiscalité (NIF / RC / Article Imposition)</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">NIF</label>
+                  <input type="text" id="sup-nif" value="${SariUtils.escapeHtml(sup.nif||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" placeholder="000000000000000" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° RC (registre de commerce)</label>
+                  <input type="text" id="sup-rc" value="${SariUtils.escapeHtml(sup.tradeRegisterNumber||sup.rcNumber||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" placeholder="16/00-0000000B00" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Article d'imposition</label>
+                  <input type="text" id="sup-tax-article" value="${SariUtils.escapeHtml(sup.taxArticle||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+                </div>
+              </div>
+            </div>
+
+            <div class="p-3 border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/60 dark:bg-slate-800/40 rounded-xl space-y-3">
+              <h4 class="font-extrabold text-xs uppercase tracking-wide text-slate-600 dark:text-slate-300 flex items-center gap-1"><i data-lucide="map-pin" class="w-4 h-4"></i>Coordonnées</h4>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Adresse</label>
+                <input type="text" id="sup-address" value="${SariUtils.escapeHtml(sup.address||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" placeholder="Adresse complète (rue, ville, wilaya…)" />
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Personne de contact</label>
+                  <input type="text" id="sup-contact-person" value="${SariUtils.escapeHtml(sup.contactPerson||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Téléphone</label>
+                  <input type="tel" id="sup-phone" value="${SariUtils.escapeHtml(sup.phone||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" placeholder="05 / 06 / 07 …" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Email</label>
+                  <input type="email" id="sup-email" value="${SariUtils.escapeHtml(sup.email||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" placeholder="contact@fournisseur.dz" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Site web</label>
+                  <input type="text" id="sup-website" value="${SariUtils.escapeHtml(sup.website||'')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" placeholder="https://www.fournisseur.dz" />
+                </div>
+              </div>
+            </div>
+
             <div>
-              <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Coordonnées (Email / Téléphone / Adresse)</label>
+              <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Autres coordonnées (texte libre)</label>
               <input type="text" id="sup-contact" value="${sup.contactInfo || ''}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800" />
             </div>
 
@@ -337,6 +394,14 @@ const SuppliersModule = {
       currency: document.getElementById('sup-currency').value,
       incoterms: document.getElementById('sup-incoterm').value,
       certifications: document.getElementById('sup-cert').value.trim(),
+      nif: document.getElementById('sup-nif')?.value.trim()||'',
+      tradeRegisterNumber: document.getElementById('sup-rc')?.value.trim()||'',
+      taxArticle: document.getElementById('sup-tax-article')?.value.trim()||'',
+      address: document.getElementById('sup-address')?.value.trim()||'',
+      contactPerson: document.getElementById('sup-contact-person')?.value.trim()||'',
+      email: document.getElementById('sup-email')?.value.trim()||'',
+      phone: document.getElementById('sup-phone')?.value.trim()||'',
+      website: document.getElementById('sup-website')?.value.trim()||'',
       contactInfo: document.getElementById('sup-contact').value.trim(),
       notes: document.getElementById('sup-notes').value.trim(),
       logo: ImageDropzone.value('sup-logo',original.logo||''),

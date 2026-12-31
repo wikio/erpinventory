@@ -805,4 +805,14 @@ CREATE TABLE IF NOT EXISTS `work_certificates` (
   CONSTRAINT `fk_work_certificate_employee` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Supplier fiscal profile + structured contact details (028).
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `nif` VARCHAR(30) NULL;
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `trade_register_number` VARCHAR(60) NULL;
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `tax_article` VARCHAR(80) NULL;
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `address` VARCHAR(255) NULL;
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `contact_person` VARCHAR(150) NULL;
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `email` VARCHAR(255) NULL;
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `website` VARCHAR(255) NULL;
+ALTER TABLE `suppliers` ADD COLUMN IF NOT EXISTS `phone` VARCHAR(60) NULL;
+
 -- End of DDL Schema
