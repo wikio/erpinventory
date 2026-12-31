@@ -345,7 +345,28 @@ class SariApp {
     });
   }
 
-  toggleTopbarOverflow(event){event?.stopPropagation?.();const menu=document.getElementById('topbar-overflow-menu'),trigger=document.getElementById('topbar-overflow-trigger');if(!menu)return;const open=menu.classList.contains('hidden');menu.classList.toggle('hidden',!open);trigger?.setAttribute('aria-expanded',String(open));if(open&&!this._topbarOverflowBound){this._topbarOverflowBound=true;document.addEventListener('click',click=>{if(!click.target.closest('.topbar-overflow-wrap'))this.closeTopbarOverflow();});document.addEventListener('keydown',key=>{if(key.key==='Escape')this.closeTopbarOverflow();});}}
+  positionFixedMenu(menu,trigger){
+    if(!menu||!trigger)return;
+    // Portal out of the backdrop-filtered header: 'fixed' inside a backdrop-filter
+    // ancestor is positioned relative to that ancestor, which pushed the mobile
+    // menus above the header / off-screen. In <body>, fixed = viewport-relative.
+    if(menu.parentElement!==document.body)document.body.appendChild(menu);
+    menu.classList.remove('hidden');
+    const rect=trigger.getBoundingClientRect();
+    const mw=menu.offsetWidth||280;
+    let left=Math.min(rect.right-mw,window.innerWidth-mw-8);
+    left=Math.max(8,left);
+    menu.style.position='fixed';
+    menu.style.top=`${Math.max(8,rect.bottom+8)}px`;
+    menu.style.bottom='auto';
+    menu.style.left=`${left}px`;
+    menu.style.right='auto';
+    menu.style.insetInlineEnd='auto';
+    menu.style.width=`min(${mw}px,calc(100vw - 1rem))`;
+    menu.style.maxHeight=`${Math.max(180,window.innerHeight-rect.bottom-16)}px`;
+    menu.style.overflowY='auto';
+  }
+  toggleTopbarOverflow(event){event?.stopPropagation?.();const menu=document.getElementById('topbar-overflow-menu'),trigger=document.getElementById('topbar-overflow-trigger');if(!menu||!trigger)return;const opening=menu.classList.contains('hidden');if(opening)this.positionFixedMenu(menu,trigger);else menu.classList.add('hidden');trigger.setAttribute('aria-expanded',String(opening));if(opening&&!this._topbarOverflowBound){this._topbarOverflowBound=true;document.addEventListener('click',click=>{const m=document.getElementById('topbar-overflow-menu');if(!click.target.closest('.topbar-overflow-wrap')&&!(m&&m.contains(click.target)))this.closeTopbarOverflow();});document.addEventListener('keydown',key=>{if(key.key==='Escape')this.closeTopbarOverflow();});window.addEventListener('resize',()=>this.closeTopbarOverflow());}}
   closeTopbarOverflow(){document.getElementById('topbar-overflow-menu')?.classList.add('hidden');document.getElementById('topbar-overflow-trigger')?.setAttribute('aria-expanded','false');}
 
   configureAdaptiveLayer(){const apply=()=>{const width=window.innerWidth,form=width<=640?'mobile':width<=1023?'tablet':'desktop';document.body.dataset.formFactor=form;const sidebar=document.getElementById('mobile-sidebar'),topbar=document.querySelector('.sari-topbar');if(topbar)document.documentElement.style.setProperty('--sari-topbar-height',`${Math.ceil(topbar.getBoundingClientRect().height)}px`);if(form==='tablet')sidebar?.classList.add('sidebar-collapsed');else if(form==='desktop'&&localStorage.getItem('sari_sidebar_collapsed')!=='true')sidebar?.classList.remove('sidebar-collapsed');this.enhanceResponsiveTables();this.renderMobileBottomNav();};apply();if(!this._adaptiveBound){this._adaptiveBound=true;window.addEventListener('resize',SariUtils.debounce?SariUtils.debounce(apply,150):apply);const topbar=document.querySelector('.sari-topbar');if(topbar&&globalThis.ResizeObserver){this._topbarObserver=new ResizeObserver(apply);this._topbarObserver.observe(topbar);}}}

@@ -276,8 +276,8 @@ class AuthController {
     }
   }
 
-  setupProfileMenu(){if(this.profileMenuBound)return;this.profileMenuBound=true;document.addEventListener('click',event=>{const wrap=document.getElementById('sari-profile-menu-wrap');if(wrap&&!wrap.contains(event.target))this.closeProfileMenu();});document.addEventListener('keydown',event=>{if(event.key==='Escape')this.closeProfileMenu();});}
-  toggleProfileMenu(event){event?.preventDefault?.();event?.stopPropagation?.();const menu=document.getElementById('sari-profile-menu'),trigger=document.getElementById('sari-profile-menu-trigger');if(!menu)return;const opening=menu.classList.contains('hidden');menu.classList.toggle('hidden',!opening);trigger?.setAttribute('aria-expanded',String(opening));if(opening)setTimeout(()=>menu.querySelector('button')?.focus(),0);}
+  setupProfileMenu(){if(this.profileMenuBound)return;this.profileMenuBound=true;document.addEventListener('click',event=>{const wrap=document.getElementById('sari-profile-menu-wrap'),menu=document.getElementById('sari-profile-menu');if(wrap&&!wrap.contains(event.target)&&!(menu&&menu.contains(event.target)))this.closeProfileMenu();});document.addEventListener('keydown',event=>{if(event.key==='Escape')this.closeProfileMenu();});}
+  toggleProfileMenu(event){event?.preventDefault?.();event?.stopPropagation?.();const menu=document.getElementById('sari-profile-menu'),trigger=document.getElementById('sari-profile-menu-trigger');if(!menu||!trigger)return;const opening=menu.classList.contains('hidden');if(opening){window.app?.positionFixedMenu?window.app.positionFixedMenu(menu,trigger):menu.classList.remove('hidden');}else menu.classList.add('hidden');trigger.setAttribute('aria-expanded',String(opening));if(opening){window.addEventListener('resize',()=>this.closeProfileMenu(),{once:true});setTimeout(()=>menu.querySelector('button')?.focus(),0);}}
   closeProfileMenu(){document.getElementById('sari-profile-menu')?.classList.add('hidden');document.getElementById('sari-profile-menu-trigger')?.setAttribute('aria-expanded','false');}
 
   async logout() {

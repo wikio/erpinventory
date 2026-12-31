@@ -241,15 +241,21 @@
         <div id="sari-profile-menu" class="profile-dropdown hidden" role="menu" aria-labelledby="sari-profile-menu-trigger">
           <button onclick="auth.closeProfileMenu();auth.openProfileView()" role="menuitem"><i data-lucide="contact-round"></i><span data-i18n="viewMyProfile">Consulter mon profil</span></button>
           <button onclick="auth.closeProfileMenu();auth.openPasswordUpdate()" role="menuitem"><i data-lucide="lock-keyhole"></i><span data-i18n="updatePassword">Mettre à jour le mot de passe</span></button>
+          <button onclick="auth.closeProfileMenu();auth.logout()" role="menuitem" class="profile-logout"><i data-lucide="log-out"></i><span data-i18n="logoutWord">Se déconnecter</span></button>
         </div>
       </div>
       <div class="topbar-overflow-wrap relative">
         <button id="topbar-overflow-trigger" type="button" class="topbar-icon-button topbar-overflow-trigger" onclick="app.toggleTopbarOverflow(event)" title="Plus d’actions" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal"></i></button>
         <div id="topbar-overflow-menu" class="topbar-overflow-menu hidden" role="menu">
-          <button type="button" onclick="app.closeTopbarOverflow();app.openGlobalSearchModal()"><i data-lucide="search"></i><span>Recherche</span></button>
-          <button type="button" onclick="app.closeTopbarOverflow();syncController.processSyncQueue()"><i data-lucide="refresh-cw"></i><span>Synchroniser</span></button>
-          <button type="button" onclick="app.closeTopbarOverflow();app.navigate('settings');setTimeout(()=>SettingsModule.setTab('themes'),100)"><i data-lucide="palette"></i><span>Thèmes</span></button>
-          <button type="button" onclick="app.closeTopbarOverflow();TranslationOverlay.toggleMode()"><i data-lucide="languages"></i><span>Traduction</span></button>
+          <div class="topbar-overflow-lang" role="group" aria-label="Langue / Language / اللغة">
+            <button type="button" data-lang-btn="fr" onclick="app.closeTopbarOverflow();i18n.setLanguage('fr')">FR</button>
+            <button type="button" data-lang-btn="ar" onclick="app.closeTopbarOverflow();i18n.setLanguage('ar')">AR</button>
+            <button type="button" data-lang-btn="en" onclick="app.closeTopbarOverflow();i18n.setLanguage('en')">EN</button>
+          </div>
+          <button type="button" onclick="app.closeTopbarOverflow();app.openGlobalSearchModal()"><i data-lucide="search"></i><span data-i18n="overflowSearch">Recherche</span></button>
+          <button type="button" onclick="app.closeTopbarOverflow();syncController.processSyncQueue()"><i data-lucide="refresh-cw"></i><span data-i18n="overflowSync">Synchroniser</span></button>
+          <button type="button" onclick="app.closeTopbarOverflow();app.navigate('settings');setTimeout(()=>SettingsModule.setTab('themes'),100)"><i data-lucide="palette"></i><span data-i18n="overflowThemes">Thèmes</span></button>
+          <button type="button" onclick="app.closeTopbarOverflow();TranslationOverlay.toggleMode()"><i data-lucide="languages"></i><span data-i18n="overflowTranslation">Traduction en ligne</span></button>
         </div>
       </div>
     </div>
