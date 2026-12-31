@@ -832,7 +832,7 @@ const SettingsModule = {
     if(tab==='barcodeLabels'){const cfg=this.state.barcodeLabelSettings||{};const toggles=[['showProductName','Nom produit'],['showSku','SKU'],['showCategory','Catégorie'],['showLot','Lot'],['showExpiry','Péremption'],['showCertification','Certification'],['showWarehouse','Dépôt'],['showPrice','Prix'],['showOrigin','Origine'],['showBarcode','Code-barres'],['showQr','QR code'],['includeHash','Clé hashée dans le QR']];const pattern=cfg.qrPattern||'http://sari-systeme.com/verification/{code}/{hash}';const preview=SariUtils.buildVerificationUrl(pattern,{code:'SARI-PRO03-00001',sku:'PRO03',barcode:'3614271000101',hash:'A1B2C3',numericId:9});return `<form onsubmit="SettingsModule.saveBarcodeSettings(event)" class="sari-tile p-6"><header class="border-b pb-4"><h3 class="font-extrabold text-lg">Configuration de l’étiquette code-barres</h3><p class="text-xs text-slate-500">Choisissez les informations visibles et le contenu de vérification QR.</p></header><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-5">${toggles.map(([field,label])=>`<label class="flex items-center justify-between p-3 border rounded-xl"><span>${label}</span><input type="checkbox" id="barcode-${field}" ${cfg[field]?'checked':''}></label>`).join('')}</div><label class="doc-label mt-4">Nom de configuration<input id="barcode-config-name" class="doc-input" value="${SariUtils.escapeHtml(cfg.name||i18n.t('standardProductLabel','Étiquette produit standard'))}"></label><div class="mt-5 p-4 border rounded-xl bg-slate-50 dark:bg-slate-800"><b>Contenu QR — modèle d’URL configurable</b><p class="text-xs text-slate-500">${i18n.t('barcodeDescription','Utilisez les variables {code} (référence), {sku}, {barcode}, {hash} (clé hashée) et {id}. La clé hashée n’est ajoutée que si l’option « Clé hashée dans le QR » est cochée.')}</p><input id="barcode-qr-pattern" class="doc-input mt-2 font-mono-tech" value="${SariUtils.escapeHtml(pattern)}" oninput="SettingsModule.previewQrPattern(this.value)"><p class="text-[10px] text-slate-400 mt-1">Aperçu : <code id="barcode-qr-preview">${SariUtils.escapeHtml(preview)}</code></p></div><button class="sari-btn px-5 py-2 mt-5 bg-sari-blue text-white">Enregistrer la configuration</button></form>`;}
 
     if (tab === 'branding') {
-      return `<div class="grid md:grid-cols-2 gap-5"><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('applicationLogo','Logo de l’application')}</h3><p class="text-xs text-slate-500">Utilisé dans l’en-tête et l’espace collaborateur.</p>${this.logoUploader('siteLogo','logo-site-preview',s.siteLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('financialDocumentsLogo','Logo des documents financiers')}</h3><p class="text-xs text-slate-500">${i18n.t('financialLogoDescription','Logo indépendant pour les factures, devis, commandes et bons de livraison. Utilisé dans l’en-tête et l’espace collaborateur.')}</p>${this.logoUploader('documentLogo','logo-document-preview',s.documentLogo)}</section></div>`;
+      return `<div class="grid md:grid-cols-2 gap-5"><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('applicationLogo','Logo de l’application')}</h3><p class="text-xs text-slate-500">Utilisé dans l’en-tête et l’espace collaborateur.</p>${this.logoUploader('siteLogo','logo-site-preview',s.siteLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('financialDocumentsLogo','Logo des documents financiers')}</h3><p class="text-xs text-slate-500">${i18n.t('financialLogoDescription','Logo indépendant pour les factures, devis, commandes et bons de livraison. Utilisé dans l’en-tête et l’espace collaborateur.')}</p>${this.logoUploader('documentLogo','logo-document-preview',s.documentLogo)}</section></div>${this.logoConfigSections()}`;
     }
 
     if (tab === 'financeAdmin') {
@@ -1188,6 +1188,178 @@ const SettingsModule = {
   selectLogo(file,field,previewId){if(!file||!file.type.startsWith('image/'))return app.showToast('Sélectionnez une image valide.','error');if(file.size>2*1024*1024)return app.showToast('Le logo ne doit pas dépasser 2 Mo.','error');const reader=new FileReader();reader.onload=async()=>{document.getElementById(previewId).src=reader.result;this.state.settings[field]=reader.result;await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);app.showToast('Logo enregistré.','success');};reader.readAsDataURL(file);},
   async removeLogo(field){this.state.settings[field]='';await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);this.render();},
   applyBranding(settings=this.state.settings){window.app?.applyBranding?.(settings);},
+  defaultLogoConfig() {
+    return { header: { width: 28, height: 28, shape: 'rounded', radius: 14, background: 'transparent', backgroundColor: '#009cc5', padding: 2 }, login: { width: 64, height: 64, shape: 'none', radius: 16, background: 'transparent', backgroundColor: '#ffffff', padding: 4, placement: 'side' }, colorReplace: { enabled: false, source: '#ffffff', tolerance: 28, replacement: '#000000', alpha: 0 }, favicon: true };
+  },
+  logoConfig() {
+    const d = this.defaultLogoConfig(); const c = this.state.settings?.logoConfig || {};
+    return { ...d, ...c, header: { ...d.header, ...(c.header || {}) }, login: { ...d.login, ...(c.login || {}) }, colorReplace: { ...d.colorReplace, ...(c.colorReplace || {}) } };
+  },
+  logoContextFields(ctx, cfg, title, isLogin = false) {
+    const shapeOpts = [['rounded', i18n.t('shapeRounded', 'Arrondi')], ['square', i18n.t('shapeSquare', 'Carré')], ['circle', i18n.t('shapeCircle', 'Cercle')], ['none', i18n.t('shapeNone', 'Libre (sans fond)')]];
+    const bgOpts = [['transparent', i18n.t('bgTransparent', 'Transparent')], ['solid', i18n.t('bgSolidColor', 'Couleur unie')]];
+    const num = (key, label, value, extra = '') => `<label class="doc-label">${label}<input type="number" min="0" id="logo-${ctx}-${key}" value="${value}" class="doc-input mt-1" ${extra}></label>`;
+    return `<section class="sari-tile p-6">
+      <h3 class="font-extrabold text-lg">${title}</h3>
+      <div class="grid grid-cols-2 gap-3 mt-3">
+        ${num('width', i18n.t('logoWidth', 'Largeur (px)'), cfg.width, 'min="8" max="512"')}
+        ${num('height', i18n.t('logoHeight', 'Hauteur (px)'), cfg.height, 'min="8" max="512"')}
+        <label class="doc-label">${i18n.t('logoShape', 'Forme du fond')}<select id="logo-${ctx}-shape" class="doc-input mt-1">${shapeOpts.map(([v, l]) => `<option value="${v}" ${cfg.shape === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${num('radius', i18n.t('logoRadius', 'Rayon (px, forme arrondie)'), cfg.radius, 'min="0" max="128"')}
+        <label class="doc-label">${i18n.t('logoBackground', 'Fond du logo')}<select id="logo-${ctx}-bg" class="doc-input mt-1">${bgOpts.map(([v, l]) => `<option value="${v}" ${cfg.background === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="doc-label">${i18n.t('logoBgColor', 'Couleur du fond')}<input type="color" id="logo-${ctx}-bgcolor" value="${SariUtils.escapeHtml(cfg.backgroundColor || '#009cc5')}" class="doc-input mt-1 h-10"></label>
+        ${num('padding', i18n.t('logoPadding', 'Marge interne (px)'), cfg.padding, 'min="0" max="64"')}
+        ${isLogin ? `<label class="doc-label">${i18n.t('logoPlacement', 'Position sur la page de connexion')}<select id="logo-login-placement" class="doc-input mt-1"><option value="side" ${cfg.placement === 'side' ? 'selected' : ''}>${i18n.t('placementSide', 'À côté du nom')}</option><option value="above" ${cfg.placement === 'above' ? 'selected' : ''}>${i18n.t('placementAbove', 'Au-dessus du nom')}</option><option value="below" ${cfg.placement === 'below' ? 'selected' : ''}>${i18n.t('placementBelow', 'En dessous du nom')}</option></select></label>` : ''}
+      </div>
+    </section>`;
+  },
+  logoConfigSections() {
+    const cfg = this.logoConfig(); const repl = cfg.colorReplace; const s = this.state.settings || {};
+    return `<div class="grid md:grid-cols-2 gap-5 mt-5">
+      ${this.logoContextFields('header', cfg.header, i18n.t('logoHeaderDims', 'En-tête (barre supérieure)'))}
+      ${this.logoContextFields('login', cfg.login, i18n.t('logoLoginDims', 'Page de connexion'), true)}
+    </div>
+    <div class="flex justify-end mt-4"><button onclick="SettingsModule.saveLogoConfig()" class="sari-btn px-5 py-2 bg-sari-blue text-white text-xs"><i data-lucide="save" class="w-4 h-4"></i>${i18n.t('saveLogoConfig', 'Enregistrer la configuration du logo')}</button></div>
+
+    <section class="sari-tile p-6 mt-5">
+      <h3 class="font-extrabold text-lg">${i18n.t('logoColorReplaceTitle', 'Remplacement de couleur (ALPHA)')}</h3>
+      <p class="text-xs text-slate-500 mt-1">${i18n.t('logoColorReplaceHelp', 'Remplace une couleur du logo (ex. le blanc) par du transparent ou une autre couleur, avec canal alpha réglable. Le traitement part toujours du logo original conservé, sans perte cumulative.')}</p>
+      <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
+        <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="logo-repl-enabled" ${repl.enabled ? 'checked' : ''} class="w-4 h-4 accent-[#009cc5]">${i18n.t('replEnabled', 'Activer le remplacement')}</label>
+        <label class="doc-label">${i18n.t('replSourceColor', 'Couleur à remplacer')}<input type="color" id="logo-repl-source" value="${SariUtils.escapeHtml(repl.source || '#ffffff')}" class="doc-input mt-1 h-10"></label>
+        <label class="doc-label">${i18n.t('replTolerance', 'Tolérance')}<input type="number" id="logo-repl-tolerance" min="0" max="255" value="${repl.tolerance ?? 28}" class="doc-input mt-1"></label>
+        <label class="doc-label">${i18n.t('replReplacementColor', 'Couleur de remplacement')}<input type="color" id="logo-repl-color" value="${SariUtils.escapeHtml(repl.replacement || '#000000')}" class="doc-input mt-1 h-10"></label>
+        <label class="doc-label">${i18n.t('replAlpha', 'Alpha de remplacement (0 = transparent)')}<input type="range" min="0" max="100" id="logo-repl-alpha" value="${Math.round((Number(repl.alpha) || 0) * 100)}" class="w-full mt-2" oninput="document.getElementById('logo-repl-alpha-val').textContent=this.value+'%'"><div class="text-xs font-mono-tech" id="logo-repl-alpha-val">${Math.round((Number(repl.alpha) || 0) * 100)}%</div></label>
+      </div>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <button onclick="SettingsModule.applyLogoColorReplace()" class="sari-btn px-4 py-2 bg-sari-amber text-slate-900 text-xs"><i data-lucide="wand-sparkles" class="w-4 h-4"></i>${i18n.t('applyColorReplace', 'Appliquer au logo')}</button>
+        <button onclick="const a=document.getElementById('logo-repl-color'),b=document.getElementById('logo-repl-alpha');if(b){b.value=0;b.dispatchEvent(new Event('input'));}const v=document.getElementById('logo-repl-alpha-val');if(v)v.textContent='0%';" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs">${i18n.t('replTransparentPreset', 'Préréglage : transparent')}</button>
+        ${s.siteLogoOriginal ? `<button onclick="SettingsModule.restoreLogoOriginal()" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>${i18n.t('restoreOriginalLogo', 'Restaurer le logo original')}</button>` : ''}
+      </div>
+    </section>
+
+    <section class="sari-tile p-6 mt-5">
+      <h3 class="font-extrabold text-lg">${i18n.t('faviconTitle', 'Favicon généré depuis le logo')}</h3>
+      <p class="text-xs text-slate-500 mt-1">${i18n.t('faviconHelp', 'Génère les icônes 32×32 et 180×180 (et un fichier .ico) à partir du logo actuel, et les applique immédiatement à l’application.')}</p>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <button onclick="SettingsModule.generateFavicon()" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs"><i data-lucide="image-down" class="w-4 h-4"></i>${i18n.t('generateFavicon', 'Générer le favicon')}</button>
+        ${s.faviconDataUrl ? `<button onclick="SettingsModule.downloadFavicon('32')" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs">${i18n.t('downloadFavicon32', 'Télécharger favicon 32×32 (.png)')}</button>
+        <button onclick="SettingsModule.downloadFavicon('180')" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs">${i18n.t('downloadFavicon180', 'Télécharger icône 180×180 (.png)')}</button>
+        <button onclick="SettingsModule.downloadFavicon('ico')" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs">${i18n.t('downloadIco', 'Télécharger favicon.ico')}</button>` : ''}
+      </div>
+    </section>`;
+  },
+  async saveLogoConfig() {
+    const readCtx = (ctx, base, isLogin = false) => {
+      const val = (id) => document.getElementById(id)?.value ?? '';
+      const entry = { width: Math.max(8, Number(val(`logo-${ctx}-width`)) || base.width), height: Math.max(8, Number(val(`logo-${ctx}-height`)) || base.height), shape: val(`logo-${ctx}-shape`) || base.shape, radius: Math.max(0, Number(val(`logo-${ctx}-radius`)) || 0), background: val(`logo-${ctx}-bg`) || base.background, backgroundColor: val(`logo-${ctx}-bgcolor`) || base.backgroundColor, padding: Math.max(0, Number(val(`logo-${ctx}-padding`)) || 0) };
+      if (isLogin) entry.placement = val('logo-login-placement') || base.placement || 'side';
+      return entry;
+    };
+    const cfg = this.logoConfig();
+    const replEl = (id) => document.getElementById(id);
+    this.state.settings.logoConfig = { header: readCtx('header', cfg.header), login: readCtx('login', cfg.login, true), colorReplace: { enabled: Boolean(replEl('logo-repl-enabled')?.checked), source: replEl('logo-repl-source')?.value || cfg.colorReplace.source, tolerance: Math.max(0, Math.min(255, Number(replEl('logo-repl-tolerance')?.value) || 0)), replacement: replEl('logo-repl-color')?.value || cfg.colorReplace.replacement, alpha: Math.max(0, Math.min(100, Number(replEl('logo-repl-alpha')?.value) || 0)) / 100 }, favicon: cfg.favicon !== false };
+    await sariDB.save('settings', this.state.settings);
+    this.applyBranding(this.state.settings);
+    app.showToast(i18n.t('logoConfigSaved', 'Configuration du logo enregistrée.'), 'success');
+    this.render();
+  },
+  hexToRgb(hex) {
+    const m = String(hex || '').trim().replace('#', '');
+    const full = m.length === 3 ? m.split('').map((c) => c + c).join('') : m;
+    const n = parseInt(full, 16);
+    return Number.isFinite(n) ? { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 } : { r: 255, g: 255, b: 255 };
+  },
+  processLogoColorData(data, sourceHex, tolerance, replacementHex, alpha01) {
+    const src = this.hexToRgb(sourceHex); const repl = this.hexToRgb(replacementHex);
+    const tol = Math.max(0, Number(tolerance) || 0); const a = Math.round(Math.max(0, Math.min(1, Number(alpha01) || 0)) * 255);
+    let count = 0;
+    for (let i = 0; i + 3 < data.length; i += 4) {
+      const dr = data[i] - src.r; const dg = data[i + 1] - src.g; const db = data[i + 2] - src.b;
+      if (Math.sqrt(dr * dr + dg * dg + db * db) <= tol) { data[i] = repl.r; data[i + 1] = repl.g; data[i + 2] = repl.b; data[i + 3] = a; count++; }
+    }
+    return count;
+  },
+  loadLogoImage(src) {
+    return new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src; });
+  },
+  async applyLogoColorReplace() {
+    const settings = this.state.settings || {};
+    const original = settings.siteLogoOriginal || settings.siteLogo || '';
+    if (!original) return app.showToast(i18n.t('uploadLogoFirst', 'Téléversez d’abord un logo.'), 'warning');
+    if (/data:image\/svg/i.test(original)) return app.showToast(i18n.t('logoRasterOnly', 'Le remplacement de couleur nécessite un logo image (PNG/JPG/WebP), pas un SVG.'), 'warning');
+    const source = document.getElementById('logo-repl-source')?.value || '#ffffff';
+    const tolerance = Number(document.getElementById('logo-repl-tolerance')?.value) || 0;
+    const replacement = document.getElementById('logo-repl-color')?.value || '#000000';
+    const alpha = Math.max(0, Math.min(100, Number(document.getElementById('logo-repl-alpha')?.value) || 0)) / 100;
+    try {
+      const img = await this.loadLogoImage(original);
+      const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth || img.width; canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const count = this.processLogoColorData(imageData.data, source, tolerance, replacement, alpha);
+      ctx.putImageData(imageData, 0, 0);
+      settings.siteLogoOriginal = original; settings.siteLogo = canvas.toDataURL('image/png');
+      settings.logoConfig = this.logoConfig(); settings.logoConfig.colorReplace = { enabled: true, source, tolerance, replacement, alpha };
+      await sariDB.save('settings', settings);
+      const preview = document.getElementById('logo-site-preview'); if (preview) preview.src = settings.siteLogo;
+      if (settings.faviconDataUrl) await this.generateFavicon({ silent: true }).catch(() => null);
+      this.applyBranding(settings);
+      app.showToast(`${i18n.t('logoReplacedPixels', 'Pixels remplacés')} : ${count}`, count ? 'success' : 'warning');
+      this.render();
+    } catch (error) { app.showToast(i18n.t('logoProcessError', 'Impossible de traiter ce logo.'), 'error'); }
+  },
+  async restoreLogoOriginal() {
+    const settings = this.state.settings || {};
+    if (!settings.siteLogoOriginal) return;
+    settings.siteLogo = settings.siteLogoOriginal;
+    await sariDB.save('settings', settings);
+    if (settings.faviconDataUrl) await this.generateFavicon({ silent: true }).catch(() => null);
+    this.applyBranding(settings); app.showToast(i18n.t('logoRestored', 'Logo original restauré.'), 'success');
+    this.render();
+  },
+  drawFaviconCanvas(img, size) {
+    const canvas = document.createElement('canvas'); canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const ratio = Math.min(size / (img.naturalWidth || size), size / (img.naturalHeight || size));
+    const w = Math.round((img.naturalWidth || size) * ratio); const h = Math.round((img.naturalHeight || size) * ratio);
+    ctx.drawImage(img, Math.round((size - w) / 2), Math.round((size - h) / 2), w, h);
+    return canvas;
+  },
+  async generateFavicon(opts = {}) {
+    const settings = this.state.settings || {};
+    const src = settings.siteLogo || settings.siteLogoOriginal || '';
+    if (!src) return app.showToast(i18n.t('uploadLogoFirst', 'Téléversez d’abord un logo.'), 'warning');
+    try {
+      const img = await this.loadLogoImage(src);
+      settings.faviconDataUrl = this.drawFaviconCanvas(img, 32).toDataURL('image/png');
+      settings.appleTouchIconDataUrl = this.drawFaviconCanvas(img, 180).toDataURL('image/png');
+      const cfg = this.logoConfig(); cfg.favicon = true; settings.logoConfig = cfg;
+      await sariDB.save('settings', settings);
+      this.applyBranding(settings);
+      if (!opts.silent) { app.showToast(i18n.t('faviconGenerated', 'Favicon généré et appliqué.'), 'success'); this.render(); }
+      return true;
+    } catch (error) { if (!opts.silent) app.showToast(i18n.t('logoProcessError', 'Impossible de traiter ce logo.'), 'error'); return false; }
+  },
+  buildIcoBlob(pngDataUrl) {
+    const binary = atob(pngDataUrl.split(',')[1] || '');
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const header = new DataView(new ArrayBuffer(6));
+    header.setUint16(0, 0, true); header.setUint16(2, 1, true); header.setUint16(4, 1, true);
+    const entry = new DataView(new ArrayBuffer(16));
+    entry.setUint8(0, 32); entry.setUint8(1, 32); entry.setUint16(2, 1, true); entry.setUint16(4, 32, true);
+    entry.setUint32(8, bytes.length, true); entry.setUint32(12, 22, true);
+    return new Blob([header.buffer, entry.buffer, bytes], { type: 'image/x-icon' });
+  },
+  downloadFavicon(kind) {
+    const settings = this.state.settings || {};
+    const trigger = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+    if (kind === '32' && settings.faviconDataUrl) trigger(settings.faviconDataUrl, 'favicon-32.png');
+    else if (kind === '180' && settings.appleTouchIconDataUrl) trigger(settings.appleTouchIconDataUrl, 'apple-touch-icon-180.png');
+    else if (kind === 'ico' && settings.faviconDataUrl) trigger(URL.createObjectURL(this.buildIcoBlob(settings.faviconDataUrl)), 'favicon.ico');
+  },
+
 
   previewQrPattern(value){const preview=document.getElementById('barcode-qr-preview');if(preview)preview.textContent=SariUtils.buildVerificationUrl(value||'',{code:'SARI-PRO03-00001',sku:'PRO03',barcode:'3614271000101',hash:'A1B2C3',numericId:9});},
   async saveBarcodeSettings(event){event.preventDefault();const fields=['showProductName','showSku','showCategory','showLot','showExpiry','showCertification','showWarehouse','showPrice','showOrigin','showBarcode','showQr','includeHash'],record={...(this.state.barcodeLabelSettings||{}),id:'default',name:document.getElementById('barcode-config-name').value.trim()||'Étiquette produit standard',qrPattern:(document.getElementById('barcode-qr-pattern')?.value||'').trim()||'http://sari-systeme.com/verification/{code}/{hash}',updatedAt:new Date().toISOString()};fields.forEach(field=>record[field]=document.getElementById(`barcode-${field}`).checked);await sariDB.save('barcodeLabelSettings',record);this.state.barcodeLabelSettings=record;app.showToast('Configuration étiquette enregistrée.','success');this.render();},

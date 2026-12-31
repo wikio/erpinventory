@@ -145,6 +145,8 @@ import {
   RotateCcw,
   Route,
   Save,
+  ImageDown,
+  WandSparkles,
   Scale,
   ScanEye,
   ScanLine,

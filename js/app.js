@@ -147,15 +147,39 @@ class SariApp {
   cachedBranding(){try{return JSON.parse(localStorage.getItem('sari_branding_identity')||'{}')||{};}catch(_){return{};}}
   applyCachedBranding(){this.applyBranding(this.cachedBranding());}
 
+  logoConfigOf(settings = {}) {
+    const defaults={header:{width:28,height:28,shape:'rounded',radius:14,background:'transparent',backgroundColor:'#009cc5',padding:2},login:{width:64,height:64,shape:'none',radius:16,background:'transparent',backgroundColor:'#ffffff',padding:4,placement:'side'},colorReplace:{enabled:false,source:'#ffffff',tolerance:28,replacement:'#000000',alpha:0},favicon:true};
+    const c=settings.logoConfig||{};
+    return {...defaults,...c,header:{...defaults.header,...(c.header||{})},login:{...defaults.login,...(c.login||{})},colorReplace:{...defaults.colorReplace,...(c.colorReplace||{})}};
+  }
+
   applyBranding(settings = {}) {
     const cached=this.cachedBranding(),has=(key)=>Object.prototype.hasOwnProperty.call(settings,key),logo=has('siteLogo')?settings.siteLogo:(cached.siteLogo||localStorage.getItem('sari_site_logo')||''),companyName=has('companyName')&&settings.companyName?settings.companyName:(cached.companyName||'SARI SYSTÈME'),companySubtitle=has('companySubtitle')&&settings.companySubtitle?settings.companySubtitle:(cached.companySubtitle||'Distribution Matériel Médical & Consommables');
-    document.querySelectorAll('[data-sari-site-logo]').forEach(img=>{img.src=logo;img.classList.toggle('hidden',!logo);});
+    const lc=this.logoConfigOf(has('logoConfig')&&settings.logoConfig?settings:(cached.logoConfig?{logoConfig:cached.logoConfig}:settings));
+    document.querySelectorAll('[data-sari-site-logo]').forEach(img=>{
+      img.src=logo;img.classList.toggle('hidden',!logo);
+      const cfg=img.id==='sari-login-logo'?lc.login:lc.header;
+      const w=Math.max(8,Number(cfg.width)||28),h=Math.max(8,Number(cfg.height)||28);
+      img.style.width=`${w}px`;img.style.height=`${h}px`;img.style.objectFit='contain';img.style.maxWidth='none';
+      const box=img.parentElement;
+      if(box){
+        box.style.borderRadius=cfg.shape==='circle'?'50%':cfg.shape==='rounded'?`${Math.max(0,Number(cfg.radius)||0)}px`:'0px';
+        box.style.padding=`${Math.max(0,Number(cfg.padding)||0)}px`;
+        box.style.background=cfg.background==='solid'?(cfg.backgroundColor||'#009cc5'):'transparent';
+        box.style.borderWidth=cfg.background==='solid'?'2px':'0px';
+        box.style.borderColor='transparent';box.style.boxShadow='none';
+        const fb=box.querySelector('[data-sari-default-logo]');if(fb){fb.style.width=`${w}px`;fb.style.height=`${h}px`;}
+      }
+    });
     document.querySelectorAll('[data-sari-default-logo]').forEach(fallback=>fallback.classList.toggle('hidden',Boolean(logo)));
+    const loginInner=document.getElementById('login-brand-inner');
+    if(loginInner){const placement=lc.login.placement||'side';loginInner.style.flexDirection=placement==='above'?'column':placement==='below'?'column-reverse':'row';loginInner.style.alignItems=placement==='side'?'center':'flex-start';}
+    const faviconDataUrl=(has('faviconDataUrl')&&settings.faviconDataUrl)||cached.faviconDataUrl||'',appleTouchDataUrl=(has('appleTouchIconDataUrl')&&settings.appleTouchIconDataUrl)||cached.appleTouchIconDataUrl||'';
     const favicon=document.getElementById('sari-favicon'),apple=document.getElementById('sari-apple-touch-icon'),defaultIcon='/assets/icon-192.svg';
-    if(favicon){favicon.href=logo||defaultIcon;favicon.type=logo.startsWith('data:image/png')?'image/png':logo.startsWith('data:image/jpeg')?'image/jpeg':logo.startsWith('data:image/webp')?'image/webp':'image/svg+xml';}
-    if(apple)apple.href=logo||defaultIcon;
+    if(favicon){favicon.href=faviconDataUrl||logo||defaultIcon;favicon.type=(faviconDataUrl||logo).startsWith('data:image/png')?'image/png':(faviconDataUrl||logo).startsWith('data:image/jpeg')?'image/jpeg':(faviconDataUrl||logo).startsWith('data:image/webp')?'image/webp':'image/svg+xml';}
+    if(apple)apple.href=appleTouchDataUrl||faviconDataUrl||logo||defaultIcon;
     if(logo)localStorage.setItem('sari_site_logo',logo);else localStorage.removeItem('sari_site_logo');
-    localStorage.setItem('sari_branding_identity',JSON.stringify({siteLogo:logo,companyName,companySubtitle,updatedAt:Date.now()}));
+    try{localStorage.setItem('sari_branding_identity',JSON.stringify({siteLogo:logo,companyName,companySubtitle,logoConfig:lc,faviconDataUrl,appleTouchIconDataUrl:appleTouchDataUrl,updatedAt:Date.now()}));}catch(error){/* quota: branding still applied for this session */}
     const values = {'login-company-name':companyName,'login-company-subtitle':companySubtitle,'header-company-name':companyName,'header-company-subtitle':companySubtitle,'sidebar-company-name':companyName,'footer-company-name':companyName,'sidebar-company-nif':settings.nif,'sidebar-company-address':settings.address,'footer-company-address':settings.address};
     for (const [id,value] of Object.entries(values)){const element=document.getElementById(id);if(element&&value){element.textContent=value;if(['login-company-name','login-company-subtitle','header-company-name','header-company-subtitle'].includes(id))element.title=String(value);}}
     document.title=`${companyName} — ${companySubtitle}`;

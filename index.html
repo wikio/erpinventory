@@ -88,11 +88,11 @@
       <div class="auth-card w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
         <div class="auth-card-header px-7 pt-7 pb-6 text-white">
           <div class="flex items-center justify-between mb-8">
-            <div class="flex items-center gap-3">
-              <div class="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center">
+            <div id="login-brand-inner" class="flex items-center gap-3">
+              <div id="login-logo-box" class="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                 <img id="sari-login-logo" data-sari-site-logo class="hidden w-9 h-9 object-contain" alt="Logo SARI" /><svg data-sari-default-logo class="w-7 h-7 text-white" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true"><path d="M216 128h80v88h88v80h-88v88h-80v-88h-88v-80h88z"/></svg>
               </div>
-              <div><div id="login-company-name" class="font-black tracking-tight">SARI SYSTÈME</div><div id="login-company-subtitle" class="text-[10px] text-cyan-100 uppercase tracking-widest">Distribution Matériel Médical & Consommables</div></div>
+              <div id="login-brand-text"><div id="login-company-name" class="font-black tracking-tight">SARI SYSTÈME</div><div id="login-company-subtitle" class="text-[10px] text-cyan-100 uppercase tracking-widest">Distribution Matériel Médical & Consommables</div></div>
             </div>
             <span class="text-[10px] font-bold px-2 py-1 rounded-full bg-lime-300 text-slate-900">ALGÉRIE</span>
           </div>
@@ -146,7 +146,7 @@
       </button>
 
       <div class="topbar-brand flex items-center gap-2.5 cursor-pointer" onclick="window.app.navigate('dashboard')">
-        <div class="topbar-logo-shell w-9 h-9 rounded-xl bg-sari-blue flex items-center justify-center shadow-sm text-white border-2 border-sari-lime">
+        <div id="header-logo-shell" class="topbar-logo-shell w-9 h-9 rounded-xl bg-sari-blue flex items-center justify-center shadow-sm text-white border-2 border-sari-lime shrink-0">
           <img id="sari-site-logo" data-sari-site-logo class="hidden w-7 h-7 object-contain" alt="Logo SARI" />
           <svg id="sari-default-logo" data-sari-default-logo class="w-5 h-5" viewBox="0 0 512 512" fill="currentColor"><path d="M 216 128 H 296 V 216 H 384 V 296 H 296 V 384 H 216 V 296 H 128 V 216 H 216 Z" /></svg>
         </div>
