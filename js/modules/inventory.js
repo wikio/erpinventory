@@ -13,7 +13,8 @@ const InventoryModule = {
     filterExpiry: 'all',
     variantView: 'flat',
     searchQuery: '',
-    editingId: null
+    editingId: null,
+    pendingProductTranslations: null
   },
 
   async render(containerId = 'sari-main-view') {
@@ -202,7 +203,7 @@ const InventoryModule = {
                     </td>
                     <td class="p-3">
                       <div class="font-bold text-slate-900 dark:text-white" ${DynamicI18n.attributes('products',p.id,'name',p.name)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'name',p.name))}</div>
-                      <div class="text-xs text-slate-500 dark:text-slate-400">${p.manufacturer} • <span class="text-sari-blue">${p.certificationRef || '—'}</span></div>
+                      <div class="text-xs text-slate-500 dark:text-slate-400"><span ${DynamicI18n.attributes('products',p.id,'manufacturer',p.manufacturer||'')}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'manufacturer',p.manufacturer||''))}</span> • <span class="text-sari-blue">${p.certificationRef || '—'}</span></div>
                       ${p._isVariantRow ? `<div class="mt-1"><span class="sari-badge bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-300/50">Variante</span>${parentProduct ? ` <span class="text-[11px] text-slate-400">de ${SariUtils.escapeHtml(parentProduct.sku || parentProduct.referenceCode || '')}</span>` : ''}</div>` : ''}
                       ${p._isParentRow && p._variantCount ? `<div class="mt-1"><span class="sari-badge bg-sari-lime/20 text-sari-lime-dark border border-sari-lime/40">${p._variantCount} variante(s) • stock variantes ${p._variantStock}</span></div>` : ''}
                     </td>
@@ -237,6 +238,9 @@ const InventoryModule = {
                         ${canWrite ? `
                           <button onclick="InventoryModule.openModal('${p.id}')" title="Modifier" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-blue">
                             <i data-lucide="pencil"></i>
+                          </button>
+                          <button onclick="InventoryModule.openProductTranslation('${p.id}')" title="${i18n.t('translateProduct','Traduire le produit')}" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-violet-600 dark:text-violet-400">
+                            <i data-lucide="languages"></i>
                           </button>
                           <button onclick="InventoryModule.duplicateProduct('${p.id}')" title="Dupliquer" class="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-sari-lime-dark">
                             <i data-lucide="copy"></i>
@@ -311,12 +315,145 @@ const InventoryModule = {
     this.render();
   },
 
+  localizedCountryName(product = {}, language = i18n.currentLang) {
+    const manual = globalThis.DynamicI18n?.cache?.get(`products:${product.id}:countryOfOrigin:${language}`) || '';
+    if (manual) return manual;
+    const countries = this.state.countries || [];
+    const record = countries.find(country => product.countryCode && (country.iso3 === product.countryCode || country.iso2 === product.countryCode))
+      || countries.find(country => product.countryOfOrigin && [country.name?.fr, country.name?.ar, country.name?.en].includes(product.countryOfOrigin));
+    return record?.name?.[language] || record?.name?.fr || product.countryOfOrigin || '';
+  },
+
+  productTranslationFieldDefs(product = {}, sources = {}) {
+    const sourceFor = field => {
+      if (Object.prototype.hasOwnProperty.call(sources, field)) return sources[field] ?? '';
+      if (field === 'extendedDescription') return product.extendedDescription || product.notes || '';
+      return product[field] || '';
+    };
+    return [
+      { field: 'name', label: i18n.t('designation', 'Désignation') },
+      { field: 'extendedDescription', label: i18n.t('richDescription', 'Description détaillée') + ' (HTML)', type: 'textarea' },
+      { field: 'manufacturer', label: i18n.t('manufacturer', 'Fabricant / Marque') },
+      { field: 'countryOfOrigin', label: i18n.t('countryOfOrigin', 'Pays d’origine') },
+      { field: 'storageConditions', label: i18n.t('storageConditions', 'Conditions de stockage'), type: 'textarea' },
+      { field: 'variantSize', label: i18n.t('variantSize', 'Taille / Dimension (variante)') },
+      { field: 'variantVolume', label: i18n.t('variantVolume', 'Volume / Poids') },
+      { field: 'variantPackaging', label: i18n.t('variantPackaging', 'Conditionnement') }
+    ].map(definition => ({ ...definition, source: String(sourceFor(definition.field) || '') }));
+  },
+
+  collectProductFormTranslationSources(product = {}) {
+    const fieldValue = (elementId, field) => {
+      const element = document.getElementById(elementId);
+      return element ? element.value : (product[field] || '');
+    };
+    const countryInput = fieldValue('form-country', 'countryOfOrigin').trim();
+    const countryRecord = (this.state.countries || []).find(country => countryInput && (country.iso3 === countryInput || country.iso2 === countryInput || [country.name?.fr, country.name?.ar, country.name?.en].includes(countryInput)));
+    let extendedDescription = product.extendedDescription || product.notes || '';
+    try {
+      const editorValue = globalThis.RichTextEditor?.value?.('form-rich-description');
+      if (editorValue !== undefined) extendedDescription = editorValue;
+    } catch {}
+    return {
+      name: fieldValue('form-name', 'name'),
+      extendedDescription,
+      manufacturer: fieldValue('form-manufacturer', 'manufacturer'),
+      countryOfOrigin: countryRecord?.name?.fr || countryInput || product.countryOfOrigin || '',
+      countryCode: countryRecord?.iso3 || product.countryCode || '',
+      storageConditions: fieldValue('form-storage', 'storageConditions'),
+      variantSize: fieldValue('form-variant-size', 'variantSize'),
+      variantVolume: fieldValue('form-variant-volume', 'variantVolume'),
+      variantPackaging: fieldValue('form-variant-packaging', 'variantPackaging')
+    };
+  },
+
+  async openProductTranslation(productId = null, options = {}) {
+    const fromForm = !!options.fromForm;
+    const id = productId || (fromForm ? this.state.editingId : null);
+    const permitted = !window.auth?.can || window.auth.can('inventory', id ? 'edit' : 'create');
+    if (!permitted) return app.showToast('Action non autorisée', 'error');
+    if (!id && !fromForm) return;
+    let product = id ? (await window.sariDB.getById('products', id) || (this.state.products || []).find(item => item.id === id) || {}) : {};
+    let sources = {};
+    if (fromForm) {
+      sources = this.collectProductFormTranslationSources(product);
+      product = { ...product, ...sources };
+    }
+    const hint = i18n.t('productTranslationHint', "Les champs laissés vides conservent le texte source. Une traduction propre au document reste prioritaire sur la traduction du produit.");
+    const choice = await DialogManager.form(i18n.t('productTranslation', 'Traduction du produit'), [{
+      name: 'language',
+      label: i18n.t('targetLanguage', 'Langue cible'),
+      type: 'select',
+      options: [{ value: 'fr', label: 'Français' }, { value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }],
+      value: i18n.currentLang === 'fr' ? 'en' : i18n.currentLang
+    }], { message: hint });
+    if (!choice) return;
+    const language = choice.language;
+    const pendingForLanguage = this.state.pendingProductTranslations?.[language] || {};
+    const definitions = this.productTranslationFieldDefs(product, sources).map(definition => {
+      const existing = id ? (globalThis.DynamicI18n?.cache?.get(`products:${id}:${definition.field}:${language}`) || '') : '';
+      const placeholderSource = definition.field === 'countryOfOrigin' ? this.localizedCountryName(product, language) : definition.source;
+      const plainPlaceholder = String(placeholderSource || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      return {
+        ...definition,
+        value: pendingForLanguage[definition.field] || existing || '',
+        placeholder: plainPlaceholder.slice(0, 180)
+      };
+    });
+    const visibleDefinitions = definitions.filter(definition => definition.field === 'name' || definition.field === 'extendedDescription' || definition.value || definition.source.trim());
+    const values = await DialogManager.form(`${i18n.t('productTranslation', 'Traduction du produit')} • ${language.toUpperCase()}`, visibleDefinitions.map(definition => ({
+      name: definition.field,
+      label: definition.label,
+      value: definition.value,
+      type: definition.type || 'text',
+      placeholder: definition.placeholder
+    })), { message: hint, confirmText: i18n.t('save') });
+    if (!values) return;
+    const entries = visibleDefinitions.map(definition => ({
+      field: definition.field,
+      source: definition.source,
+      value: String(values[definition.field] || '').trim()
+    })).filter(entry => entry.value);
+    if (!entries.length) {
+      app.showToast(hint, 'info');
+      return;
+    }
+    if (fromForm) {
+      this.state.pendingProductTranslations = this.state.pendingProductTranslations || {};
+      this.state.pendingProductTranslations[language] = {
+        ...(this.state.pendingProductTranslations[language] || {}),
+        ...Object.fromEntries(entries.map(entry => [entry.field, entry.value]))
+      };
+      app.showToast(i18n.t('productTranslationsPending', 'Traductions préparées — elles seront enregistrées avec le produit.'), 'success');
+      return;
+    }
+    for (const entry of entries) await DynamicI18n.save('products', id, entry.field, language, entry.value, entry.source);
+    app.showToast(i18n.t('productTranslationsSaved', 'Traductions du produit enregistrées.'), 'success');
+    if (options.returnToDetail) await this.openDetail(id);
+    else await this.render();
+  },
+
+  async flushPendingProductTranslations(productId, payload = {}) {
+    const pending = this.state.pendingProductTranslations;
+    if (!pending || !productId) return;
+    for (const [language, fields] of Object.entries(pending)) {
+      for (const [field, value] of Object.entries(fields || {})) {
+        const text = String(value || '').trim();
+        if (!text) continue;
+        const source = field === 'extendedDescription' ? (payload.extendedDescription || payload.notes || '') : payload[field] || '';
+        await DynamicI18n.save('products', productId, field, language, text, source);
+      }
+    }
+    this.state.pendingProductTranslations = null;
+  },
+
   async openDetail(id){
     const p=await sariDB.getById('products',id); if(!p)return;
     const lots=(await sariDB.getAll('productLots')).filter(l=>l.productId===id);
     const allProductsForVariants=await sariDB.getAll('products');
     const variants=allProductsForVariants.filter(x=>x.parentId===id);
     const parentProduct=p.parentId?allProductsForVariants.find(x=>x.id===p.parentId):null;
+    if (!this.state.countries?.length) { try { this.state.countries = (await sariDB.getAll('countries')).filter(row => row.isActive); } catch {} }
     const warehouse=this.state.warehouses?.find(w=>w.id===p.warehouseId);
     const vatRate=this.state.vatRates?.find(v=>v.id===p.vatRateId);
     const isLowStock=Number(p.minimumStock||0)>0 && Number(p.stock)<=Number(p.minimumStock);
@@ -324,6 +461,8 @@ const InventoryModule = {
     const expiredLots=lots.filter(l=>l.expirationDate && new Date(l.expirationDate)<=new Date()).length;
     const nearLots=lots.filter(l=>l.expirationDate && new Date(l.expirationDate)>new Date() && new Date(l.expirationDate)<=new Date(Date.now()+30*864e5)).length;
     const fmtDate=value=>value?i18n.formatDate(value):'—';
+    const variantAttrs=[['variantSize',p.variantSize],['variantVolume',p.variantVolume],['variantPackaging',p.variantPackaging]].filter(([,value])=>value).map(([field,value])=>`<span ${DynamicI18n.attributes('products',p.id,field,value)}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,field,value))}</span>`).join(' • ');
+    const countryName=this.localizedCountryName(p);
     const item=(label,value,big=false)=>`<div class="${big?'sm:col-span-2':''} rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3"><small class="block text-[11px] font-bold uppercase tracking-wide text-slate-400">${label}</small><span class="block mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">${value??'—'}</span></div>`;
     const lotRows=lots.length?lots.map(l=>`<tr class="border-b dark:border-slate-700"><td class="px-2 py-1.5 font-mono-tech text-sari-blue">${SariUtils.escapeHtml(l.referenceCode||l.lotNumber||'—')}${l.lotNumber&&l.referenceCode&&l.lotNumber!==l.referenceCode?`<span class="block text-[10px] text-slate-400">n° ${SariUtils.escapeHtml(l.lotNumber)}</span>`:''}</td><td class="px-2 py-1.5">${SariUtils.escapeHtml(l.warehouseId?((this.state.warehouses||[]).find(w=>w.id===l.warehouseId)?.name||l.warehouseId):'—')}</td><td class="px-2 py-1.5 font-mono-tech font-bold">${l.quantity??0} ${SariUtils.escapeHtml(i18n.getUnitName(p.unit||'piece'))}</td><td class="px-2 py-1.5">${fmtDate(l.manufacturingDate)}</td><td class="px-2 py-1.5">${fmtDate(l.expirationDate)}</td><td class="px-2 py-1.5"><span class="sari-badge ${l.expirationDate&&new Date(l.expirationDate)<=new Date()?'bg-red-500/20 text-red-600':l.expirationDate&&new Date(l.expirationDate)<=new Date(Date.now()+30*864e5)?'bg-sari-amber/20 text-sari-amber':'bg-sari-lime/20 text-sari-lime-dark'}">${SariUtils.escapeHtml(l.status||'active')}</span></td></tr>`).join(''):`<tr><td colspan="6" class="p-4 text-center text-slate-400">Aucun lot enregistré.</td></tr>`;
     const root=document.getElementById('sari-modal-root');
@@ -354,13 +493,13 @@ const InventoryModule = {
           ${item('SKU / Référence',`${SariUtils.escapeHtml(p.sku||'—')}<span class="block text-xs font-normal text-slate-400">Réf. dérivée : ${SariUtils.escapeHtml(p.referenceCode||'—')}${p.skuAuto?' • SKU automatique (suit l’ordre)':''}</span>`)}
           ${item('Code-barres',SariUtils.escapeHtml(p.barcode||'—'))}
           ${item('Catégorie / Sous-type',`${SariUtils.escapeHtml(i18n.getCategoryName(p.category))}${p.subtype?`<span class="block text-xs font-normal text-slate-400">Code : ${SariUtils.escapeHtml(p.subtype)}</span>`:''}`)}
-          ${item('Fabricant / Pays',`${SariUtils.escapeHtml(p.manufacturer||'—')} • ${SariUtils.escapeHtml(p.countryOfOrigin||'—')}`)}
+          ${item('Fabricant / Pays',`<span ${DynamicI18n.attributes('products',p.id,'manufacturer',p.manufacturer||'')}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'manufacturer',p.manufacturer||'—'))}</span> • <span ${DynamicI18n.attributes('products',p.id,'countryOfOrigin',p.countryOfOrigin||'')}>${SariUtils.escapeHtml(countryName||'—')}</span>`)}
           ${item('Certification',SariUtils.escapeHtml(p.certificationRef||'—'))}
           ${item('Dépôt',SariUtils.escapeHtml(warehouse?.name||p.warehouseId||'—'))}
           ${item('Unité',SariUtils.escapeHtml(i18n.getUnitName(p.unit||'piece')))}
           ${item('Péremption (produit)',fmtDate(p.expirationDate))}
-          ${item('Conditions de stockage',SariUtils.escapeHtml(p.storageConditions||'—'))}
-          ${p.variantSize||p.variantVolume||p.variantPackaging?item('Attributs variante',`${p.variantSize?SariUtils.escapeHtml(p.variantSize):''}${p.variantVolume?' • '+SariUtils.escapeHtml(p.variantVolume):''}${p.variantPackaging?' • '+SariUtils.escapeHtml(p.variantPackaging):''}`):''}
+          ${item('Conditions de stockage',`<span ${DynamicI18n.attributes('products',p.id,'storageConditions',p.storageConditions||'')}>${SariUtils.escapeHtml(DynamicI18n.get('products',p.id,'storageConditions',p.storageConditions||'—'))}</span>`)}
+          ${variantAttrs?item('Attributs variante',variantAttrs):''}
         </div>
 
         <div class="mt-5">
@@ -381,6 +520,7 @@ const InventoryModule = {
         <footer class="flex flex-wrap justify-end gap-2 mt-6 border-t pt-4">
           <button type="button" onclick="InventoryModule.openBarcodeModal('${p.id}')" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white">Barcode / QR</button>
           <button type="button" onclick="DocumentManager.open('product','${p.id}','${SariUtils.escapeHtml(p.name)}')" class="sari-btn px-4 py-2 bg-slate-800 text-white">GED</button>
+          ${auth.can('inventory','edit')?`<button type="button" onclick="InventoryModule.openProductTranslation('${p.id}',{returnToDetail:true})" class="sari-btn px-4 py-2 bg-violet-600 text-white"><i data-lucide="languages"></i> ${i18n.t('translateProduct','Traduire le produit')}</button>`:''}
           ${auth.can('inventory','edit')?`<button type="button" onclick="app.closeModalRoot();InventoryModule.openModal('${p.id}')" class="sari-btn px-4 py-2 bg-sari-blue text-white">Modifier</button>`:''}
           <button type="button" onclick="app.closeModalRoot()" class="sari-btn px-4 py-2 border border-slate-300 dark:border-slate-600">Fermer</button>
         </footer>
@@ -393,6 +533,7 @@ const InventoryModule = {
    */
   async openModal(productId = null) {
     this.state.editingId = productId;
+    this.state.pendingProductTranslations = null;
     const prod = productId ? await window.sariDB.getById('products', productId) : {
       sku: '',
       barcode: '',
@@ -579,6 +720,7 @@ const InventoryModule = {
             ${RichTextEditor.html('form-rich-description', prod.extendedDescription || '', 'Description détaillée / Informations complémentaires')}
 
             <div class="flex justify-end gap-2 pt-4 border-t border-slate-200 dark:border-slate-800">
+              <button type="button" onclick="InventoryModule.openProductTranslation(null,{fromForm:true})" class="sari-btn px-4 py-2 bg-violet-600 text-white"><i data-lucide="languages"></i> ${i18n.t('translateProduct','Traduire le produit')}</button>
               <button type="button" onclick="InventoryModule.closeModal()" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white">
                 ${i18n.t('cancel')}
               </button>
@@ -598,6 +740,7 @@ const InventoryModule = {
     const modalEl = document.getElementById('inv-modal-container');
     if (modalEl) modalEl.innerHTML = '';
     this.state.editingId = null;
+    this.state.pendingProductTranslations = null;
   },
 
   lotSearchItems() {
@@ -721,6 +864,7 @@ const InventoryModule = {
 
     // Use SyncController to enqueue mutation (works offline & online!)
     await window.syncController.enqueueMutation('products', 'save', payload);
+    await this.flushPendingProductTranslations(id, payload);
     this.closeModal();
     window.app.showToast(i18n.t('savedSuccessfully'), 'success');
     await this.render();
@@ -1094,7 +1238,7 @@ const InventoryModule = {
         <div class="grid grid-cols-2 gap-2 text-xs">
           <div>
             <p class="text-slate-400">Désignation</p>
-            <p class="font-bold text-slate-800 dark:text-slate-200">${prod.name}</p>
+            <p class="font-bold text-slate-800 dark:text-slate-200">${SariUtils.escapeHtml(DynamicI18n.get('products',prod.id,'name',prod.name))}</p>
           </div>
           <div>
             <p class="text-slate-400">SKU & Barcode</p>
@@ -1114,7 +1258,7 @@ const InventoryModule = {
           </div>
           <div>
             <p class="text-slate-400">Conditions Stockage</p>
-            <p class="font-bold text-slate-800 dark:text-slate-200">${prod.storageConditions || 'Température ambiante'}</p>
+            <p class="font-bold text-slate-800 dark:text-slate-200">${SariUtils.escapeHtml(DynamicI18n.get('products',prod.id,'storageConditions',prod.storageConditions || 'Température ambiante'))}</p>
           </div>
         </div>
       </div>
