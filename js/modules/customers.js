@@ -187,8 +187,9 @@ const CustomersModule = {
                       <div class="font-bold text-slate-900 dark:text-white">${c.name}</div><div class="font-mono-tech text-[10px] text-sari-blue">${c.referenceCode||c.id}</div>
                       ${c.contactPerson?`<div class="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5">${SariUtils.escapeHtml(c.contactPerson)}</div>`:''}
                       ${c.phone?`<div class="text-xs text-slate-500">${SariUtils.escapeHtml(c.phone)}</div>`:''}
+                      ${c.email?`<div class="text-xs text-slate-500 break-all">${SariUtils.escapeHtml(c.email)}</div>`:''}
                       ${c.website?`<div class="text-xs text-sari-blue break-all">${SariUtils.escapeHtml(c.website)}</div>`:''}
-                      ${!c.contactPerson&&!c.phone&&!c.website?`<div class="text-xs text-slate-500 mt-0.5">${SariUtils.escapeHtml(c.contactInfo || '-')}</div>`:''}
+                      ${!c.contactPerson&&!c.phone&&!c.website&&!c.email?`<div class="text-xs text-slate-500 mt-0.5">${SariUtils.escapeHtml(c.contactInfo || '-')}</div>`:''}
                     </td>
                     <td class="p-3">
                       <span class="sari-badge ${badgeClass}">
@@ -200,7 +201,7 @@ const CustomersModule = {
                       ${this.customerCountryCode(c)==='DZA'?(c.wilaya ? i18n.getWilayaName(c.wilaya) : 'Algérie'):SariUtils.escapeHtml(c.country||this.customerCountryCode(c)||'—')}
                     </td>
                     <td class="p-3 font-mono-tech text-xs text-slate-600 dark:text-slate-300">
-                      <div>${c.taxId || 'NIF: Non renseigné'}</div>
+                      ${c.nif||c.tradeRegisterNumber||c.taxArticle?`<div>${[c.nif?`NIF: ${SariUtils.escapeHtml(c.nif)}`:null,c.tradeRegisterNumber?`RC: ${SariUtils.escapeHtml(c.tradeRegisterNumber)}`:null,c.taxArticle?SariUtils.escapeHtml(c.taxArticle):null].filter(Boolean).join(' • ')}</div>`:`<div>${SariUtils.escapeHtml(c.taxId || 'NIF: Non renseigné')}</div>`}
                     </td>
                     <td class="p-3 text-xs text-slate-700 dark:text-slate-300 font-medium">
                       ${c.paymentTerms || '30 Jours'}
@@ -250,7 +251,7 @@ const CustomersModule = {
       if ((this.state.filterCountry==='all'||this.state.filterCountry==='DZA')&&this.state.filterWilaya !== 'all' && c.wilaya !== this.state.filterWilaya) {
         return false;
       }
-      if (!SariUtils.matchesAdvancedSearch(c,this.state.searchQuery,['referenceCode','name','taxId','contactPerson','phone','website','contactInfo','richDetails'])) return false;
+      if (!SariUtils.matchesAdvancedSearch(c,this.state.searchQuery,['referenceCode','name','taxId','nif','tradeRegisterNumber','taxArticle','contactPerson','phone','website','email','contactInfo','richDetails'])) return false;
       return true;
     });
   },
@@ -287,6 +288,10 @@ const CustomersModule = {
       website: '',
       contactInfo: '',
       taxId: 'NIF: 000000000000000 / RC: ',
+      nif: '',
+      tradeRegisterNumber: '',
+      taxArticle: '',
+      email: '',
       paymentTerms: 'Virement Trésor Public - 60 Jours',
       creditLimit: 10000000,
       notes: ''
@@ -334,25 +339,42 @@ const CustomersModule = {
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-3 border border-dashed border-sari-blue/40 bg-sari-blue/5 rounded-xl space-y-3">
+              <h4 class="font-extrabold text-xs uppercase tracking-wide text-sari-blue flex items-center gap-1"><i data-lucide="landmark" class="w-4 h-4"></i>Fiscalité (NIF / RC / Article Imposition)</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">NIF</label>
+                  <input type="text" id="cust-nif" value="${SariUtils.escapeHtml(cust.nif||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-mono-tech" placeholder="000000000000000" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">N° RC (registre de commerce)</label>
+                  <input type="text" id="cust-rc" value="${SariUtils.escapeHtml(cust.tradeRegisterNumber||cust.rcNumber||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-mono-tech" placeholder="16/00-0000000B00" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Article d'imposition</label>
+                  <input type="text" id="cust-tax-article" value="${SariUtils.escapeHtml(cust.taxArticle||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-mono-tech" />
+                </div>
+              </div>
               <div>
-                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Fiscalité (NIF / RC / Article Imposition)</label>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Précisions fiscales (texte libre)</label>
                 <input type="text" id="cust-tax" value="${cust.taxId || ''}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-mono-tech" />
               </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Plafond Crédit Autorisé (DZD) *</label>
                 <input type="number" step="1000" id="cust-credit" required value="${cust.creditLimit}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800 font-mono-tech font-bold" />
               </div>
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Conditions de Paiement & Échéance</label>
-              <input type="text" id="cust-payment" value="${cust.paymentTerms || ''}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
+              <div>
+                <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Conditions de Paiement & Échéance</label>
+                <input type="text" id="cust-payment" value="${cust.paymentTerms || ''}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
+              </div>
             </div>
 
             <div class="p-3 border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/60 dark:bg-slate-800/40 rounded-xl space-y-3">
               <h4 class="font-extrabold text-xs uppercase tracking-wide text-slate-600 dark:text-slate-300 flex items-center gap-1"><i data-lucide="map-pin" class="w-4 h-4"></i>Coordonnées</h4>
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Personne de contact</label>
                   <input type="text" id="cust-contact-person" value="${SariUtils.escapeHtml(cust.contactPerson||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" />
@@ -360,6 +382,10 @@ const CustomersModule = {
                 <div>
                   <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Téléphone</label>
                   <input type="tel" id="cust-phone" value="${SariUtils.escapeHtml(cust.phone||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" placeholder="05 / 06 / 07 …" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Email</label>
+                  <input type="email" id="cust-email" value="${SariUtils.escapeHtml(cust.email||'')}" class="w-full px-3 py-2 border rounded bg-white dark:bg-slate-800" placeholder="contact@client.dz" />
                 </div>
                 <div>
                   <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Site web</label>
@@ -412,11 +438,15 @@ const CustomersModule = {
       countryCode:countryRecord.iso3,country:countryRecord.name?.fr||countryRecord.iso3,
       wilaya: countryRecord.iso3==='DZA' ? document.getElementById('cust-wilaya').value : '',
       taxId: document.getElementById('cust-tax').value.trim(),
+      nif: document.getElementById('cust-nif')?.value.trim()||'',
+      tradeRegisterNumber: document.getElementById('cust-rc')?.value.trim()||'',
+      taxArticle: document.getElementById('cust-tax-article')?.value.trim()||'',
       creditLimit: Number(document.getElementById('cust-credit').value),
       paymentTerms: document.getElementById('cust-payment').value.trim(),
       contactPerson: document.getElementById('cust-contact-person')?.value.trim()||'',
       phone: document.getElementById('cust-phone')?.value.trim()||'',
       website: document.getElementById('cust-website')?.value.trim()||'',
+      email: document.getElementById('cust-email')?.value.trim()||'',
       contactInfo: document.getElementById('cust-contact').value.trim(),
       notes: document.getElementById('cust-notes').value.trim(),
       logo: ImageDropzone.value('cust-logo',original.logo||''),

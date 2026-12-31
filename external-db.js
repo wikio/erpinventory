@@ -698,6 +698,29 @@ class ExternalDatabaseManager {
     this.columns.delete(`mysql:${table}`);
   }
 
+  /** Adds the customer fiscal/email columns (NIF, trade register, tax article, email) when missing. */
+  async ensureMySqlCustomerFiscalEmailColumns(connection) {
+    const table = this.tableFor('customers');
+    this.columns.delete(`mysql:${table}`);
+    const existing = (await this.mysqlColumns(connection, table)).map(column => column.name);
+    const definitions = [
+      ['nif', 'VARCHAR(30) NULL'],
+      ['trade_register_number', 'VARCHAR(60) NULL'],
+      ['tax_article', 'VARCHAR(80) NULL'],
+      ['email', 'VARCHAR(255) NULL']
+    ];
+    for (const [column, definition] of definitions) {
+      if (existing.includes(column)) continue;
+      try {
+        await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+        this.log?.('info', 'mysql.customers.column_added', `Colonne ${column} ajoutée à la table customers (fiscalité / email client)`, { table, column });
+      } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || error))) this.log?.('warn', 'mysql.customers.column_failed', `Ajout de la colonne ${column} impossible : la donnée restera dans IndexedDB`, { table, column, error: String(error?.message || error) });
+      }
+    }
+    this.columns.delete(`mysql:${table}`);
+  }
+
   async listRecords(storeName) {
     const table = this.tableFor(storeName);
     const type = this.publicConfig().type;
@@ -752,6 +775,7 @@ class ExternalDatabaseManager {
       }
       if (storeName === 'customers') {
         await this.ensureMySqlCustomerContactColumns(connection);
+        await this.ensureMySqlCustomerFiscalEmailColumns(connection);
       }
       await connection.beginTransaction();
       for (const record of records) {

@@ -123,7 +123,7 @@ describe('customer contact fields (contact person / phone / website)', () => {
     expect(customers).toContain('SariUtils.escapeHtml(c.phone)');
     expect(customers).toContain('SariUtils.escapeHtml(c.website)');
     expect(customers).toContain('!c.contactPerson&&!c.phone&&!c.website');
-    expect(customers).toContain("'contactPerson','phone','website','contactInfo'");
+    expect(customers).toContain("'contactPerson','phone','website','email','contactInfo'");
   });
 
   it('reuses the supplier labels translations and the generic 360° contact card', () => {

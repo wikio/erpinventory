@@ -820,4 +820,10 @@ ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `contact_person` VARCHAR(150) N
 ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `phone` VARCHAR(60) NULL;
 ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `website` VARCHAR(255) NULL;
 
+-- Customer fiscal profile + email (030), mirroring the supplier fiscal fields.
+ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `nif` VARCHAR(30) NULL;
+ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `trade_register_number` VARCHAR(60) NULL;
+ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `tax_article` VARCHAR(80) NULL;
+ALTER TABLE `customers` ADD COLUMN IF NOT EXISTS `email` VARCHAR(255) NULL;
+
 -- End of DDL Schema

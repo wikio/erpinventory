@@ -170,7 +170,7 @@ describe('supplier fiscal/contact — detail view, translations & MySQL sync', (
     }
     expect(phrases['Adresse']).toMatchObject({ ar: 'العنوان', en: 'Address' });
     expect(phrases['Site web']).toMatchObject({ ar: 'الموقع الإلكتروني', en: 'Website' });
-    expect(source('js/ui-copy.js')).toContain('uiCopyCatalogVersion===17');
+    expect(source('js/ui-copy.js')).toContain('uiCopyCatalogVersion===18');
   });
 
   it('persists the new fields to MySQL (migration 028, canonical schema, runtime auto-columns)', () => {
