@@ -90,6 +90,11 @@ describe('splash (loading page) configuration', () => {
     expect(css).toContain('#sari-boot-loader:before{content:none!important}');
     expect(css).toContain('.sari-boot-spinner');
     expect(css).toContain('[data-splash-animation="pulse-logo"]');
+    // Regression: the loader must never render a second name from a :before
+    // pseudo-element alongside the configured DOM title at first paint.
+    expect(index).not.toContain("#sari-boot-loader:before{content:'SARI'");
+    expect(index).toContain('#sari-boot-loader .sari-boot-title{position:absolute');
+    expect(css).not.toContain(".sari-boot-loader:before{content:'SARI'");
   });
 });
 describe('forced logo dimensions (CSS !important conflict removed)', () => {
