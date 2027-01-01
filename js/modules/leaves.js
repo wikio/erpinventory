@@ -18,7 +18,7 @@ const LeaveModule = {
   t(key, fallback) { return i18n.t(key, fallback); },
   isAdmin() { return auth.currentRole === 'admin'; },
   canWrite() { return this.isAdmin() && auth.can('leaves', 'edit'); },
-  currentEmployee() { return this.state.employees.find((employee) => employee.userId === auth.currentUser?.id); },
+  currentEmployee() { return this.state.employees.find((employee) => employee.id === auth.currentUser?.employeeId) || this.state.employees.find((employee) => employee.userId === auth.currentUser?.id); },
 
   async load() {
     const [employees, types, holidays, records, worked, payslips, salaryHistory, attendance, paymentTypes, settings, holidayConfig] = await Promise.all([
