@@ -64,3 +64,46 @@ describe('shared dialog forms (readable, responsive, charter-styled)', () => {
     }
   });
 });
+describe('user account form: autocomplete fields and consultation layout', () => {
+  const dialogs = () => source('js/dialogs.js');
+  const users = () => source('js/modules/users.js');
+  const styles = () => source('css/styles.css');
+
+  it('offers a reusable multiautocomplete field with chips synced to a hidden input', () => {
+    const dialogSource = dialogs();
+    expect(dialogSource).toContain("field.type === 'multiautocomplete'");
+    expect(dialogSource).toContain('initMultiAutocomplete(f.name)');
+    expect(dialogSource).toContain('addMultiTag(name,raw)');
+    expect(dialogSource).toContain('multiKeydown(event,name)');
+    expect(dialogSource).toContain('syncMultiField(name,');
+    expect(styles()).toContain('.multi-tags{display:flex');
+    expect(styles()).toContain('.multi-tag{');
+  });
+
+  it('uses autocomplete for the linked employee and multiautocomplete for specific permissions', () => {
+    const usersSource = users();
+    expect(usersSource).toContain("{name:'employeeId',label:this.t('linkedActiveEmployee','Employé actif lié'),type:'autocomplete',span:true");
+    expect(usersSource).toContain("{name:'permissionOverrides',label:this.t('specificPermissions','Permissions spécifiques'),type:'multiautocomplete',span:true");
+    expect(usersSource).toContain('options:permissionSuggestions');
+    // The payload still parses the comma-separated value coming from the hidden input.
+    expect(usersSource).toContain("permissionOverrides:values.permissionOverrides.split(',').map(value=>value.trim()).filter(Boolean)");
+  });
+
+  it('builds permission suggestions from roles, existing overrides and module wildcards', () => {
+    const usersSource = users();
+    expect(usersSource).toContain('(this.state.roles||[]).forEach(role=>(role.permissions||[]).forEach(permission=>set.add(String(permission))))');
+    expect(usersSource).toContain('set.add(`${module}.*`)');
+    expect(usersSource).toContain("set.add('*')");
+  });
+
+  it('separates consultation labels from values with block layout and adjusted sizes', () => {
+    const usersSource = users();
+    expect(usersSource).toContain('grid md:grid-cols-2 gap-x-6 gap-y-4');
+    expect(usersSource).toContain('block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1');
+    expect(usersSource).toContain('block text-sm font-semibold text-slate-800 break-words');
+    const viewStart = usersSource.indexOf('async viewUser(id)');
+    const viewBlock = usersSource.slice(viewStart, usersSource.indexOf('async batchAction', viewStart));
+    expect(viewBlock).not.toContain('<small>${this.t(');
+    expect(viewBlock).not.toContain('</small><b>');
+  });
+});

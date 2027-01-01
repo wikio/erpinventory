@@ -398,6 +398,14 @@ body.theme-dark .sari-table tbody tr:nth-child(even) {
 .sari-dialog-help svg { width:1rem; height:1rem; }
 .sari-dialog-hint { display:block; margin-top:.4rem; font-size:.8rem; font-weight:500; line-height:1.45; color:var(--color-text-muted); }
 .sari-dialog-card .doc-input { min-height:2.8rem; padding:.62rem .85rem; font-size:.95rem; line-height:1.4; border-color:#CBD5E1; border-radius:.65rem; margin-top:.45rem; }
+.managed-multiautocomplete{display:block;min-width:0}
+.multi-tags{display:flex;flex-wrap:wrap;gap:.4rem}
+.multi-tags:empty{display:none}
+.multi-tag{display:inline-flex;align-items:center;gap:.35rem;padding:.22rem .45rem .22rem .65rem;border-radius:999px;background:#e0f2fe;color:#075985;font-size:.8rem;font-weight:700;border:1px solid #bae6fd;line-height:1.2}
+.multi-tag-remove{display:inline-flex;align-items:center;justify-content:center;width:1.05rem;height:1.05rem;border-radius:999px;border:0;background:transparent;color:#0369a1;cursor:pointer;padding:0;margin:0}
+.multi-tag-remove svg{width:.72rem;height:.72rem}
+.managed-multiautocomplete .doc-input{margin-top:.45rem}
+.multi-tags:not(:empty)+.doc-input{margin-top:.55rem}
 .sari-dialog-card textarea.doc-input { min-height:6.5rem; resize:vertical; }
 .sari-dialog-card .doc-input::placeholder { color:var(--color-text-muted); opacity:.75; }
 .sari-dialog-card footer{display:flex;justify-content:flex-end;gap:.75rem;border-top:1px solid var(--color-border);padding-top:1.1rem;position:sticky;bottom:-1.4rem;background:var(--color-card);padding-bottom:.2rem}
