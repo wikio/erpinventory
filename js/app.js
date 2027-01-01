@@ -32,8 +32,35 @@ class SariApp {
     return this.initializeWorkspace();
   }
 
-  loadingMarkup(message = i18n?.t?.('loadingModule', 'Chargement du module') || 'Chargement du module') {
-    return `<div class="sari-grid-loader-wrap" role="status" aria-live="polite"><div class="sari-grid-loader" aria-hidden="true">${Array.from({length:9},(_,index)=>`<span style="--grid-index:${index}"></span>`).join('')}</div><p>${SariUtils.escapeHtml(message)}…</p></div>`;
+  splashConfigOf(settings = {}) {
+    const defaults={showLogo:true,title:'',subtitle:'',animation:'grid',transition:'fade',durationMs:450};
+    const c=settings.splashConfig||{};
+    const durationMs=Math.max(0,Math.min(2000,Number(c.durationMs ?? defaults.durationMs)||0));
+    return {...defaults,...c,durationMs};
+  }
+
+  loginConfigOf(settings = {}) {
+    const defaults={logoAlign:'start',showCountry:true,nameAlign:'start',showCompanyName:true,showCompanySubtitle:true};
+    const c=settings.loginConfig||{};
+    return {...defaults,...c};
+  }
+
+  splashAnimMarkup(animation = 'grid') {
+    const grid=`<div class="sari-grid-loader" data-splash-anim="grid" aria-hidden="true">${Array.from({length:9},(_,index)=>`<span style="--grid-index:${index}"></span>`).join('')}</div>`;
+    const spinner=`<div class="sari-boot-spinner" data-splash-anim="spinner" aria-hidden="true"></div>`;
+    const bars=`<div class="sari-boot-bars" data-splash-anim="bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>`;
+    return { grid, spinner, bars, markup: animation === 'spinner' ? spinner : animation === 'bars' ? bars : '' };
+  }
+
+  loadingMarkup(message = i18n?.t?.('loadingModule', 'Chargement du module') || 'Chargement du module', splash = false) {
+    if (!splash) return `<div class="sari-grid-loader-wrap" role="status" aria-live="polite"><div class="sari-grid-loader" aria-hidden="true">${Array.from({length:9},(_,index)=>`<span style="--grid-index:${index}"></span>`).join('')}</div><p>${SariUtils.escapeHtml(message)}…</p></div>`;
+    const sp=this.splashConfigOf(window.__sariSplash?{splashConfig:window.__sariSplash}:this.cachedBranding());
+    const cached=this.cachedBranding();
+    const titleText=sp.title||cached.companyName||'SARI';
+    const anim=this.splashAnimMarkup(sp.animation);
+    const animMarkup=sp.animation==='spinner'?anim.spinner:sp.animation==='bars'?anim.bars:sp.animation==='grid'?anim.grid:'';
+    const logoUrl=sp.showLogo===false?'':(cached.siteLogo||'');
+    return `<div class="sari-boot-title" data-sari-boot-title>${SariUtils.escapeHtml(titleText)}</div><div class="sari-grid-loader-wrap" role="status" aria-live="polite">${logoUrl?`<img class="sari-boot-logo" data-sari-boot-logo src="${SariUtils.escapeHtml(logoUrl)}" alt="Logo">`:''}${animMarkup}<p data-sari-boot-message>${SariUtils.escapeHtml(sp.subtitle||`${message}…`)}</p></div>`;
   }
 
   showBootLoader(reason='unspecified') {
@@ -44,15 +71,26 @@ class SariApp {
       loader.className = 'sari-boot-loader sari-grid-pattern';
       document.body.appendChild(loader);
     }
-    loader.innerHTML = this.loadingMarkup(i18n?.t?.('loadingModule', 'Ouverture de votre espace SARI') || 'Ouverture de votre espace SARI');
-    loader.classList.remove('hidden', 'sari-boot-hidden');
+    loader.innerHTML = this.loadingMarkup(i18n?.t?.('loadingModule', 'Ouverture de votre espace SARI') || 'Ouverture de votre espace SARI', true);
+    const sp=this.splashConfigOf(window.__sariSplash?{splashConfig:window.__sariSplash}:this.cachedBranding());
+    loader.setAttribute('data-splash-animation', sp.animation||'grid');
+    loader.style.setProperty('--splash-duration', `${sp.durationMs}ms`);
+    loader.classList.remove('hidden', 'sari-boot-hidden', 'sari-boot-exit-fade', 'sari-boot-exit-zoom', 'sari-boot-exit-slide');
     loader.dataset.reason=reason;
     console.info('[SARI Startup] Écran de chargement affiché', {reason});
   }
 
   hideBootLoader(reason='workspace-ready') {
     const loader=document.getElementById('sari-boot-loader');
-    if(loader){loader.classList.add('sari-boot-hidden');setTimeout(()=>loader.classList.add('hidden'),380);}
+    if(loader){
+      const sp=this.splashConfigOf(window.__sariSplash?{splashConfig:window.__sariSplash}:this.cachedBranding());
+      loader.style.setProperty('--splash-duration', `${sp.durationMs}ms`);
+      const exitClass=sp.transition==='zoom'?'sari-boot-exit-zoom':sp.transition==='slide'?'sari-boot-exit-slide':sp.transition==='none'?'':'sari-boot-exit-fade';
+      loader.classList.remove('sari-boot-exit-fade','sari-boot-exit-zoom','sari-boot-exit-slide','sari-boot-hidden');
+      if(exitClass)loader.classList.add(exitClass);else loader.classList.add('sari-boot-hidden');
+      const wait=sp.transition==='none'?0:Math.max(0,sp.durationMs);
+      setTimeout(()=>{loader.classList.add('hidden');loader.classList.remove('sari-boot-exit-fade','sari-boot-exit-zoom','sari-boot-exit-slide','sari-boot-hidden');},wait);
+    }
     console.info('[SARI Startup] Écran de chargement masqué', {reason,wasPresent:Boolean(loader),previousReason:loader?.dataset.reason||''});
   }
 
@@ -173,13 +211,49 @@ class SariApp {
     });
     document.querySelectorAll('[data-sari-default-logo]').forEach(fallback=>fallback.classList.toggle('hidden',Boolean(logo)));
     const loginInner=document.getElementById('login-brand-inner');
-    if(loginInner){const placement=lc.login.placement||'side';loginInner.style.flexDirection=placement==='above'?'column':placement==='below'?'column-reverse':'row';loginInner.style.alignItems=placement==='side'?'center':'flex-start';}
+    const lg=this.loginConfigOf(has('loginConfig')&&settings.loginConfig?settings:(cached.loginConfig?{loginConfig:cached.loginConfig}:settings));
+    const sp=this.splashConfigOf(has('splashConfig')&&settings.splashConfig?settings:(cached.splashConfig?{splashConfig:cached.splashConfig}:settings));
+    window.__sariSplash=sp;
+    if(loginInner){
+      const placement=lc.login.placement||'side';
+      loginInner.style.flexDirection=placement==='above'?'column':placement==='below'?'column-reverse':'row';
+      const logoAlign=['start','center','end'].includes(lg.logoAlign)?lg.logoAlign:'start';
+      if(placement==='side'){
+        loginInner.style.alignItems='center';
+        const outer=document.getElementById('login-brand-outer');
+        if(outer)outer.style.justifyContent=logoAlign==='center'?'center':logoAlign==='end'?'flex-end':'space-between';
+      }else{
+        loginInner.style.alignItems=logoAlign==='center'?'center':logoAlign==='end'?'flex-end':'flex-start';
+        const outer=document.getElementById('login-brand-outer');
+        if(outer)outer.style.justifyContent='space-between';
+      }
+    }
+    const countryBadge=document.getElementById('login-country-badge');
+    if(countryBadge)countryBadge.style.display=lg.showCountry===false?'none':'';
+    const loginName=document.getElementById('login-company-name');
+    if(loginName)loginName.style.display=lg.showCompanyName===false?'none':'';
+    const loginSubtitle=document.getElementById('login-company-subtitle');
+    if(loginSubtitle)loginSubtitle.style.display=lg.showCompanySubtitle===false?'none':'';
+    const loginText=document.getElementById('login-brand-text');
+    if(loginText)loginText.style.textAlign=['start','center','end'].includes(lg.nameAlign)?lg.nameAlign:'start';
+    const bootLoader=document.getElementById('sari-boot-loader');
+    if(bootLoader){
+      bootLoader.setAttribute('data-splash-animation',sp.animation||'grid');
+      bootLoader.style.setProperty('--splash-duration',`${sp.durationMs}ms`);
+      const bootTitle=bootLoader.querySelector('[data-sari-boot-title]');
+      if(bootTitle)bootTitle.textContent=sp.title||companyName;
+      const bootMessage=bootLoader.querySelector('[data-sari-boot-message]');
+      if(bootMessage&&sp.subtitle)bootMessage.textContent=sp.subtitle;
+      const bootLogo=bootLoader.querySelector('[data-sari-boot-logo]');
+      if(bootLogo){if(logo&&sp.showLogo!==false){bootLogo.src=logo;bootLogo.classList.remove('hidden');}else bootLogo.classList.add('hidden');}
+      bootLoader.querySelectorAll('[data-splash-anim]').forEach(el=>el.classList.toggle('hidden',el.getAttribute('data-splash-anim')!==(sp.animation||'grid')));
+    }
     const faviconDataUrl=(has('faviconDataUrl')&&settings.faviconDataUrl)||cached.faviconDataUrl||'',appleTouchDataUrl=(has('appleTouchIconDataUrl')&&settings.appleTouchIconDataUrl)||cached.appleTouchIconDataUrl||'';
     const favicon=document.getElementById('sari-favicon'),apple=document.getElementById('sari-apple-touch-icon'),defaultIcon='/assets/icon-192.svg';
     if(favicon){favicon.href=faviconDataUrl||logo||defaultIcon;favicon.type=(faviconDataUrl||logo).startsWith('data:image/png')?'image/png':(faviconDataUrl||logo).startsWith('data:image/jpeg')?'image/jpeg':(faviconDataUrl||logo).startsWith('data:image/webp')?'image/webp':'image/svg+xml';}
     if(apple)apple.href=appleTouchDataUrl||faviconDataUrl||logo||defaultIcon;
     if(logo)localStorage.setItem('sari_site_logo',logo);else localStorage.removeItem('sari_site_logo');
-    try{localStorage.setItem('sari_branding_identity',JSON.stringify({siteLogo:logo,companyName,companySubtitle,logoConfig:lc,faviconDataUrl,appleTouchIconDataUrl:appleTouchDataUrl,updatedAt:Date.now()}));}catch(error){/* quota: branding still applied for this session */}
+    try{localStorage.setItem('sari_branding_identity',JSON.stringify({siteLogo:logo,companyName,companySubtitle,logoConfig:lc,loginConfig:lg,splashConfig:sp,faviconDataUrl,appleTouchIconDataUrl:appleTouchDataUrl,updatedAt:Date.now()}));}catch(error){/* quota: branding still applied for this session */}
     const values = {'login-company-name':companyName,'login-company-subtitle':companySubtitle,'header-company-name':companyName,'header-company-subtitle':companySubtitle,'sidebar-company-name':companyName,'footer-company-name':companyName,'sidebar-company-nif':settings.nif,'sidebar-company-address':settings.address,'footer-company-address':settings.address};
     for (const [id,value] of Object.entries(values)){const element=document.getElementById(id);if(element&&value){element.textContent=value;if(['login-company-name','login-company-subtitle','header-company-name','header-company-subtitle'].includes(id))element.title=String(value);}}
     document.title=`${companyName} — ${companySubtitle}`;

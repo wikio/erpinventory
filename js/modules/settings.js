@@ -832,7 +832,7 @@ const SettingsModule = {
     if(tab==='barcodeLabels'){const cfg=this.state.barcodeLabelSettings||{};const toggles=[['showProductName','Nom produit'],['showSku','SKU'],['showCategory','Catégorie'],['showLot','Lot'],['showExpiry','Péremption'],['showCertification','Certification'],['showWarehouse','Dépôt'],['showPrice','Prix'],['showOrigin','Origine'],['showBarcode','Code-barres'],['showQr','QR code'],['includeHash','Clé hashée dans le QR']];const pattern=cfg.qrPattern||'http://sari-systeme.com/verification/{code}/{hash}';const preview=SariUtils.buildVerificationUrl(pattern,{code:'SARI-PRO03-00001',sku:'PRO03',barcode:'3614271000101',hash:'A1B2C3',numericId:9});return `<form onsubmit="SettingsModule.saveBarcodeSettings(event)" class="sari-tile p-6"><header class="border-b pb-4"><h3 class="font-extrabold text-lg">Configuration de l’étiquette code-barres</h3><p class="text-xs text-slate-500">Choisissez les informations visibles et le contenu de vérification QR.</p></header><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-5">${toggles.map(([field,label])=>`<label class="flex items-center justify-between p-3 border rounded-xl"><span>${label}</span><input type="checkbox" id="barcode-${field}" ${cfg[field]?'checked':''}></label>`).join('')}</div><label class="doc-label mt-4">Nom de configuration<input id="barcode-config-name" class="doc-input" value="${SariUtils.escapeHtml(cfg.name||i18n.t('standardProductLabel','Étiquette produit standard'))}"></label><div class="mt-5 p-4 border rounded-xl bg-slate-50 dark:bg-slate-800"><b>Contenu QR — modèle d’URL configurable</b><p class="text-xs text-slate-500">${i18n.t('barcodeDescription','Utilisez les variables {code} (référence), {sku}, {barcode}, {hash} (clé hashée) et {id}. La clé hashée n’est ajoutée que si l’option « Clé hashée dans le QR » est cochée.')}</p><input id="barcode-qr-pattern" class="doc-input mt-2 font-mono-tech" value="${SariUtils.escapeHtml(pattern)}" oninput="SettingsModule.previewQrPattern(this.value)"><p class="text-[10px] text-slate-400 mt-1">Aperçu : <code id="barcode-qr-preview">${SariUtils.escapeHtml(preview)}</code></p></div><button class="sari-btn px-5 py-2 mt-5 bg-sari-blue text-white">Enregistrer la configuration</button></form>`;}
 
     if (tab === 'branding') {
-      return `<div class="grid md:grid-cols-2 gap-5"><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('applicationLogo','Logo de l’application')}</h3><p class="text-xs text-slate-500">Utilisé dans l’en-tête et l’espace collaborateur.</p>${this.logoUploader('siteLogo','logo-site-preview',s.siteLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('financialDocumentsLogo','Logo des documents financiers')}</h3><p class="text-xs text-slate-500">${i18n.t('financialLogoDescription','Logo indépendant pour les factures, devis, commandes et bons de livraison. Utilisé dans l’en-tête et l’espace collaborateur.')}</p>${this.logoUploader('documentLogo','logo-document-preview',s.documentLogo)}</section></div>${this.logoConfigSections()}`;
+      return `<div class="grid md:grid-cols-2 gap-5"><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('applicationLogo','Logo de l’application')}</h3><p class="text-xs text-slate-500">Utilisé dans l’en-tête et l’espace collaborateur.</p>${this.logoUploader('siteLogo','logo-site-preview',s.siteLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('financialDocumentsLogo','Logo des documents financiers')}</h3><p class="text-xs text-slate-500">${i18n.t('financialLogoDescription','Logo indépendant pour les factures, devis, commandes et bons de livraison. Utilisé dans l’en-tête et l’espace collaborateur.')}</p>${this.logoUploader('documentLogo','logo-document-preview',s.documentLogo)}</section></div>${this.logoConfigSections()}${this.loginSplashSections()}`;
     }
 
     if (tab === 'financeAdmin') {
@@ -1188,6 +1188,91 @@ const SettingsModule = {
   selectLogo(file,field,previewId){if(!file||!file.type.startsWith('image/'))return app.showToast('Sélectionnez une image valide.','error');if(file.size>2*1024*1024)return app.showToast('Le logo ne doit pas dépasser 2 Mo.','error');const reader=new FileReader();reader.onload=async()=>{document.getElementById(previewId).src=reader.result;this.state.settings[field]=reader.result;await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);app.showToast('Logo enregistré.','success');};reader.readAsDataURL(file);},
   async removeLogo(field){this.state.settings[field]='';await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);this.render();},
   applyBranding(settings=this.state.settings){window.app?.applyBranding?.(settings);},
+  loginConfig() {
+    const defaults = { logoAlign: 'start', showCountry: true, nameAlign: 'start', showCompanyName: true, showCompanySubtitle: true };
+    return { ...defaults, ...(this.state.settings?.loginConfig || {}) };
+  },
+  splashConfig() {
+    const defaults = { showLogo: true, title: '', subtitle: '', animation: 'grid', transition: 'fade', durationMs: 450 };
+    return { ...defaults, ...(this.state.settings?.splashConfig || {}) };
+  },
+  loginSplashSections() {
+    const lg = this.loginConfig(); const sp = this.splashConfig();
+    const alignOpts = (current) => [['start', i18n.t('alignStart', 'Début (gauche)')], ['center', i18n.t('alignCenter', 'Centré')], ['end', i18n.t('alignEnd', 'Fin (droite)')]].map(([v, l]) => `<option value="${v}" ${current === v ? 'selected' : ''}>${l}</option>`).join('');
+    const check = (id, label, checked) => `<label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''} class="w-4 h-4 accent-[#009cc5]">${label}</label>`;
+    return `<section class="sari-tile p-6 mt-5">
+      <h3 class="font-extrabold text-lg">${i18n.t('loginConfigTitle', 'Page de connexion : alignements et affichages')}</h3>
+      <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-3 mt-4">
+        <label class="doc-label">${i18n.t('logoAlignWord', 'Alignement du logo')}<select id="logo-login-align" class="doc-input mt-1">${alignOpts(lg.logoAlign)}</select></label>
+        <label class="doc-label">${i18n.t('nameAlignWord', 'Alignement du nom et de la description')}<select id="logo-login-name-align" class="doc-input mt-1">${alignOpts(lg.nameAlign)}</select></label>
+        <div class="space-y-2 pt-5">
+          ${check('logo-login-show-country', i18n.t('showCountryWord', 'Afficher le pays (badge)'), lg.showCountry !== false)}
+          ${check('logo-login-show-name', i18n.t('showCompanyNameWord', 'Afficher le nom de l’entreprise'), lg.showCompanyName !== false)}
+          ${check('logo-login-show-subtitle', i18n.t('showCompanySubtitleWord', 'Afficher la description'), lg.showCompanySubtitle !== false)}
+        </div>
+      </div>
+      <div class="flex justify-end mt-4"><button onclick="SettingsModule.saveLoginConfig()" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs"><i data-lucide="save" class="w-4 h-4"></i>${i18n.t('saveLoginConfig', 'Enregistrer la configuration de connexion')}</button></div>
+    </section>
+
+    <section class="sari-tile p-6 mt-5">
+      <h3 class="font-extrabold text-lg">${i18n.t('splashConfigTitle', 'Page de chargement (splash)')}</h3>
+      <p class="text-xs text-slate-500 mt-1">${i18n.t('splashConfigHelp', 'Textes, logo, animation et transition affichés avant la page de connexion ou la première page. Appliqués dès la première peinture grâce au cache local.')}</p>
+      <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-3 mt-4">
+        <label class="doc-label">${i18n.t('splashTitleWord', 'Nom affiché')}<input type="text" id="splash-title" value="${SariUtils.escapeHtml(sp.title || '')}" class="doc-input mt-1" placeholder="${i18n.t('splashTitlePlaceholder', 'Nom de l’entreprise (par défaut)') }"></label>
+        <label class="doc-label">${i18n.t('splashSubtitleWord', 'Texte de chargement')}<input type="text" id="splash-subtitle" value="${SariUtils.escapeHtml(sp.subtitle || '')}" class="doc-input mt-1" placeholder="${i18n.t('splashSubtitlePlaceholder', 'Ouverture de votre espace…') }"></label>
+        <div class="pt-5">${check('splash-show-logo', i18n.t('splashShowLogo', 'Afficher le logo'), sp.showLogo !== false)}</div>
+        <label class="doc-label">${i18n.t('splashAnimationWord', 'Animation')}<select id="splash-animation" class="doc-input mt-1">
+          <option value="grid" ${sp.animation === 'grid' ? 'selected' : ''}>${i18n.t('animGrid', 'Grille 3×3')}</option>
+          <option value="spinner" ${sp.animation === 'spinner' ? 'selected' : ''}>${i18n.t('animSpinner', 'Anneau tournant')}</option>
+          <option value="bars" ${sp.animation === 'bars' ? 'selected' : ''}>${i18n.t('animBars', 'Barres')}</option>
+          <option value="pulse-logo" ${sp.animation === 'pulse-logo' ? 'selected' : ''}>${i18n.t('animPulseLogo', 'Logo pulsant')}</option>
+          <option value="none" ${sp.animation === 'none' ? 'selected' : ''}>${i18n.t('animNone', 'Aucune')}</option></select></label>
+        <label class="doc-label">${i18n.t('splashTransitionWord', 'Transition de sortie')}<select id="splash-transition" class="doc-input mt-1">
+          <option value="fade" ${sp.transition === 'fade' ? 'selected' : ''}>${i18n.t('transFade', 'Fondu')}</option>
+          <option value="zoom" ${sp.transition === 'zoom' ? 'selected' : ''}>${i18n.t('transZoom', 'Zoom')}</option>
+          <option value="slide" ${sp.transition === 'slide' ? 'selected' : ''}>${i18n.t('transSlide', 'Glissement vertical')}</option>
+          <option value="none" ${sp.transition === 'none' ? 'selected' : ''}>${i18n.t('transNone', 'Aucune (instantanée)')}</option></select></label>
+        <label class="doc-label">${i18n.t('splashDurationWord', 'Durée de la transition (ms)')}<input type="number" min="0" max="2000" step="50" id="splash-duration" value="${sp.durationMs ?? 450}" class="doc-input mt-1"></label>
+      </div>
+      <div class="flex justify-end mt-4"><button onclick="SettingsModule.saveSplashConfig()" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs"><i data-lucide="save" class="w-4 h-4"></i>${i18n.t('saveSplashConfig', 'Enregistrer la page de chargement')}</button></div>
+    </section>`;
+  },
+  async saveLoginConfig() {
+    const cur = this.loginConfig();
+    const val = (id) => document.getElementById(id)?.value ?? '';
+    const chk = (id, fallback) => { const el = document.getElementById(id); return el ? Boolean(el.checked) : fallback; };
+    this.state.settings.loginConfig = {
+      logoAlign: ['start', 'center', 'end'].includes(val('logo-login-align')) ? val('logo-login-align') : cur.logoAlign,
+      nameAlign: ['start', 'center', 'end'].includes(val('logo-login-name-align')) ? val('logo-login-name-align') : cur.nameAlign,
+      showCountry: chk('logo-login-show-country', cur.showCountry !== false),
+      showCompanyName: chk('logo-login-show-name', cur.showCompanyName !== false),
+      showCompanySubtitle: chk('logo-login-show-subtitle', cur.showCompanySubtitle !== false)
+    };
+    await sariDB.save('settings', this.state.settings);
+    this.applyBranding(this.state.settings);
+    app.showToast(i18n.t('loginConfigSaved', 'Configuration de la page de connexion enregistrée.'), 'success');
+  },
+  async saveSplashConfig() {
+    const cur = this.splashConfig();
+    const val = (id) => document.getElementById(id)?.value ?? '';
+    const chk = (id, fallback) => { const el = document.getElementById(id); return el ? Boolean(el.checked) : fallback; };
+    const animations = ['grid', 'spinner', 'bars', 'pulse-logo', 'none'];
+    const transitions = ['fade', 'zoom', 'slide', 'none'];
+    this.state.settings.splashConfig = {
+      showLogo: chk('splash-show-logo', cur.showLogo !== false),
+      title: String(document.getElementById('splash-title') ? val('splash-title') : cur.title || '').trim(),
+      subtitle: String(document.getElementById('splash-subtitle') ? val('splash-subtitle') : cur.subtitle || '').trim(),
+      animation: animations.includes(val('splash-animation')) ? val('splash-animation') : cur.animation,
+      transition: transitions.includes(val('splash-transition')) ? val('splash-transition') : cur.transition,
+      durationMs: Math.max(0, Math.min(2000, Number(val('splash-duration')) || 0))
+    };
+    window.__sariSplash = this.state.settings.splashConfig;
+    await sariDB.save('settings', this.state.settings);
+    this.applyBranding(this.state.settings);
+    app.showToast(i18n.t('splashConfigSaved', 'Page de chargement enregistrée.'), 'success');
+    this.render();
+  },
+
   defaultLogoConfig() {
     return { header: { width: 28, height: 28, shape: 'rounded', radius: 14, background: 'transparent', backgroundColor: '#009cc5', padding: 2 }, login: { width: 64, height: 64, shape: 'none', radius: 16, background: 'transparent', backgroundColor: '#ffffff', padding: 4, placement: 'side' }, colorReplace: { enabled: false, source: '#ffffff', tolerance: 28, replacement: '#000000', alpha: 0 }, favicon: true };
   },

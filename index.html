@@ -67,11 +67,39 @@
   <!-- Écran de chargement animé initial : présent dès la première peinture (CSS critique
        inline ci-dessus), repris ensuite par showBootLoader/hideBootLoader de l'application. -->
   <div id="sari-boot-loader" class="sari-boot-loader sari-grid-pattern" role="status" aria-live="polite">
+    <div class="sari-boot-title" data-sari-boot-title>SARI</div>
     <div class="sari-grid-loader-wrap">
-      <div class="sari-grid-loader" aria-hidden="true"><span style="--grid-index:0"></span><span style="--grid-index:1"></span><span style="--grid-index:2"></span><span style="--grid-index:3"></span><span style="--grid-index:4"></span><span style="--grid-index:5"></span><span style="--grid-index:6"></span><span style="--grid-index:7"></span><span style="--grid-index:8"></span></div>
+      <img class="sari-boot-logo hidden" data-sari-boot-logo alt="Logo" />
+      <div class="sari-grid-loader" data-splash-anim="grid" aria-hidden="true"><span style="--grid-index:0"></span><span style="--grid-index:1"></span><span style="--grid-index:2"></span><span style="--grid-index:3"></span><span style="--grid-index:4"></span><span style="--grid-index:5"></span><span style="--grid-index:6"></span><span style="--grid-index:7"></span><span style="--grid-index:8"></span></div>
+      <div class="sari-boot-spinner hidden" data-splash-anim="spinner" aria-hidden="true"></div>
+      <div class="sari-boot-bars hidden" data-splash-anim="bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       <p data-sari-boot-message>Ouverture de votre espace SARI…</p>
     </div>
   </div>
+  <script>
+    // Écran de chargement personnalisé (Paramètres > Logos) appliqué dès la première
+    // peinture depuis le cache local, avant le chargement des modules.
+    (function () {
+      try {
+        var cached = JSON.parse(localStorage.getItem('sari_branding_identity') || '{}');
+        var sp = cached.splashConfig || {};
+        window.__sariSplash = sp;
+        var l = document.getElementById('sari-boot-loader');
+        if (!l) return;
+        var duration = Math.max(0, Math.min(2000, Number(sp.durationMs) || 450));
+        l.style.setProperty('--splash-duration', duration + 'ms');
+        var t = l.querySelector('[data-sari-boot-title]');
+        if (t && (sp.title || cached.companyName)) t.textContent = sp.title || cached.companyName;
+        var m = l.querySelector('[data-sari-boot-message]');
+        if (m && sp.subtitle) m.textContent = sp.subtitle;
+        var logo = l.querySelector('[data-sari-boot-logo]');
+        if (logo && cached.siteLogo && sp.showLogo !== false) { logo.src = cached.siteLogo; logo.classList.remove('hidden'); }
+        var anim = sp.animation || 'grid';
+        l.setAttribute('data-splash-animation', anim);
+        l.querySelectorAll('[data-splash-anim]').forEach(function (el) { el.classList.toggle('hidden', el.getAttribute('data-splash-anim') !== anim); });
+      } catch (e) { /* loader par défaut conservé */ }
+    })();
+  </script>
   <script>
     window.__sariBootFailsafe = setTimeout(function () {
       var l = document.getElementById('sari-boot-loader');
@@ -87,14 +115,14 @@
     <div class="min-h-full flex items-center justify-center p-4 sm:p-8">
       <div class="auth-card w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
         <div class="auth-card-header px-7 pt-7 pb-6 text-white">
-          <div class="flex items-center justify-between mb-8">
+          <div id="login-brand-outer" class="flex items-center justify-between mb-8">
             <div id="login-brand-inner" class="flex items-center gap-3">
               <div id="login-logo-box" class="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                 <img id="sari-login-logo" data-sari-site-logo class="hidden w-9 h-9 object-contain" alt="Logo SARI" /><svg data-sari-default-logo class="w-7 h-7 text-white" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true"><path d="M216 128h80v88h88v80h-88v88h-80v-88h-88v-80h88z"/></svg>
               </div>
               <div id="login-brand-text"><div id="login-company-name" class="font-black tracking-tight">SARI SYSTÈME</div><div id="login-company-subtitle" class="text-[10px] text-cyan-100 uppercase tracking-widest">Distribution Matériel Médical & Consommables</div></div>
             </div>
-            <span class="text-[10px] font-bold px-2 py-1 rounded-full bg-lime-300 text-slate-900">ALGÉRIE</span>
+            <span id="login-country-badge" class="text-[10px] font-bold px-2 py-1 rounded-full bg-lime-300 text-slate-900">ALGÉRIE</span>
           </div>
           <h1 id="login-title" class="text-2xl font-extrabold tracking-tight">Bienvenue</h1>
           <p class="text-sm text-cyan-100 mt-1">Connectez-vous pour accéder à votre espace ERP.</p>

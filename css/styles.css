@@ -886,3 +886,23 @@ body{font-size:max(14px,1rem)}label,.doc-label{font-size:max(14px,.8125rem)}.sar
    the actions row is masked once scrolling stops away from the initial position. */
 .sari-topbar{position:sticky;top:0}
 @media(max-width:640px){.sari-topbar.topbar-condensed .topbar-actions{display:none!important}.sari-topbar.topbar-condensed{row-gap:0}}
+
+/* Splash / boot loader: configurable title (DOM instead of :before), logo,
+   animation variants and exit transition. */
+#sari-boot-loader:before{content:none!important}
+#sari-boot-loader{transition:opacity var(--splash-duration,450ms) ease,transform var(--splash-duration,450ms) ease}
+#sari-boot-loader.sari-boot-exit-fade{opacity:0}
+#sari-boot-loader.sari-boot-exit-zoom{opacity:0;transform:scale(1.07)}
+#sari-boot-loader.sari-boot-exit-slide{opacity:0;transform:translateY(-26px)}
+.sari-boot-title{position:absolute;top:20%;left:0;right:0;text-align:center;font-family:Arial,sans-serif;font-size:clamp(2rem,10vw,5rem);font-weight:950;letter-spacing:.12em;color:#fff;text-shadow:0 8px 30px rgba(0,0,0,.18)}
+.sari-boot-logo{width:96px;height:96px;object-fit:contain}
+#sari-boot-loader .hidden{display:none!important}
+.sari-boot-spinner{width:54px;height:54px;border-radius:50%;border:5px solid rgba(255,255,255,.25);border-top-color:#ebb51a;animation:sariBootSpin 1s linear infinite}
+@keyframes sariBootSpin{to{transform:rotate(360deg)}}
+.sari-boot-bars{display:flex;align-items:flex-end;gap:.35rem;height:54px}
+.sari-boot-bars span{width:.7rem;height:100%;border-radius:4px;background:linear-gradient(180deg,#ffd34d,#ebb51a);transform-origin:bottom;animation:sariBootBars .9s ease-in-out infinite}
+.sari-boot-bars span:nth-child(2){animation-delay:.15s}.sari-boot-bars span:nth-child(3){animation-delay:.3s}.sari-boot-bars span:nth-child(4){animation-delay:.45s}
+@keyframes sariBootBars{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+#sari-boot-loader[data-splash-animation="pulse-logo"] .sari-boot-logo{animation:sariBootPulseLogo 1.6s ease-in-out infinite}
+@keyframes sariBootPulseLogo{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@media (prefers-reduced-motion:reduce){.sari-boot-spinner,.sari-boot-bars span,#sari-boot-loader[data-splash-animation="pulse-logo"] .sari-boot-logo{animation:none}}
