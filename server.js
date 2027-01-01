@@ -251,6 +251,20 @@ function readJson(req, maxBytes = 10 * 1024 * 1024) {
 }
 
 function escapeHtml(value = '') { return String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;'); }
+// Collapse duplicate slashes and '.'/'..' segments BEFORE any routing or
+// static-path protection runs. Without this, requests such as
+// '//.runtime/auth-vault.json' or '/x/../.runtime/auth-vault.json' slipped past
+// the sensitive-path blocklist (which expects a leading dot segment) while
+// path.resolve() still served the protected file (no-dist fallback mode).
+function normalizeUrlPath(value) {
+  const segments = [];
+  for (const segment of String(value || '').replace(/\\/g, '/').split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') { segments.pop(); continue; }
+    segments.push(segment);
+  }
+  return '/' + segments.join('/');
+}
 function requestBaseUrl(req) { const protocol=(req.headers['x-forwarded-proto']||'http').split(',')[0];return `${protocol}://${req.headers.host}`; }
 function applyEmailPlaceholders(value, replacements) { return String(value||'').replace(/\{(qr_password_link|qr_activation_link|name|email|message)\}/g,(_match,key)=>replacements[key]??''); }
 async function qrLinkBlock(link, language='fr') {
@@ -529,6 +543,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(400, { 'Content-Type': 'text/plain' });
     return res.end('400 Bad Request');
   }
+  pathname = normalizeUrlPath(pathname);
   if(pathname.startsWith('/media/public/'))return servePublicMedia(req,res,pathname);
   if (pathname.startsWith(integrationBasePath + '/') || pathname === '/api/integration/endpoints') {
     res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, DELETE, OPTIONS');
@@ -537,7 +552,7 @@ const server = http.createServer(async (req, res) => {
   const stateChanging=!['GET','HEAD','OPTIONS'].includes(req.method||'GET');
   if(pathname.startsWith('/api/')&&stateChanging&&!bearerToken(req)&&!isTrustedBrowserRequest(req))return json(res,403,{error:'Cross-site request rejected',code:'CSRF_REJECTED'});
   if (pathname.startsWith('/api/')) return handleApi(req, res, pathname);
-  const sensitiveStaticPath=/^\/(?:\.|GED(?:\/|$)|content(?:\/|$)|secure(?:\/|$)|scripts(?:\/|$)|sql(?:\/|$)|tests?(?:\/|$)|e2e(?:\/|$)|docs(?:\/|$)|node_modules(?:\/|$)|auth-vault\.js$|smtp-service\.js$|email-template-service\.js$|server\.js$|external-db\.js$|file-content\.js$|storage-paths\.js$|package(?:-lock)?\.json$|.*\.(?:config\.[cm]?[jt]s|env|log|sql)$)/i;
+  const sensitiveStaticPath=/^\/(?:\.|GED(?:\/|$)|content(?:\/|$)|secure(?:\/|$)|\.runtime(?:\/|$)|src(?:\/|$)|scripts(?:\/|$)|sql(?:\/|$)|tests?(?:\/|$)|e2e(?:\/|$)|docs(?:\/|$)|node_modules(?:\/|$)|auth-vault\.js$|load-env\.js$|smtp-service\.js$|email-template-service\.js$|server\.js$|external-db\.js$|file-content\.js$|storage-paths\.js$|package(?:-lock)?\.json$|.*\.(?:config\.[cm]?[jt]s|env|log|sql)$)/i;
   if (sensitiveStaticPath.test(pathname)) { res.writeHead(404,{'Content-Type':'text/plain'});return res.end('404 File Not Found'); }
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405, { Allow: 'GET, HEAD' });
