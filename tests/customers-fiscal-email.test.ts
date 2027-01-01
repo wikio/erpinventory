@@ -155,13 +155,13 @@ describe('customer fiscal section + email (like suppliers)', () => {
     expect(source('js/modules/suppliers.js')).toContain("Partner360.open('supplier',id)");
   });
 
-  it('no longer carries the removed free-text fiscal label (UI copy catalog v18)', () => {
+  it('no longer carries the removed free-text fiscal label (UI copy catalog v19)', () => {
     const context = vm.createContext({ console }) as AnyModule;
     context.window = context;
     vm.runInContext('var UICopy = { phrases: {} };', context);
     vm.runInContext(stripExport('js/module-translations.js'), context);
     expect(context.UICopy.phrases['Précisions fiscales (texte libre)']).toBeUndefined();
-    expect(source('js/ui-copy.js')).toContain('uiCopyCatalogVersion===18');
+    expect(source('js/ui-copy.js')).toContain('uiCopyCatalogVersion===19');
   });
 
   it('persists fiscal/email to MySQL (migration 030, canonical schema, runtime auto-columns)', () => {

@@ -330,15 +330,15 @@ const ReportsModule = {
             <h3 class="text-2xl font-extrabold font-mono-tech text-sari-amber mt-1">${i18n.formatCurrency(totImport)}</h3>
           </div>
           <div class="sari-tile p-4 border-l-4 border-l-sari-lime">
-            <p class="text-xs text-slate-500 font-bold uppercase">Marge Nette Estimée (~24%)</p>
+            <p class="text-xs text-slate-500 font-bold uppercase">${i18n.t('netMarginEstimated','Marge Nette Estimée (~24%)')}</p>
             <h3 class="text-2xl font-extrabold font-mono-tech text-sari-lime-dark mt-1">${i18n.formatCurrency(netEst)}</h3>
           </div>
         </div>
 
         <div class="sari-tile p-5">
-          <h3 class="font-bold text-base text-slate-900 dark:text-white mb-3">Synthèse Financière & Sourcing Algérie</h3>
+          <h3 class="font-bold text-base text-slate-900 dark:text-white mb-3">${i18n.t('reportsSynthesisTitle','Synthèse Financière & Sourcing Algérie')}</h3>
           <p class="text-sm text-slate-600 dark:text-slate-300">
-            Les estimations de marge bénéficiaire intègrent à la fois les approvisionnements directs importés au Port d'Alger (Incoterms CIF/FOB) et les achats locaux auprès de grossistes nationaux. Le taux moyen d'imposition applicable (TVA) est de 19%.
+            ${i18n.t('profitMarginNote','Les estimations de marge bénéficiaire intègrent à la fois les approvisionnements directs importés au Port d’Alger (Incoterms CIF/FOB) et les achats locaux auprès de grossistes nationaux. Le taux moyen d’imposition applicable (TVA) est de 19%.')}
           </p>
         </div>
       </div>

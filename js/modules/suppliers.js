@@ -37,7 +37,7 @@ const SuppliersModule = {
               ${i18n.t('suppliers')}
             </h2>
             <p class="text-xs md:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-              Gestion des fabricants internationaux, distributeurs algériens, Incoterms (FOB/CIF/DDP) et conformité ISO/CE.
+              ${i18n.t('suppliersSubtitle','Gestion des fabricants internationaux, distributeurs algériens, Incoterms (FOB/CIF/DDP) et conformité ISO/CE.')}
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -456,7 +456,7 @@ const SuppliersModule = {
             <div>
               <span class="text-xs font-bold text-sari-blue uppercase">Outil d'Aide à la Décision SARI</span>
               <h3 class="font-extrabold text-lg text-slate-900 dark:text-white">
-                Comparateur de Coût d'Achat : Sourcing Local (Algérie) vs. Importation (International)
+                ${i18n.t('supplierCostComparatorTitle','Comparateur de Coût d’Achat : Sourcing Local (Algérie) vs. Importation (International)')}
               </h3>
             </div>
             <button onclick="SuppliersModule.closeComparatorModal()" class="text-slate-400 hover:text-slate-600">

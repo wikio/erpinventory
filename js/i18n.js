@@ -12,10 +12,47 @@ class I18nController {
     try {
       if (typeof window !== 'undefined' && window.sariDB) {
         const settings = await window.sariDB.getById('settings', 'app-settings');
+        const bundled = { fr: { ...(TRANSLATIONS.fr || {}) }, ar: { ...(TRANSLATIONS.ar || {}) }, en: { ...(TRANSLATIONS.en || {}) } };
+        const bundledPhrases = window.UICopy ? Object.fromEntries(Object.entries(window.UICopy.phrases || {}).map(([source, values]) => [source, { ...values }])) : {};
         if (settings && settings.language) this.currentLang = settings.language;
         for(const row of await window.sariDB.getAll('translationTexts')){if(row.scope==='ui'){TRANSLATIONS[row.language]??={};if(row.value)TRANSLATIONS[row.language][row.translationKey]=row.value;}else if(row.scope==='copy'&&window.UICopy){UICopy.phrases[row.sourceText]??={};if(row.language!=='fr')UICopy.phrases[row.sourceText][row.language]=row.value;}}
         if (settings?.customTranslations) for (const [key,values] of Object.entries(settings.customTranslations)) for(const [lang,value] of Object.entries(values)){TRANSLATIONS[lang]??={};TRANSLATIONS[lang][key]=value;}
         if (settings?.uiCopyOverrides && window.UICopy) for (const [source,values] of Object.entries(settings.uiCopyOverrides)) UICopy.phrases[source]={...(UICopy.phrases[source]||{}),...values};
+        // Purge stale untranslated DB overrides: rows seeded long ago sometimes carry
+        // the French wording in ar/en and forever shadow the bundled packs (e.g.
+        // permissionModule_ged ar = 'GED'). When a bundled translation exists and
+        // differs from French, restore it and drop the stale DB row/entry.
+        try {
+          const staleUi = [];
+          for (const lang of ['ar', 'en']) for (const key of Object.keys(bundled.fr)) {
+            const bundledValue = bundled[lang]?.[key];
+            if (bundledValue && bundledValue !== bundled.fr[key] && TRANSLATIONS[lang]?.[key] === bundled.fr[key]) {
+              TRANSLATIONS[lang][key] = bundledValue;
+              staleUi.push({ key, lang });
+            }
+          }
+          const staleCopy = [];
+          if (window.UICopy) for (const [source, bundledValues] of Object.entries(bundledPhrases)) for (const lang of ['ar', 'en']) {
+            const bundledValue = bundledValues?.[lang];
+            if (bundledValue && bundledValue !== source && UICopy.phrases[source]?.[lang] === source) {
+              UICopy.phrases[source][lang] = bundledValue;
+              staleCopy.push({ source, lang });
+            }
+          }
+          if (staleUi.length || staleCopy.length) {
+            for (const { key, lang } of staleUi) {
+              await window.sariDB.delete('translationTexts', `ui:${key}:${lang}`);
+              if (settings?.customTranslations?.[lang]?.[key] === bundled.fr[key]) delete settings.customTranslations[lang][key];
+            }
+            const copyHash = value => { let h = 5381; for (const ch of value) h = ((h << 5) + h) ^ ch.charCodeAt(0); return (h >>> 0).toString(36); };
+            for (const { source, lang } of staleCopy) {
+              await window.sariDB.delete('translationTexts', `copy:${copyHash(source)}:${lang}`);
+              if (settings?.uiCopyOverrides?.[source]?.[lang] === source) delete settings.uiCopyOverrides[source][lang];
+            }
+            if (settings) await window.sariDB.save('settings', settings);
+            console.info('[i18n] Purge des traductions DB non traduites (valeurs FR restaurées depuis les packs)', { ui: staleUi.length, copy: staleCopy.length });
+          }
+        } catch (error) { console.warn('[i18n] Purge des traductions DB obsolètes échouée', error); }
         // Migration: the G50 buttons were renamed 'G50 (PDF)' / 'G50 (Excel)'.
         // Stored overrides (translationTexts / customTranslations) may still carry
         // the old 'officielle' wording and would shadow the fixed packs — purge them.
