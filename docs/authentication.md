@@ -68,6 +68,17 @@ Two-factor authentication (2FA)**:
 - **Disable / regenerate** (`POST /api/auth/2fa/disable`,
   `POST /api/auth/2fa/backup-codes/regenerate`) require the current password
   plus (for disable) a valid code; regeneration invalidates the old codes.
+- **Administrator reset for other accounts**
+  (`POST /api/admin/users/:id/reset-2fa`, admin session + administrator
+  current password required): removes every 2FA field from the target
+  account and revokes its sessions, so a user who lost their authenticator
+  can sign in with password alone and re-enable 2FA from their profile.
+  Refused for the connected administrator's own account
+  (`TWO_FACTOR_RESET_SELF` — use the profile self-disable instead) and for
+  accounts without 2FA (`TWO_FACTOR_NOT_ENABLED`, 409). The **Retirer la
+  2FA** button in **User Accounts** is shown only on other accounts that
+  have 2FA enabled. Every reset is audited as `two_factor.admin_reset`
+  with actor and target.
 
 Storage: vault-file fields (`totpSecret`, `totpPendingSecret`, `totpEnabled`,
 `totpConfirmedAt`, `backupCodeHashes`) mirrored to the MySQL `users` columns

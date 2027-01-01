@@ -235,3 +235,37 @@ describe('MySQL users table carries the TOTP columns', () => {
     expect(read('sql/schema.sql')).toContain('`backup_code_hashes` JSON NULL');
   });
 });
+describe('admin 2FA reset for other accounts (source contracts)', () => {
+  const server = read('server.js');
+  const usersJs = read('js/modules/users.js');
+
+  it('exposes a POST reset-2fa action under the admin users routes', () => {
+    expect(server).toContain("action==='reset-2fa'");
+    const routeBlock = server.slice(server.indexOf("action==='reset-2fa'"), server.indexOf("action==='reset-2fa'") + 1400);
+    const blockStart = server.lastIndexOf("pathname.startsWith('/api/admin/users/')", server.indexOf("action==='reset-2fa'"));
+    expect(server.slice(blockStart, blockStart + 300)).toContain('requireAdmin(req)'); // enclosing block guard
+    expect(routeBlock).toContain('storeUpdateTotp(target,{totpSecret:null,totpPendingSecret:null,totpEnabled:false,totpConfirmedAt:null,backupCodeHashes:null}');
+    expect(routeBlock).toContain('revokeUserSessions(target.id)');
+    expect(routeBlock).toContain("auditSecurity('two_factor.admin_reset'");
+  });
+
+  it('refuses to reset the connected administrator account through this endpoint', () => {
+    const routeBlock = server.slice(server.indexOf("action==='reset-2fa'"), server.indexOf("action==='reset-2fa'") + 1400);
+    expect(routeBlock).toContain('target.id===administrator.session.user.id');
+    expect(routeBlock).toContain("'TWO_FACTOR_RESET_SELF'");
+  });
+
+  it('requires the administrator current password as step-up authentication', () => {
+    const routeBlock = server.slice(server.indexOf("action==='reset-2fa'"), server.indexOf("action==='reset-2fa'") + 1400);
+    expect(routeBlock).toContain('storeVerifyPassword(adminUser');
+    expect(routeBlock).toContain("'CURRENT_PASSWORD_INCORRECT'");
+    expect(routeBlock).toContain("'TWO_FACTOR_NOT_ENABLED'");
+  });
+
+  it('shows the reset button only for other accounts that have 2FA enabled', () => {
+    expect(usersJs).toContain('UsersModule.resetTwoFactor');
+    expect(usersJs).toContain("user.twoFactorEnabled&&window.auth?.currentUser&&user.id!==window.auth.currentUser.id");
+    expect(usersJs).toContain('/reset-2fa');
+    expect(usersJs).toContain('twoFactorEnabled=false');
+  });
+});

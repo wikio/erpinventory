@@ -577,6 +577,20 @@ async function handleApi(req, res, pathname) {
       if(req.method==='PUT'&&!action){const user=await storeUpdateUser(id,await readJson(req));auditSecurity('admin.user.update',{actor:actorName(administrator.session.user),targetId:id,username:user.username,role:user.role,isActive:user.isActive,ip:requestIp(req)});if(!user.isActive)revokeUserSessions(user.id);return json(res,200,{user});}
       if(req.method==='DELETE'&&!action){const result=await storeDeleteUser(id);auditSecurity('admin.user.delete',{actor:actorName(administrator.session.user),targetId:id,ip:requestIp(req)});revokeUserSessions(result.id);return json(res,200,result);}
       if(req.method==='POST'&&action==='generate-password'){const password=securePassword();const generatedUser=await storeUpdateUser(id,{password});auditSecurity('admin.user.generate_password',{actor:actorName(administrator.session.user),targetId:id,ip:requestIp(req)});return json(res,200,{user:generatedUser,temporaryPassword:password});}
+      if(req.method==='POST'&&action==='reset-2fa'){
+        const body=await readJson(req);
+        const target=await storeFindUser(id);
+        if(!target)return json(res,404,{error:'User not found'});
+        if(target.id===administrator.session.user.id)return json(res,400,{error:'Pour votre propre compte, utilisez la désactivation depuis votre profil.',code:'TWO_FACTOR_RESET_SELF'});
+        if(!totpEnabledFor(target)&&!target.totpPendingSecret)return json(res,409,{error:'La 2FA n’est pas activée sur ce compte.',code:'TWO_FACTOR_NOT_ENABLED'});
+        const adminUser=await storeFindUser(administrator.session.user.id)||administrator.session.user;
+        if(!(await storeVerifyPassword(adminUser,String(body.currentPassword||''))))return json(res,401,{error:'Mot de passe actuel incorrect.',code:'CURRENT_PASSWORD_INCORRECT'});
+        await storeUpdateTotp(target,{totpSecret:null,totpPendingSecret:null,totpEnabled:false,totpConfirmedAt:null,backupCodeHashes:null});
+        revokeUserSessions(target.id);
+        auditSecurity('two_factor.admin_reset',{actor:actorName(administrator.session.user),targetId:target.id,username:target.username,ip:requestIp(req)});
+        const refreshed=await storeFindUser(target.id);
+        return json(res,200,{user:publicUser(refreshed||target)});
+      }
       if(req.method==='POST'&&action==='activation'){const base=requestBaseUrl(req),result=authVault.issueActivation(id,base),body=await readJson(req);auditSecurity('admin.user.activation_issue',{actor:actorName(administrator.session.user),targetId:id,ip:requestIp(req)});let email=null;const user=await storeFindUser(id);if(body.sendEmail&&user?.email){const composed=await composeAccountEmail({user,type:'activation',language:'fr',link:result.link}),subject=composed.subject;try{email=await smtpService.send({to:user.email,subject,text:composed.text,html:composed.html,language:'fr'});emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'sent',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:email.messageId||'',accepted:email.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});}catch(error){emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'failed',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});throw error;}}return json(res,200,{...result,email});}
       return json(res,405,{error:'Method not allowed'});
     }catch(error){return json(res,400,{error:error.message});}
