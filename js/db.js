@@ -174,12 +174,6 @@ class SariDB {
 
       request.onsuccess = async (event) => {
         this.db = event.target.result;
-        // Check if database is empty -> seed demo dataset
-        const productsCount = await this.count('products');
-        if (productsCount === 0) {
-          console.log('[SariDB] Empty IndexedDB detected. Seeding Algerian demo dataset...');
-          await this.seedDemoData();
-        }
         const templateCount = await this.count('checklistTemplates');
         if (templateCount === 0) await this.seedFeatureData();
         const vatCount = await this.count('vatRates');
@@ -191,8 +185,6 @@ class SariDB {
         else if (await this.count('logisticsStatuses') === 0) await this.seedConfigurationData();
         if (await this.count('companyTypes') === 0) await this.seedCompanyTypes();
         if (await this.count('countries') < 200 && globalThis.SARI_COUNTRIES) for (const country of globalThis.SARI_COUNTRIES) await this.save('countries',country);
-        if (await this.count('paymentTransactions') === 0) await this.seedPaymentTransactions();
-        if (!await this.getById('orders','order-multipage-sample')) await this.seedMultiPageInvoice();
         if (!await this.getById('documentTemplates','tpl-ready-html') && globalThis.TemplateEngine) await this.save('documentTemplates',{id:'tpl-ready-html',name:'HTML Professionnel',type:'all',paperFormat:'A4',accent:'#009CC5',layout:'html',templateMode:'html',htmlContent:TemplateEngine.defaultHtml(),versions:[]});if (!await this.getById('documentTemplates','tpl-ready-vat') && globalThis.TemplateEngine) await this.save('documentTemplates',{id:'tpl-ready-vat',name:'Facture TVA par article',type:'invoice',paperFormat:'A4',accent:'#009CC5',layout:'html',templateMode:'html',htmlContent:'<div style="font-family:Arial;padding:12mm"><header class="document-print-header" style="display:flex;justify-content:space-between;border-bottom:3px solid #009CC5"><div><h1>{{company.name}}</h1><p>{{company.address}}</p></div><div style="text-align:right"><h2>{{document.title}}</h2><b>{{document.reference}}</b><p>{{document.date}}</p></div></header><section style="padding:12px;background:#f8fafc;margin:18px 0"><h3>{{partner.name}}</h3><p>{{partner.details}}</p></section><h3 style="font-size:13px;margin:12px 0 6px">Détail des lignes (TVA par article)</h3>{{lineItemsVatTable}}<div style="display:flex;justify-content:space-between;margin-top:18px"><div style="width:52%"><h3 style="font-size:12px">Ventilation TVA</h3>{{vatBreakdownTable}}</div><div style="width:42%">{{totalsTable}}</div></div><p>{{amountInWords}}</p><footer style="display:flex;justify-content:space-between;margin-top:24px"><div>{{verificationUrl}}</div><div>{{document.barcode}}</div><div>{{document.qr}}</div></footer></div>',versions:[]});
         if (await this.count('gedCategories') === 0 || await this.count('gedTypes') === 0 || !await this.getById('configurableOptions','documentStatus-quoted')) await this.seedTranslationData();
         await this.seedTranslationTexts();
@@ -202,6 +194,7 @@ class SariDB {
         await this.ensureTemplateTranslations();
         await this.ensureEnhancement222Data();
         await this.ensureEnhancement300Data();
+        await this.cleanupDemoData();
         await this.backfillNumericIdsAndReferences();
         resolve(this.db);
       };
@@ -382,21 +375,6 @@ class SariDB {
     for(const type of paymentTypes)if(!await this.getById('paymentTypes',type.id))await this.save('paymentTypes',type);
     // 304.2 / 314 Work rules & general terms (detailed article-by-article templates, version 2)
     const policies=globalThis.SariCore?.hrPolicies;const rulesLatest=(await this.getAll('workRules')).filter(rule=>rule.kind==='rules').sort((a,b)=>Number(b.version)-Number(a.version))[0],termsLatest=(await this.getAll('workRules')).filter(rule=>rule.kind==='terms').sort((a,b)=>Number(b.version)-Number(a.version))[0];if(!rulesLatest||Number(rulesLatest.version)<2)await this.save('workRules',{id:`rules-v2-${crypto.randomUUID()}`,kind:'rules',version:2,titleI18n:policies?policies.workRulesPolicy.title:{fr:'Règlement intérieur SARI SYSTÈME',ar:'النظام الداخلي SARI SYSTÈME',en:'SARI SYSTÈME Internal Work Rules'},contentI18n:{fr:policies?policies.policyHtml(policies.workRulesPolicy,'fr'):'<h2>Règlement intérieur — SARI SYSTÈME</h2>',ar:policies?policies.policyHtml(policies.workRulesPolicy,'ar'):'<h2>النظام الداخلي</h2>',en:policies?policies.policyHtml(policies.workRulesPolicy,'en'):'<h2>Internal Work Rules</h2>'},publishedAt:new Date().toISOString()});if(!termsLatest||Number(termsLatest.version)<2)await this.save('workRules',{id:`terms-v2-${crypto.randomUUID()}`,kind:'terms',version:2,titleI18n:policies?policies.generalTermsPolicy.title:{fr:'Conditions générales d’utilisation des outils SARI',ar:'الشروط العامة لاستخدام أدوات SARI',en:'General Terms of Use for SARI Tools'},contentI18n:{fr:policies?policies.policyHtml(policies.generalTermsPolicy,'fr'):'<h2>Conditions générales d’utilisation</h2>',ar:policies?policies.policyHtml(policies.generalTermsPolicy,'ar'):'<h2>الشروط العامة</h2>',en:policies?policies.policyHtml(policies.generalTermsPolicy,'en'):'<h2>General terms of use</h2>'},publishedAt:new Date().toISOString()});
-// 304.1 Employment contracts for the demo staff (two signed, one awaiting signature)
-    if(!await this.getById('employmentContracts','ctt-emp-admin'))await this.save('employmentContracts',{id:'ctt-emp-admin',employeeId:'emp-admin',employeeName:'Amel Bensaïd',type:'CDI',title:'Contrat de travail à durée indéterminée — Directrice générale',position:'Directrice générale',department:'Direction',startDate:'2021-03-01',endDate:'',trialPeriodMonths:3,baseSalary:180000,weeklyHours:40,paymentTypeId:'pt-monthly',clausesHtml:'<p>Le salarié exerce ses fonctions conformément au règlement intérieur.</p>',status:'signed',sentAt:'2021-03-01',signature:{name:'Amel Bensaïd',userId:'usr-admin',signedAt:'2021-03-01',device:'SARI Onboarding'}});
-    if(!await this.getById('employmentContracts','ctt-emp-stock'))await this.save('employmentContracts',{id:'ctt-emp-stock',employeeId:'emp-stock',employeeName:'Nadir Khelifi',type:'CDI',title:'Contrat de travail à durée indéterminée — Gestionnaire stocks',position:'Gestionnaire stocks',department:'Logistique',startDate:'2023-06-12',endDate:'',trialPeriodMonths:3,baseSalary:95000,weeklyHours:40,paymentTypeId:'pt-monthly',clausesHtml:'<p>Respect des procédures de traçabilité des lots et de la chaîne du froid.</p>',status:'signed',sentAt:'2023-06-12',signature:{name:'Nadir Khelifi',userId:'usr-stock',signedAt:'2023-06-12',device:'SARI Onboarding'}});
-    if(!await this.getById('employmentContracts','ctt-emp-sales'))await this.save('employmentContracts',{id:'ctt-emp-sales',employeeId:'emp-sales',employeeName:'Lina Mansouri',type:'CDI',title:'Contrat de travail à durée indéterminée — Commerciale B2B',position:'Commerciale B2B',department:'Commercial',startDate:'2024-01-15',endDate:'',trialPeriodMonths:3,baseSalary:105000,weeklyHours:40,paymentTypeId:'pt-monthly',clausesHtml:'<p>Objectifs commerciaux annuels et confidentialité du portefeuille clients.</p>',status:'sent',sentAt:'2024-01-15'});
-    // 304.3 Conflict-of-interest declaration (admin already completed, others pending)
-    if(!await this.getById('conflictDeclarations','cd-emp-admin'))await this.save('conflictDeclarations',{id:'cd-emp-admin',employeeId:'emp-admin',ethicsCommitment:true,confidentiality:true,noConflicts:true,hasExternalEngagements:false,externalEngagementsHtml:'',declaredAt:'2026-01-10',updatedAt:'2026-01-10'});
-    // 304.4 Onboarding snapshot (rules read & accepted by admin only)
-    if(!await this.getById('ruleAcceptances','ra-admin-rules'))await this.save('ruleAcceptances',{id:'ra-admin-rules',employeeId:'emp-admin',kind:'rules',version:1,acceptedAt:'2026-01-10',signature:{name:'Amel Bensaïd',userId:'usr-admin',signedAt:'2026-01-10',device:'SARI Onboarding'}});
-    if(!await this.getById('ruleAcceptances','ra-admin-terms'))await this.save('ruleAcceptances',{id:'ra-admin-terms',employeeId:'emp-admin',kind:'terms',version:1,acceptedAt:'2026-01-10',signature:{name:'Amel Bensaïd',userId:'usr-admin',signedAt:'2026-01-10',device:'SARI Onboarding'}});
-    // 300.2 / 302 Demo leave requests (paid approved + unpaid submitted for the auto-adjustment flow)
-    if(!await this.getById('leaveRequests','lv-emp-sales-annual'))await this.save('leaveRequests',{id:'lv-emp-sales-annual',employeeId:'emp-sales',employeeName:'Lina Mansouri',department:'Commercial',typeId:'lt-annual',isPaid:true,startDate:'2026-09-02',endDate:'2026-09-06',durationDays:3,status:'approved',reason:'Repos estival',requestedAt:'2026-08-02',decidedBy:'emp-admin',decidedAt:'2026-08-03'});
-    if(!await this.getById('leaveRequests','lv-emp-stock-unpaid'))await this.save('leaveRequests',{id:'lv-emp-stock-unpaid',employeeId:'emp-stock',employeeName:'Nadir Khelifi',department:'Logistique',typeId:'lt-unpaid',isPaid:false,startDate:'2026-08-24',endDate:'2026-08-26',durationDays:3,status:'approved',reason:'Démarches personnelles',requestedAt:'2026-08-10',decidedBy:'emp-admin',decidedAt:'2026-08-11'});
-    // 303 Temporary / occasional worker demo
-    if(!await this.getById('occasionalWorkers','occ-demo'))await this.save('occasionalWorkers',{id:'occ-demo',firstName:'Karim',lastName:'Bouzid',cin:'1098765432',phone:'+213 555 12 34 56',email:'karim.bouzid@example.dz',skill:'Inventaire physique dépôt',rate:3500,paymentTypeId:'pt-piecework',status:'active',hiredAt:'2026-08-10',notes:'Pigiste — inventaire annuel du dépôt central.'});
-    if(!await this.getById('workerAssignments','wa-demo'))await this.save('workerAssignments',{id:'wa-demo',workerId:'occ-demo',workerName:'Karim Bouzid',title:'Inventaire physique — Dépôt Central Alger',descriptionHtml:'<p>Comptage physique des lots de consommables (2 jours) et rapprochement avec le stock théorique.</p>',startDate:'2026-08-17',endDate:'2026-08-18',amount:7000,irgRate:0.15,irgAmount:1050,netAmount:5950,invoiceReference:'',paymentMethod:'',paymentDate:'',status:'completed',createdAt:new Date().toISOString()});
     // 312 Payslip template library (Section 299/312): modern bordered default + 3 additional designs,
     // each with a configurable header (company logo) and footer (address + document reference).
     const header306=`<div class="modern-hr-header" dir="{{documentDirection}}"><div class="modern-hr-company">{{documentLogo}}<div><b>{{companyName}}</b><small>{{companyFiscal}}</small></div></div><div class="modern-hr-title"><b>FICHE DE PAIE</b><span>{{employeeHeader}}</span><small>{{documentReference}}</small></div></div>`;
@@ -712,6 +690,42 @@ class SariDB {
     return true;
   }
 
+  async cleanupDemoData(){
+    // One-time purge of the former demo dataset identifiers so existing bases
+    // start clean (fresh bases no longer receive them). Exact demo IDs only;
+    // user-created records use generated UUIDs and are never touched.
+    try{
+      if(localStorage.getItem('sari_demo_purged_v2'))return;
+      const purge={
+        warehouses:['wh-alger','wh-oran','wh-const','wh-south'],
+        suppliers:['sup-cn','sup-de','sup-dz-1','sup-fr','sup-dz-2'],
+        products:['prod-001','prod-002','prod-003','prod-004','prod-005','prod-006','prod-007','prod-008'],
+        shipments:['SHIP-2026-001','SHIP-2026-002','SHIP-2026-003'],
+        tenders:['AO-2026-CHU-01','AO-2026-DSP-04','AO-2025-EHS-09','AO-2026-MIL-02'],
+        customers:['cust-chu-alger','cust-pharma-oran','cust-clin-const','cust-dsp-setif'],
+        orders:['ORD-2026-001','ORD-2026-002','ORD-2026-003','order-multipage-sample'],
+        notifications:['notif-01','notif-02','notif-03'],
+        employees:['emp-admin','emp-stock','emp-sales'],
+        employmentContracts:['ctt-emp-admin','ctt-emp-stock','ctt-emp-sales'],
+        conflictDeclarations:['cd-emp-admin'],
+        ruleAcceptances:['ra-admin-rules','ra-admin-terms'],
+        leaveRequests:['lv-emp-sales-annual','lv-emp-stock-unpaid'],
+        occasionalWorkers:['occ-demo'],workerAssignments:['wa-demo'],
+        tasks:['task-001','task-002'],missions:['mission-001'],jobPostings:['job-001'],candidates:['cand-001'],
+        careerRecords:['career-001','career-002'],conversations:['conv-hr-team'],messages:['msg-welcome'],
+        attendance:['attendance-demo'],performanceRecords:['perf-demo'],
+        taxRecords:['tax-g50-demo'],purchaseDocuments:['pdoc-demo-quote','pdoc-demo-receipt'],
+        paymentTransactions:['payment-client-demo'],coupons:['coupon-welcome'],referrals:['ref-direct']
+      };
+      for(const [store,ids] of Object.entries(purge))for(const id of ids){try{if(await this.getById(store,id))await this.delete(store,id);}catch(_){}}
+      try{const checklistItems=await this.rawGetAll('checklistItems');for(const item of checklistItems)if(String(item.tenderId||'').startsWith('AO-'))await this.delete('checklistItems',item.id);}catch(_){}
+      try{const lots=await this.rawGetAll('productLots');for(const lot of lots)if(String(lot.id||'').startsWith('lot-prod-'))await this.delete('productLots',lot.id);}catch(_){}
+      try{const settings=await this.getById('settings','app-settings');if(settings&&settings.verificationSecret==='SARI-CHANGE-ME'){delete settings.verificationSecret;await this.save('settings',settings);}}catch(_){}
+      try{localStorage.setItem('sari_demo_purged_v2','1');}catch(_){}
+    }catch(_){}
+  }
+
+
   async seedTranslationTexts(){const hash=value=>{let h=5381;for(const char of value)h=((h<<5)+h)^char.charCodeAt(0);return(h>>>0).toString(36);};for(const [language,values] of Object.entries(TRANSLATIONS))for(const [key,value] of Object.entries(values)){const id=`ui:${key}:${language}`;if(!await this.getById('translationTexts',id))await this.save('translationTexts',{id,scope:'ui',translationKey:key,sourceText:TRANSLATIONS.fr[key]||value,language,value,updatedAt:new Date().toISOString()});}if(globalThis.UICopy)for(const [source,values] of Object.entries(UICopy.phrases))for(const language of ['fr','ar','en']){const value=language==='fr'?source:values[language];if(!value)continue;const id=`copy:${hash(source)}:${language}`;if(!await this.getById('translationTexts',id))await this.save('translationTexts',{id,scope:'copy',translationKey:hash(source),sourceText:source,language,value,updatedAt:new Date().toISOString()});}}
 
   async seedTranslationData() {
@@ -800,20 +814,17 @@ class SariDB {
       {id:'payment',order:5,name:localized('Paiement','دفع','Payment'),color:'#9BB024'}
     ];
     for(const [store,rows] of [['clientTypes',clientTypes],['supplierTypes',supplierTypes],['bankTypes',bankTypes],['companyTypes',companyTypes],['countries',countries],['productCategories',productCategories],['logisticsStatuses',logisticsStatuses],['incoterms',incoterms],['salesStages',salesStages]]) for(const row of rows) await this.save(store,row);
-    const products = await this.getAll('products');
-    for(const product of products) await this.save('productLots',{id:`lot-${product.id}`,productId:product.id,lotNumber:product.lotNumber||`LOT-${product.id}`,warehouseId:product.warehouseId,quantity:Number(product.stock||0),manufacturingDate:product.manufacturingDate||'',expirationDate:product.expirationDate||'',status:'active',createdAt:new Date().toISOString()});
     const profiles = [
       {id:'import-products',recordType:'products',name:'Import Produits',columns:['order','sku','name','category','purchasePrice','sellingPrice','stock','warehouseId']},
       {id:'import-orders',recordType:'orders',name:'Import Commandes',columns:['order','referenceCode','customerId','currency','status','total']},
       {id:'import-purchases',recordType:'purchaseDocuments',name:'Import Documents Achat',columns:['order','referenceCode','supplierId','documentType','currency','status','total']}
     ]; for(const row of profiles) await this.save('importProfiles',row);
     await this.save('apiEndpoints',{id:'api-config',basePath:'/api/v1',isEnabled:true,endpoints:[{name:'products',path:'products',store:'products'},{name:'customers',path:'customers',store:'customers'},{name:'suppliers',path:'suppliers',store:'suppliers'},{name:'sales',path:'sales',store:'orders'},{name:'purchases',path:'purchases',store:'purchaseDocuments'}]});
+    if(!await this.getById('settings','app-settings'))await this.save('settings',{id:'app-settings',language:'fr',theme:'light',currency:'DZD'});
     const roles=await this.getAll('roles');for(const role of roles){if(role.id==='admin')continue;role.permissions=[...new Set([...(role.permissions||[]),'masterData.view',role.id==='inventory'?'bulkImport.*':'bulkImport.view','api.view',role.id==='inventory'?'inventoryOps.*':'inventoryOps.view'])];await this.save('roles',role);}
   }
 
-  async seedMultiPageInvoice(){if(!globalThis.ReferenceCodeManager)return;const products=await this.getAll('products'),customer=(await this.getAll('customers'))[0];if(!products.length||!customer)return;const items=Array.from({length:58},(_,i)=>{const p=products[i%products.length],qty=i%4+1,unitPrice=Number(p.sellingPrice||1000);return{productId:p.id,name:`${p.name} — Ligne ${i+1}`,qty,unitPrice,discountExpression:i%9===0?'5%':'0',discountPercent:i%9===0?5:0,vatRate:.19,total:unitPrice*qty*(i%9===0?.95:1)}}),subtotal=items.reduce((s,x)=>s+x.total,0),taxAmount=subtotal*.19,total=subtotal+taxAmount;const referenceCode=await ReferenceCodeManager.generate('FAV');const order={id:'order-multipage-sample',referenceCode,referenceCodes:{invoice:referenceCode},customerId:customer.id,customerName:customer.name,warehouseId:'wh-alger',items,subtotal,discountAmount:0,shippingFee:25000,taxAmount,total:total+25000,currency:'DZD',documentType:'invoice',status:'draft',paymentMethod:'bank_transfer',printHeader:'SARI SYSTÈME • FACTURE MULTI-PAGE • En-tête de continuation',documentNote:'Échantillon de validation pagination (58 lignes).',createdAt:new Date().toISOString()};if(globalThis.DocumentSecurity)await DocumentSecurity.sign(order);await this.save('orders',order);}
 
-  async seedPaymentTransactions(){if(!globalThis.ReferenceCodeManager)return;const order=(await this.getAll('orders'))[0],purchase=(await this.getAll('purchaseDocuments'))[0];if(order&&!await this.getById('paymentTransactions','payment-client-demo'))await this.save('paymentTransactions',{id:'payment-client-demo',referenceCode:await ReferenceCodeManager.generate('REV'),partnerType:'customer',partnerId:order.customerId,partnerName:order.customerName,documentType:'order',documentId:order.id,documentReference:order.referenceCode||order.id,direction:'in',amount:Number(order.total||0),currency:order.currency||'DZD',paymentMethod:order.paymentMethod||'bank_transfer',bankAccountId:'account-bna-001',status:'completed',transactionDate:'2026-08-12',notes:'Règlement client'});if(purchase&&!await this.getById('paymentTransactions','payment-supplier-demo'))await this.save('paymentTransactions',{id:'payment-supplier-demo',referenceCode:await ReferenceCodeManager.generate('CHA'),partnerType:'supplier',partnerId:purchase.supplierId,partnerName:purchase.supplierName,documentType:'purchaseDocument',documentId:purchase.id,documentReference:purchase.referenceCode,direction:'out',amount:Number(purchase.total||0),currency:purchase.currency||'DZD',paymentMethod:'bank_transfer',bankAccountId:'account-bna-001',status:'completed',transactionDate:'2026-08-13',notes:'Paiement fournisseur'});}
 
   async seedBusinessData() {
     const methods = [
@@ -832,19 +843,6 @@ class SariDB {
     ];for(const tpl of readyTemplates)if(!await this.getById('documentTemplates',tpl.id))await this.save('documentTemplates',tpl);
     await this.save('banks',{id:'bank-bna',name:'Banque Nationale d’Algérie',swift:'BNALDZAL',country:'DZA',isActive:true});
     await this.save('bankAccounts',{id:'account-bna-001',bankId:'bank-bna',name:'Compte exploitation DZD',iban:'00100161609876543209',currency:'DZD',isDefault:true,isActive:true});
-    await this.save('coupons',{id:'coupon-welcome',code:'SARI10',label:'Remise institution partenaire',discountType:'percentage',value:10,scope:'invoice',productId:'',clientIds:[],validFrom:'2026-01-01',validTo:'2026-12-31',usageLimit:100,usageCount:0,isActive:true});
-    await this.save('referrals',{id:'ref-direct',name:'Vente directe SARI',type:'channel',employeeId:'emp-sales',commissionPercent:0,isActive:true});
-    await this.save('attendance',{id:'attendance-demo',employeeId:'emp-sales',date:'2026-08-11',clockIn:'08:12',clockOut:'17:06',status:'present',notes:''});
-    await this.save('performanceRecords',{id:'perf-demo',employeeId:'emp-sales',period:'2026-S1',evaluationDate:'2026-07-05',score:88,goals:'Développer le portefeuille CHU',kpis:'CA, nouveaux clients, taux conversion',notes:'Objectifs atteints.',status:'completed'});
-    await this.save('taxRecords',{id:'tax-g50-demo',referenceCode:'G502026-08-R01',type:'G50',period:'2026-08',status:'draft',taxableRevenue:1200000,vatCollected:228000,vatDeductible:95000,amountDue:133000,createdAt:new Date().toISOString()});
-    if (globalThis.ReferenceCodeManager) {
-      const docs = [
-        { id:'pdoc-demo-quote', documentType:'purchase_quote', code:'DVA', supplierId:'sup-de', supplierName:'BioMed Diagnostics GmbH', status:'draft', currency:'EUR', items:[{productId:'prod-002',name:'ECG 12 pistes',qty:2,unitPrice:1400,vatRate:.19,discountPercent:0,total:2800}], subtotal:2800,taxAmount:532,total:3332,createdAt:new Date().toISOString() },
-        { id:'pdoc-demo-receipt', documentType:'goods_receipt', code:'REC', supplierId:'sup-cn', supplierName:'Shenzhen MediCare Tech Ltd', status:'received', currency:'USD', items:[{productId:'prod-001',name:'Moniteur patient',qty:10,unitPrice:900,vatRate:.19,discountPercent:0,total:9000}], subtotal:9000,taxAmount:1710,total:10710,createdAt:new Date().toISOString() }
-      ];
-      for(const doc of docs){doc.referenceCode=await globalThis.ReferenceCodeManager.generate(doc.code);await this.save('purchaseDocuments',doc);}
-      await this.seedPaymentTransactions();
-    }
     const roles=await this.getAll('roles');for(const role of roles){if(role.id!=='admin')role.permissions=[...new Set([...(role.permissions||[]),role.id==='import_export'?'purchases.*':role.id==='sales'?'purchases.create':'purchases.view','purchases.view','ged.view'])];await this.save('roles',role);}
   }
 
@@ -879,10 +877,6 @@ class SariDB {
       ];
       for (const [store, code, context] of mappings) for (const item of await this.getAll(store)) if (!item.referenceCode) { item.referenceCode = await globalThis.ReferenceCodeManager.generate(code, context(item)); await this.save(store, item); }
     }
-    await this.save('careerRecords',  { id:'career-001', employeeId:'emp-sales', type:'promotion', date:'2025-01-15', title:'Promotion Commerciale B2B', description:'Évolution vers le portefeuille institutions de santé.', rating: 4 });
-    await this.save('careerRecords', { id:'career-002', employeeId:'emp-stock', type:'evaluation', date:'2026-06-30', title:'Évaluation semestrielle', description:'Excellente maîtrise de la traçabilité des lots.', rating: 5 });
-    await this.save('conversations', { id:'conv-hr-team', title:'RH • Équipe SARI', participantUserIds:['usr-admin','usr-stock','usr-sales'], updatedAt:new Date().toISOString() });
-    await this.save('messages', { id:'msg-welcome', conversationId:'conv-hr-team', senderUserId:'usr-admin', body:'Bienvenue dans votre nouvel espace collaborateur SARI.', createdAt:new Date().toISOString(), readBy:['usr-admin'] });
     const roles = await this.getAll('roles');
     for (const role of roles) {
       if (role.id !== 'admin') role.permissions = [...new Set([...(role.permissions || []), 'portal.view', role.id === 'readonly' ? 'messages.view' : 'messages.*'])];
@@ -902,28 +896,11 @@ class SariDB {
         { label: 'Caution de soumission bancaire', dueOffsetDays: -2 }
       ], createdAt: new Date().toISOString()
     }];
-    const checklistLabels = ['Cahier des charges lu, paraphé et signé', 'Déclaration de candidature', 'Fiches techniques et catalogues', 'Agrément MSPRH à jour', 'Offre financière et BPU', 'Caution de soumission bancaire'];
-    const tenderChecklistStates = {
-      'AO-2026-CHU-01': ['done','done','done','done','done','done'],
-      'AO-2026-DSP-04': ['done','done','in_progress','done','in_progress','todo'],
-      'AO-2025-EHS-09': ['done','done','done','done','done','not_applicable'],
-      'AO-2026-MIL-02': ['todo','todo','todo','todo','todo','todo']
-    };
-    const checklistItems = Object.entries(tenderChecklistStates).flatMap(([tenderId, states]) => checklistLabels.map((label, index) => ({ id: `chk-${tenderId}-${index + 1}`, tenderId, label, status: states[index], dueDate: `2026-08-${20 + index}`, notes: '', createdAt: new Date().toISOString() })));
-    const employees = [
-      { id: 'emp-admin', userId: 'usr-admin', firstName: 'Amel', lastName: 'Bensaïd', email: 'amel@sarisysteme.dz', dateOfBirth:'1985-04-12', gender:'Female', postalAddress:'Alger', cnasNumber:'CNAS-160001', phone: '+213 550 10 20 30', position: 'Directrice générale', department: 'Direction', contractType: 'CDI', salary: 180000, hireDate: '2021-03-01', status: 'active', managerId: '' },
-      { id: 'emp-stock', userId: 'usr-stock', firstName: 'Nadir', lastName: 'Khelifi', email: 'nadir@sarisysteme.dz', dateOfBirth:'1991-09-20', gender:'Male', postalAddress:'Alger', cnasNumber:'CNAS-160002', phone: '+213 550 22 33 44', position: 'Gestionnaire stocks', department: 'Logistique', contractType: 'CDI', salary: 95000, hireDate: '2023-06-12', status: 'active', managerId: 'emp-admin' },
-      { id: 'emp-sales', userId: 'usr-sales', firstName: 'Lina', lastName: 'Mansouri', email: 'lina@sarisysteme.dz', dateOfBirth:'1994-02-08', gender:'Female', postalAddress:'Blida', cnasNumber:'CNAS-160003', phone: '+213 550 55 66 77', position: 'Commerciale B2B', department: 'Commercial', contractType: 'CDI', salary: 105000, hireDate: '2024-01-15', status: 'active', managerId: 'emp-admin' }
-    ];
     const stages = [
       { id: 'todo', label: { fr: 'À faire', ar: 'للإنجاز', en: 'To Do' }, color: '#64748B', order: 1 },
       { id: 'in_progress', label: { fr: 'En cours', ar: 'قيد التنفيذ', en: 'In Progress' }, color: '#009CC5', order: 2 },
       { id: 'review', label: { fr: 'Révision', ar: 'مراجعة', en: 'Review' }, color: '#EBB51A', order: 3 },
       { id: 'done', label: { fr: 'Terminé', ar: 'مكتمل', en: 'Done' }, color: '#9BB024', order: 4 }
-    ];
-    const tasks = [
-      { id: 'task-001', title: 'Finaliser le BPU DSP Blida', description: 'Vérifier les prix et la TVA.', assigneeId: 'emp-sales', stageId: 'in_progress', priority: 'high', dueDate: '2026-08-27', relatedType: 'tender', relatedId: 'AO-2026-DSP-04', createdAt: new Date().toISOString() },
-      { id: 'task-002', title: 'Contrôler le lot de seringues', description: 'Vérifier date et traçabilité.', assigneeId: 'emp-stock', stageId: 'todo', priority: 'urgent', dueDate: '2026-08-15', relatedType: 'product', relatedId: 'prod-003', createdAt: new Date().toISOString() }
     ];
     const roles = Object.entries({
       admin: ['*'], inventory: ['dashboard.view','inventory.view','inventory.create','inventory.edit','documents.*','tasks.*','portal.view','messages.*'],
@@ -935,547 +912,12 @@ class SariDB {
       { id: 'doc-tpl-classic', name: 'SARI Classique', type: 'all', accent: '#009CC5', layout: 'classic', isDefault: true },
       { id: 'doc-tpl-clinical', name: 'SARI Clinique', type: 'all', accent: '#0D9488', layout: 'compact', isDefault: false }
     ];
-    const missions = [{ id: 'mission-001', employeeId: 'emp-sales', destination: 'Oran', startDate: '2026-09-03', endDate: '2026-09-05', purpose: 'Visite clients et prospection pharmacies', expenses: 45000, status: 'approved' }];
-    const jobs = [{ id: 'job-001', title: 'Responsable qualité dispositifs médicaux', department: 'Qualité', location: 'Alger', status: 'open', publishedAt: '2026-08-01' }];
-    const candidates = [{ id: 'cand-001', jobPostingId: 'job-001', name: 'Samir Haddad', email: 'samir@example.dz', dateOfBirth:'1990-06-15', stage: 'interviewing', notes: 'Entretien technique planifié.' }];
     for (const x of checklistTemplates) await this.save('checklistTemplates', x);
-    for (const x of checklistItems) await this.save('checklistItems', x);
-    for (const x of employees) await this.save('employees', x);
     for (const x of stages) await this.save('taskStages', x);
-    for (const x of tasks) await this.save('tasks', x);
     for (const x of roles) await this.save('roles', x);
     for (const x of documentTemplates) await this.save('documentTemplates', x);
-    for (const x of missions) await this.save('missions', x);
-    for (const x of jobs) await this.save('jobPostings', x);
-    for (const x of candidates) await this.save('candidates', x);
   }
 
-  async seedDemoData() {
-    await this.init();
-
-    // 1. Warehouses (Dépôts)
-    const warehouses = [
-      { id: 'wh-alger', name: 'Dépôt Central Alger (Bab Ezzouar)', wilaya: '16', address: 'Zone Industrielle Bab Ezzouar, 16024 Alger', type: 'Central / Chaine Froid' },
-      { id: 'wh-oran', name: 'Dépôt Ouest Oran (Es-Sénia)', wilaya: '31', address: 'Boulevard Emir Abdelkader, Es-Sénia, Oran', type: 'Régional Consommables' },
-      { id: 'wh-const', name: 'Dépôt Est Constantine (El Khroub)', wilaya: '25', address: 'Zone d\'Activité El Khroub, Constantine', type: 'Régional Équipement' },
-      { id: 'wh-south', name: 'Dépôt Sud Ouargla (Hassi Messaoud)', wilaya: '30', address: 'Route Principale, Base Médicale Hassi Messaoud', type: 'Point d\'Urgence EPI' }
-    ];
-
-    // 2. Suppliers
-    const suppliers = [
-      { id: 'sup-cn', name: 'Shenzhen MediCare Tech Ltd', country: 'Chine', type: 'international', contactInfo: 'sales@medicare-shenzhen.com | +86 755 8899 1122', currency: 'USD', incoterms: 'FOB', certifications: 'CE 0123, ISO 13485', notes: 'Fournisseur principal pour moniteurs patients et ECG.' },
-      { id: 'sup-de', name: 'BioMed Diagnostics GmbH', country: 'Allemagne', type: 'manufacturer', contactInfo: 'export@biomed-germany.de | +49 89 234 5678', currency: 'EUR', incoterms: 'CIF', certifications: 'CE marking, TÜV Rheinland', notes: 'Qualité premium - dispositifs de diagnostic et réactifs.' },
-      { id: 'sup-dz-1', name: 'Saidal Distribution Algérie', country: 'Algérie', type: 'local', contactInfo: 'contact@saidal.dz | +213 21 54 33 22', currency: 'DZD', incoterms: 'EXW', certifications: 'Agrément Ministère de la Santé DZ', notes: 'Partenaire national pour consommables et accessoires de chirurgie.' },
-      { id: 'sup-fr', name: 'EuroSurgical Instruments Paris', country: 'France', type: 'international', contactInfo: 'export@eurosurgical.fr | +33 1 42 68 90 00', currency: 'EUR', incoterms: 'CIF', certifications: 'CE 0459, ISO 9001', notes: 'Spécialiste stérilisation et mobilier de bloc opératoire.' },
-      { id: 'sup-dz-2', name: 'Algerian Medical Equipments EURL', country: 'Algérie', type: 'distributor', contactInfo: 'info@algeriamedical.dz | +213 555 43 21 00', currency: 'DZD', incoterms: 'DDP', certifications: 'Homologation MSPRH #2024-88', notes: 'Mobilier hospitalier fabrication locale et import.' }
-    ];
-
-    // 3. Products (Equipment & Consumables with real Lot numbers, CE refs, expiry dates)
-    const now = new Date();
-    const nextMonth = new Date();
-    nextMonth.setDate(now.getDate() + 20); // Near-Expiry test product
-
-    const products = [
-      {
-        id: 'prod-001',
-        sku: 'DIA-MON-101',
-        barcode: '3614271000101',
-        name: 'Moniteur Patient Multiparamétrique CE/ISO 12" LCD',
-        category: 'diagnostic',
-        manufacturer: 'Shenzhen MediCare Tech Ltd',
-        countryOfOrigin: 'Chine',
-        unit: 'piece',
-        purchasePrice: 125000,
-        sellingPrice: 185000,
-        stock: 35,
-        minimumStock: 10,
-        lotNumber: 'LOT-MON-202501',
-        manufacturingDate: '2025-01-15',
-        expirationDate: '2030-01-15',
-        certificationRef: 'CE 0123 / MSPRH-DZ-2024-411',
-        storageConditions: 'Température ambiante 10°C - 30°C',
-        warehouseId: 'wh-alger',
-        notes: 'Moniteur avec ECG, SpO2, PNI, Temp et Respiration.'
-      },
-      {
-        id: 'prod-002',
-        sku: 'DIA-ECG-012',
-        barcode: '3614271000102',
-        name: 'Électrocardiographe (ECG) 12 Pistes Numérique avec Imprimante',
-        category: 'diagnostic',
-        manufacturer: 'BioMed Diagnostics GmbH',
-        countryOfOrigin: 'Allemagne',
-        unit: 'piece',
-        purchasePrice: 210000,
-        sellingPrice: 295000,
-        stock: 18,
-        minimumStock: 5,
-        lotNumber: 'LOT-ECG-2409',
-        manufacturingDate: '2024-09-10',
-        expirationDate: '2032-09-10',
-        certificationRef: 'TÜV CE 0197',
-        storageConditions: 'Sec et protégé de la poussière',
-        warehouseId: 'wh-alger',
-        notes: 'Écran tactile 10 pouces, batterie lithium rechargeable.'
-      },
-      {
-        id: 'prod-003',
-        sku: 'CON-SER-005',
-        barcode: '3614271000103',
-        name: 'Seringues Stériles 5ml à Usage Unique (Boîte de 100 pcs)',
-        category: 'consumables',
-        manufacturer: 'Saidal Distribution Algérie',
-        countryOfOrigin: 'Algérie',
-        unit: 'box',
-        purchasePrice: 1250,
-        sellingPrice: 1950,
-        stock: 450,
-        minimumStock: 100,
-        lotNumber: 'LOT-SER-2026-A',
-        manufacturingDate: '2024-05-01',
-        expirationDate: nextMonth.toISOString().split('T')[0], // Near expiration!
-        certificationRef: 'Homologation MSPRH #DZ/2023/102',
-        storageConditions: 'À conserver au sec < 25°C',
-        warehouseId: 'wh-oran',
-        notes: 'Aiguille 21G incluse, stérilisation Oxyde d\'Éthylène.'
-      },
-      {
-        id: 'prod-004',
-        sku: 'CON-GLO-100',
-        barcode: '3614271000104',
-        name: 'Gants d\'Examen en Nitrile Non-Poudrés Bleu - Taille L (Boîte de 100)',
-        category: 'consumables',
-        manufacturer: 'BioMed Diagnostics GmbH',
-        countryOfOrigin: 'Allemagne',
-        unit: 'box',
-        purchasePrice: 1600,
-        sellingPrice: 2400,
-        stock: 320,
-        minimumStock: 150,
-        lotNumber: 'LOT-GLO-202511',
-        manufacturingDate: '2025-02-10',
-        expirationDate: '2028-02-10',
-        certificationRef: 'CE EN 455-1/2/3/4',
-        storageConditions: 'À l\'abri de la lumière solaire directe',
-        warehouseId: 'wh-alger',
-        notes: 'Haute résistance à la déchirure, hypoallergénique.'
-      },
-      {
-        id: 'prod-005',
-        sku: 'FUR-BED-303',
-        barcode: '3614271000105',
-        name: 'Lit d\'Hospitalisation Électrique 3 Fonctions avec Roulettes et Ridelles',
-        category: 'furniture',
-        manufacturer: 'Algerian Medical Equipments EURL',
-        countryOfOrigin: 'Algérie',
-        unit: 'piece',
-        purchasePrice: 180000,
-        sellingPrice: 245000,
-        stock: 12,
-        minimumStock: 4,
-        lotNumber: 'LOT-BED-2025-04',
-        manufacturingDate: '2025-04-20',
-        expirationDate: '2035-04-20',
-        certificationRef: 'Norme NF EN 60601-2-52',
-        storageConditions: 'Entrepôt couvert',
-        warehouseId: 'wh-const',
-        notes: 'Moteurs silencieux TiMOTION, charge max 250 kg.'
-      },
-      {
-        id: 'prod-006',
-        sku: 'STE-AUT-050',
-        barcode: '3614271000106',
-        name: 'Autoclave de Stérilisation Vapeur 50 Litres - Classe B Automatique',
-        category: 'sterilization',
-        manufacturer: 'EuroSurgical Instruments Paris',
-        countryOfOrigin: 'France',
-        unit: 'piece',
-        purchasePrice: 420000,
-        sellingPrice: 580000,
-        stock: 7,
-        minimumStock: 2,
-        lotNumber: 'LOT-AUT-202506',
-        manufacturingDate: '2025-06-01',
-        expirationDate: '2035-06-01',
-        certificationRef: 'CE 0459 - Directive 93/42/CEE',
-        storageConditions: 'Endroit ventilé',
-        warehouseId: 'wh-alger',
-        notes: 'Imprimante thermique intégrée pour rapports de cycle.'
-      },
-      {
-        id: 'prod-007',
-        sku: 'PPE-MSK-050',
-        barcode: '3614271000107',
-        name: 'Masque Chirurgical Type IIR 3 Plis à Lanières/Élastiques (Boîte de 50)',
-        category: 'ppe',
-        manufacturer: 'Saidal Distribution Algérie',
-        countryOfOrigin: 'Algérie',
-        unit: 'box',
-        purchasePrice: 480,
-        sellingPrice: 750,
-        stock: 1200,
-        minimumStock: 300,
-        lotNumber: 'LOT-MSK-202601',
-        manufacturingDate: '2026-01-10',
-        expirationDate: '2029-01-10',
-        certificationRef: 'EN 14683 Type IIR',
-        storageConditions: 'Sec < 30°C',
-        warehouseId: 'wh-south',
-        notes: 'Filtration BFE > 98%, résistance aux éclaboussures.'
-      },
-      {
-        id: 'prod-008',
-        sku: 'SUR-KIT-009',
-        barcode: '3614271000108',
-        name: 'Kit de Suture Chirurgicale Stérile (Fil Résorbable 3/0 Aiguille 26mm)',
-        category: 'surgical',
-        manufacturer: 'EuroSurgical Instruments Paris',
-        countryOfOrigin: 'France',
-        unit: 'box',
-        purchasePrice: 5400,
-        sellingPrice: 7800,
-        stock: 85,
-        minimumStock: 25,
-        lotNumber: 'LOT-SUT-202509',
-        manufacturingDate: '2025-09-01',
-        expirationDate: '2028-09-01',
-        certificationRef: 'CE 0123 / Agrément MSPRH DZ-2025-11',
-        storageConditions: 'Température < 25°C',
-        warehouseId: 'wh-alger',
-        notes: 'Acide polyglycolique (PGA) haute résistance.'
-      }
-    ];
-
-    // 4. Shipments (Import/Export)
-    const shipments = [
-      {
-        id: 'SHIP-2026-001',
-        supplierId: 'sup-cn',
-        supplierName: 'Shenzhen MediCare Tech Ltd',
-        type: 'import',
-        status: 'inTransit',
-        currency: 'USD',
-        foreignAmount: 28500,
-        exchangeRate: 134.20,
-        purchaseCostDZD: 3824700,
-        freightCost: 310000,
-        customsCost: 480000,
-        insuranceCost: 95000,
-        totalLandedCostDZD: 4709700,
-        incoterm: 'CIF',
-        expectedArrival: '2026-08-25',
-        actualArrival: '',
-        documents: ['Facture Pro-forma #SH-2601', 'Packing List', 'Certificat d\'Origine', 'Bill of Lading #BL-99120'],
-        notes: '20x Moniteurs Patients + 10x ECG en mer vers Port d\'Alger.'
-      },
-      {
-        id: 'SHIP-2026-002',
-        supplierId: 'sup-de',
-        supplierName: 'BioMed Diagnostics GmbH',
-        type: 'import',
-        status: 'customsClearance',
-        currency: 'EUR',
-        foreignAmount: 14200,
-        exchangeRate: 145.50,
-        purchaseCostDZD: 2066100,
-        freightCost: 180000,
-        customsCost: 320000,
-        insuranceCost: 65000,
-        totalLandedCostDZD: 2631100,
-        incoterm: 'FOB',
-        expectedArrival: '2026-08-14',
-        actualArrival: '2026-08-11',
-        documents: ['Facture Commerciale #BM-0988', 'Certificat Conformité CE', 'Déclaration en Douane D10'],
-        notes: 'Dédouanement en cours au Port d\'Alger (Zone Sous-Douane).'
-      },
-      {
-        id: 'SHIP-2026-003',
-        supplierId: 'sup-fr',
-        supplierName: 'EuroSurgical Instruments Paris',
-        type: 'import',
-        status: 'received',
-        currency: 'EUR',
-        foreignAmount: 32000,
-        exchangeRate: 145.50,
-        purchaseCostDZD: 4656000,
-        freightCost: 290000,
-        customsCost: 610000,
-        insuranceCost: 110000,
-        totalLandedCostDZD: 5666000,
-        incoterm: 'DDP',
-        expectedArrival: '2026-07-28',
-        actualArrival: '2026-07-28',
-        documents: ['Bon de Réception BR-0032', 'Attestation de Garantie'],
-        notes: 'Stérilisateurs Autoclaves livrés au Dépôt Central Alger.'
-      }
-    ];
-
-    // 5. Tenders (Appels d'Offres - Public/Private Consultations)
-    const tenders = [
-      {
-        id: 'AO-2026-CHU-01',
-        title: 'Acquisition de Moniteurs Multiparamétriques & Équipements de Réanimation',
-        issuingOrganization: 'CHU Mustapha Pacha - Alger',
-        category: 'diagnostic',
-        estimatedValue: 18500000,
-        submissionDeadline: '2026-09-15',
-        openingDate: '2026-09-18',
-        status: 'submitted',
-        linkedProductIds: ['prod-001', 'prod-002'],
-        documents: [
-          { name: 'Cahier des Charges CHU Mustapha.pdf', status: 'ready' },
-          { name: 'Offre Technique SARI.pdf', status: 'ready' },
-          { name: 'Offre Financière & Soumission.pdf', status: 'ready' },
-          { name: 'Caution de Soumission (1%).pdf', status: 'ready' }
-        ],
-        notes: 'Soumission déposée le 10/08/2026 au bureau des marchés publics CHU Alger.'
-      },
-      {
-        id: 'AO-2026-DSP-04',
-        title: 'Fourniture de Consommables Médicaux Stériles & EPI Année 2026/2027',
-        issuingOrganization: 'Direction de la Santé et de la Population (DSP) - Blida',
-        category: 'consumables',
-        estimatedValue: 7200000,
-        submissionDeadline: '2026-08-30',
-        openingDate: '2026-09-02',
-        status: 'inPreparation',
-        linkedProductIds: ['prod-003', 'prod-004', 'prod-007'],
-        documents: [
-          { name: 'Cahier des Charges DSP Blida.pdf', status: 'ready' },
-          { name: 'Fiches Techniques Consommables.pdf', status: 'ready' },
-          { name: 'Agrément MSPRH à jour.pdf', status: 'ready' },
-          { name: 'Bordereau des Prix Unitaires (BPU).pdf', status: 'in_progress' }
-        ],
-        notes: 'Marge bénéficiaire cible: 24%. Préparation en cours.'
-      },
-      {
-        id: 'AO-2025-EHS-09',
-        title: 'Équipement de Stérilisation et Mobilier pour Bloc Opératoire',
-        issuingOrganization: 'EHS Pierre et Marie Curie (CPMC) - Alger',
-        category: 'sterilization',
-        estimatedValue: 12400000,
-        submissionDeadline: '2025-11-15',
-        openingDate: '2025-11-20',
-        status: 'won',
-        linkedProductIds: ['prod-005', 'prod-006'],
-        documents: [
-          { name: 'Attestation Attribution Marché #2025-99.pdf', status: 'ready' },
-          { name: 'Ordre de Service (ODS).pdf', status: 'ready' }
-        ],
-        notes: 'Appel d\'offres remporté avec succès ! Livraisons cadencées sur 4 trimestres.'
-      },
-      {
-        id: 'AO-2026-MIL-02',
-        title: 'Consultation Privée - Mobilier et Chariots Médicaux pour Hôpital Central de l\'Armée',
-        issuingOrganization: 'Hôpital Central de l\'Armée (HCA) - Aïn Naadja',
-        category: 'furniture',
-        estimatedValue: 9800000,
-        submissionDeadline: '2026-09-28',
-        openingDate: '2026-10-01',
-        status: 'watching',
-        linkedProductIds: ['prod-005'],
-        documents: [
-          { name: 'Avis de Consultation #HCA-02.pdf', status: 'ready' }
-        ],
-        notes: 'Analyse de faisabilité. Compétitivité forte sur le mobilier.'
-      }
-    ];
-
-    // 6. Customers
-    const customers = [
-      {
-        id: 'cust-chu-alger',
-        name: 'CHU Mustapha Pacha Alger',
-        type: 'public_hospital',
-        wilaya: '16',
-        contactInfo: 'Direction des Équipements | Place du 1er Mai, 16000 Alger | +213 21 23 45 67',
-        taxId: 'NIF: 000016001234567 / RC: 16-A-098712',
-        paymentTerms: 'Virement Trésor Public - 60 Jours',
-        creditLimit: 30000000,
-        notes: 'Client institutionnel prioritaire.'
-      },
-      {
-        id: 'cust-pharma-oran',
-        name: 'Pharmacie Centrale El-Shifa (Dr. Benali)',
-        type: 'pharmacy',
-        wilaya: '31',
-        contactInfo: 'Dr. Benali Ahmed | Rue Larbi Ben M\'hidi, 31000 Oran | +213 41 33 22 11',
-        taxId: 'NIF: 000031009876543 / RC: 31-B-334455',
-        paymentTerms: 'Chèque / Espèces - 30 Jours',
-        creditLimit: 5000000,
-        notes: 'Commandes régulières de seringues et gants en nitrile.'
-      },
-      {
-        id: 'cust-clin-const',
-        name: 'Clinique Privée Ibn Sina',
-        type: 'private_clinic',
-        wilaya: '25',
-        contactInfo: 'Service Achats | Cité Zouaghi, 25000 Constantine | +213 31 66 55 44',
-        taxId: 'NIF: 000025001122334 / RC: 25-C-998877',
-        paymentTerms: 'Virement Bancaire - 15 Jours',
-        creditLimit: 8000000,
-        notes: 'Clinique de chirurgie cardiaque et orthopédie.'
-      },
-      {
-        id: 'cust-dsp-setif',
-        name: 'Direction de la Santé (DSP) de la Wilaya de Sétif',
-        type: 'government',
-        wilaya: '19',
-        contactInfo: 'Bureau des Marchés Publics | Rue de l\'ALN, Sétif',
-        taxId: 'NIF: 000019000000999',
-        paymentTerms: 'Mandat Administratif Trésor Public',
-        creditLimit: 25000000,
-        notes: 'Contrat cadre en cours pour EPI et petit équipement.'
-      }
-    ];
-
-    // 7. Sales / Orders (POS + B2B)
-    const orders = [
-      {
-        id: 'ORD-2026-001',
-        customerId: 'cust-chu-alger',
-        customerName: 'CHU Mustapha Pacha Alger',
-        warehouseId: 'wh-alger',
-        items: [
-          { productId: 'prod-001', name: 'Moniteur Patient Multiparamétrique CE/ISO', qty: 10, unitPrice: 185000, total: 1850000 },
-          { productId: 'prod-005', name: 'Lit d\'Hospitalisation Électrique 3 Fonctions', qty: 5, unitPrice: 245000, total: 1225000 }
-        ],
-        subtotal: 3075000,
-        taxAmount: 584250, // 19% TVA
-        total: 3659250,
-        paymentMethod: 'bank_transfer',
-        status: 'delivered',
-        createdAt: '2026-08-05T10:30:00.000Z',
-        notes: 'Bon de Livraison BL-2608-001 émis. En attente de paiement du trésor.'
-      },
-      {
-        id: 'ORD-2026-002',
-        customerId: 'cust-pharma-oran',
-        customerName: 'Pharmacie Centrale El-Shifa (Dr. Benali)',
-        warehouseId: 'wh-oran',
-        items: [
-          { productId: 'prod-003', name: 'Seringues Stériles 5ml à Usage Unique (Boîte)', qty: 50, unitPrice: 1950, total: 97500 },
-          { productId: 'prod-004', name: 'Gants d\'Examen en Nitrile Non-Poudrés (Boîte)', qty: 30, unitPrice: 2400, total: 72000 }
-        ],
-        subtotal: 169500,
-        taxAmount: 32205, // 19% TVA
-        total: 201705,
-        paymentMethod: 'check',
-        status: 'paid',
-        createdAt: '2026-08-09T14:15:00.000Z',
-        notes: 'Chèque BNA encaissé le 10/08/2026.'
-      },
-      {
-        id: 'ORD-2026-003',
-        customerId: 'cust-clin-const',
-        customerName: 'Clinique Privée Ibn Sina',
-        warehouseId: 'wh-alger',
-        items: [
-          { productId: 'prod-002', name: 'Électrocardiographe (ECG) 12 Pistes Numérique', qty: 2, unitPrice: 295000, total: 590000 }
-        ],
-        subtotal: 590000,
-        taxAmount: 112100, // 19% TVA
-        total: 702100,
-        paymentMethod: 'bank_transfer',
-        status: 'confirmed',
-        createdAt: '2026-08-11T09:00:00.000Z',
-        notes: 'Préparation d\'expédition par transporteur sanitaire vers Constantine.'
-      }
-    ];
-
-    // 8. Notifications
-    const notifications = [
-      {
-        id: 'notif-01',
-        type: 'near_expiry',
-        title: 'Alerte Péremption Proche - Consommables',
-        titleI18n: { fr: 'Alerte Péremption Proche - Consommables', ar: 'تنبيه قرب الانتهاء - المستهلكات', en: 'Near-expiry alert - Consumables' },
-        message: 'Produit [CON-SER-005] Seringues Stériles 5ml (Lot LOT-SER-2026-A) expire dans moins de 30 jours !',
-        messageI18n: { fr: 'Produit [CON-SER-005] Seringues Stériles 5ml (Lot LOT-SER-2026-A) expire dans moins de 30 jours !', ar: 'المنتج [CON-SER-005] محاقن معقمة 5مل (الدفعة LOT-SER-2026-A) ينتهي في أقل من 30 يوماً!', en: 'Product [CON-SER-005] Sterile Syringes 5ml (Lot LOT-SER-2026-A) expires in less than 30 days!' },
-        isRead: false,
-        createdAt: '2026-08-11T08:00:00.000Z'
-      },
-      {
-        id: 'notif-02',
-        type: 'tender_deadline',
-        title: 'Échéance Appel d\'Offres Proche',
-        titleI18n: { fr: 'Échéance Appel d\'Offres Proche', ar: 'اقتراب أجل المناقصة', en: 'Tender deadline approaching' },
-        message: 'L\'appel d\'offres [AO-2026-DSP-04] DSP Blida doit être soumissionné avant le 30/08/2026.',
-        messageI18n: { fr: 'L\'appel d\'offres [AO-2026-DSP-04] DSP Blida doit être soumissionné avant le 30/08/2026.', ar: 'يجب تقديم المناقصة [AO-2026-DSP-04] DSP البليدة قبل 30/08/2026.', en: 'Tender [AO-2026-DSP-04] DSP Blida must be submitted before 30/08/2026.' },
-        isRead: false,
-        createdAt: '2026-08-10T11:20:00.000Z'
-      },
-      {
-        id: 'notif-03',
-        type: 'shipment',
-        title: 'Expédition en Dédouanement - Port d\'Alger',
-        titleI18n: { fr: 'Expédition en Dédouanement - Port d\'Alger', ar: 'شحنة في الجمرك - ميناء الجزائر', en: 'Shipment in customs - Port of Algiers' },
-        message: 'Le navire [SHIP-2026-002] BioMed Diagnostics est arrivé en douane. Documents D10 requis.',
-        messageI18n: { fr: 'Le navire [SHIP-2026-002] BioMed Diagnostics est arrivé en douane. Documents D10 requis.', ar: 'وصلت الشحنة [SHIP-2026-002] BioMed Diagnostics إلى الجمرك. وثائق D10 مطلوبة.', en: 'Shipment [SHIP-2026-002] BioMed Diagnostics has arrived in customs. D10 documents required.' },
-        isRead: true,
-        createdAt: '2026-08-09T16:45:00.000Z'
-      }
-    ];
-
-    // 9. Settings
-    const settings = {
-      id: 'app-settings',
-      language: 'fr', // Default French LTR, can switch to AR RTL or EN LTR
-      theme: 'light',
-      currency: 'DZD',
-      taxRate: 0.19,
-      companyName: 'SARI Système',
-      defaultWarehouseId: 'wh-alger',
-      verificationBaseUrl: 'https://sari-systeme.com/verification',
-      verificationSecret: 'SARI-CHANGE-ME'
-    };
-
-    // 10. Audit Logs
-    const auditLogs = [
-      {
-        id: 'audit-001',
-        user: 'Administrator',
-        role: 'admin',
-        action: 'INIT_SYSTEM',
-        module: 'System',
-        description: 'Initialisation du système SARI Système et chargement des données de référence Algérie.',
-        timestamp: '2026-08-01T08:00:00.000Z'
-      },
-      {
-        id: 'audit-002',
-        user: 'Tenders Manager',
-        role: 'tenders',
-        action: 'SUBMIT_TENDER',
-        module: 'Tenders',
-        description: 'Dépôt officiel du dossier de soumission pour l\'appel d\'offres AO-2026-CHU-01 au CHU Mustapha Pacha.',
-        timestamp: '2026-08-10T10:15:00.000Z'
-      },
-      {
-        id: 'audit-003',
-        user: 'Import Manager',
-        role: 'import_export',
-        action: 'UPDATE_SHIPMENT',
-        module: 'ImportExport',
-        description: 'Mise à jour du statut dédouanement pour l\'expédition SHIP-2026-002 (BioMed Diagnostics GmbH).',
-        timestamp: '2026-08-11T08:45:00.000Z'
-      }
-    ];
-
-    // Save all to IndexedDB
-    for (const w of warehouses) await this.save('warehouses', w);
-    for (const s of suppliers) await this.save('suppliers', s);
-    for (const p of products) await this.save('products', p);
-    for (const sh of shipments) await this.save('shipments', sh);
-    for (const t of tenders) await this.save('tenders', t);
-    for (const c of customers) await this.save('customers', c);
-    for (const o of orders) await this.save('orders', o);
-    for (const n of notifications) await this.save('notifications', n);
-    for (const l of auditLogs) await this.save('auditLogs', l);
-    await this.save('settings', settings);
-
-    console.log('[SariDB] Demo dataset seeded successfully with Algerian medical distribution context!');
-    return true;
-  }
 }
 
 const sariDB = new SariDB();

@@ -954,17 +954,6 @@ const SettingsModule = {
               </button>
             </div>
 
-            <div class="pt-4 border-t border-slate-200 dark:border-slate-700">
-              <div class="p-3 bg-amber-50 dark:bg-amber-950/20 rounded border border-amber-300 dark:border-amber-700 space-y-2">
-                <h5 class="text-xs font-bold uppercase text-amber-800 dark:text-amber-300">Jeu de Données Démo Algérie</h5>
-                <p class="text-xs text-slate-600 dark:text-slate-300">
-                  Réinitialisez la base de données et rechargez l'ensemble des données officielles SARI Système Algérie.
-                </p>
-                <button onclick="SettingsModule.resetDemoData()" class="sari-btn px-4 py-2 bg-sari-amber text-slate-900 font-extrabold text-xs w-full">
-                  <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Réinitialiser & Charger Jeu Démo Algérie
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       </div>
@@ -1158,28 +1147,6 @@ const SettingsModule = {
     input.click();
   },
 
-  async resetDemoData() {
-    if (!await DialogManager.confirm('Attention: Toutes les données seront réinitialisées au jeu de démonstration Algérie. Continuer ?')) {
-      return;
-    }
-    try {
-      const stores = ['products', 'warehouses', 'suppliers', 'shipments', 'tenders', 'customers', 'orders', 'notifications', 'auditLogs', 'syncQueue', 'checklistItems', 'checklistTemplates', 'documents', 'employees', 'missions', 'jobPostings', 'candidates', 'tasks', 'taskStages', 'roles', 'documentTemplates', 'vatRates', 'documentCodes', 'sequenceCounters', 'conversations', 'messages', 'careerRecords', 'purchaseDocuments', 'documentLinks', 'paymentMethods', 'banks', 'bankAccounts', 'coupons', 'referrals', 'taxRecords', 'g50Payments', 'attendance', 'performanceRecords', 'salaryHistory', 'taskHistory', 'clientTypes', 'supplierTypes', 'bankTypes', 'countries', 'productCategories', 'salesStages', 'productLots', 'stockMovements', 'inventoryCounts', 'importProfiles', 'apiTokens', 'apiEndpoints', 'logisticsStatuses', 'incoterms', 'paymentTransactions', 'reportAnnotations', 'entityTranslations', 'translationTexts', 'gedCategories', 'gedModules', 'gedTags', 'gedTypes', 'configurableOptions', 'userProfiles', 'recordSequences', 'barcodeLabelSettings', 'cnasDeclarations', 'cnasPayments', 'casnosDeclarations', 'casnosPayments', 'shareholders', 'shareholderHistory', 'companyRegisters', 'socialAccounts', 'companyMinutes', 'tradeRegisters', 'tradeRegisterHistory', 'commerceRequests', 'payslips'];
-      for (const s of stores) {
-        await window.sariDB.clearStore(s);
-      }
-      await window.sariDB.seedDemoData();
-      await window.sariDB.seedFeatureData();
-      await window.sariDB.seedEnterpriseData();
-      await window.sariDB.seedBusinessData();
-      await window.sariDB.seedConfigurationData();
-      await window.sariDB.seedMultiPageInvoice();
-      await window.sariDB.seedTranslationData();
-      window.app.showToast('Données de démonstration chargées !', 'success');
-      setTimeout(() => window.location.reload(), 1200);
-    } catch (e) {
-      window.app.showToast('Erreur lors de la réinitialisation.', 'error');
-    }
-  },
 
   logoUploader(field, previewId, value='') {
     return `<div class="logo-drop-zone mt-5" ondragover="event.preventDefault();this.classList.add('dragging')" ondragleave="this.classList.remove('dragging')" ondrop="SettingsModule.dropLogo(event,'${field}','${previewId}')"><img id="${previewId}" src="${value||'/assets/sari-logo.svg'}" class="h-28 max-w-full mx-auto object-contain" alt="Aperçu logo"><p class="text-xs font-bold mt-3">${i18n.t('dragImageHere','Glissez une image ici')}</p><p class="text-[10px] text-slate-400">PNG, JPEG, WEBP ou SVG • 2 Mo max.</p><label class="sari-btn px-4 py-2 mt-3 bg-sari-blue text-white text-xs cursor-pointer">Choisir un fichier<input type="file" accept="image/*" class="hidden" onchange="SettingsModule.selectLogo(this.files[0],'${field}','${previewId}')"></label>${value?`<button onclick="SettingsModule.removeLogo('${field}')" class="doc-action text-red-600 block mx-auto mt-2">Supprimer le logo</button>`:''}</div>`;

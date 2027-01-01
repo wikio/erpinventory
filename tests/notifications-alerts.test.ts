@@ -100,9 +100,11 @@ describe('notification center UI + fiscal regime wiring', () => {
     expect(taxes).toContain('forfaitaire');
   });
 
-  it('seeds carry trilingual title/message', () => {
+  it('no demo notifications are seeded (fresh base starts empty)', () => {
     const db = read('js/db.js');
-    expect(db).toContain("titleI18n: { fr: 'Alerte Péremption Proche - Consommables', ar:");
-    expect(db).toContain("messageI18n: { fr: 'Le navire [SHIP-2026-002]");
+    expect(db).not.toContain("titleI18n: { fr: 'Alerte Péremption Proche - Consommables', ar:");
+    expect(db).not.toContain("messageI18n: { fr: 'Le navire [SHIP-2026-002]");
+    // former demo notification identifiers are only purged, never seeded
+    expect(db).toContain("'notif-01','notif-02','notif-03'");
   });
 });

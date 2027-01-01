@@ -72,10 +72,61 @@ describe('user account <-> employee link (client resolution)', () => {
     expect(users).toContain("name:'employeeId'");
   });
 
-  it('documents the demo seed pairing behind the admin/Amel association', () => {
+  it('seeds no demo business data anymore (fresh base = configuration only)', () => {
     const db = source('js/db.js');
-    expect(db).toContain("id: 'emp-admin', userId: 'usr-admin', firstName: 'Amel', lastName: 'Bensaïd'");
-    expect(db).toContain("id: 'emp-stock', userId: 'usr-stock'");
-    expect(db).toContain("id: 'emp-sales', userId: 'usr-sales'");
+    // former demo records must not be seeded any more
+    expect(db).not.toContain('seedDemoData');
+    expect(db).not.toContain('seedMultiPageInvoice');
+    expect(db).not.toContain('seedPaymentTransactions');
+    expect(db).not.toContain("id: 'emp-admin', userId: 'usr-admin'");
+    expect(db).not.toContain('Amel');
+    expect(db).not.toContain("id: 'prod-001',");
+    expect(db).not.toContain("id:'pdoc-demo-quote'");
+    // configuration seeds are kept so a fresh base is immediately valid
+    expect(db).toContain('seedConfigurationData');
+    expect(db).toContain('seedEnterpriseData');
+    expect(db).toContain("id:'app-settings',language:'fr',theme:'light',currency:'DZD'");
+    // the settings UI no longer offers to reload a demo dataset
+    expect(source('js/modules/settings.js')).not.toContain('resetDemoData');
+    expect(source('js/modules/settings.js')).not.toContain('seedDemoData');
+  });
+
+  it('purges former demo identifiers once on existing bases', () => {
+    const db = source('js/db.js');
+    expect(db).toContain('async cleanupDemoData()');
+    expect(db).toContain("localStorage.getItem('sari_demo_purged_v2')");
+    expect(db).toContain("await this.cleanupDemoData();");
+    for (const id of ['emp-admin', 'prod-001', 'wh-alger', 'ctt-emp-admin', 'order-multipage-sample', 'pdoc-demo-quote']) {
+      expect(db).toContain(`'${id}'`);
+    }
+  });
+});
+
+describe('employee link choice modal (update account vs create account)', () => {
+  it('asks update/create/keep when the employee details differ from the account', () => {
+    const users = source('js/modules/users.js');
+    expect(users).toContain('askEmployeeLinkChoice(employee,info)');
+    expect(users).toContain('resolveLinkChoice(choice)');
+    expect(users).toContain("choice==='update'");
+    expect(users).toContain("choice==='create'");
+    expect(users).toContain('askEmployeeLinkChoice(linkedEmployeeForLink,{suggestedName,suggestedEmail})');
+    // employee identity is derived from the employee record
+    expect(users).toContain("linkedEmployeeForLink.firstName||''");
+    expect(users).toContain('linkedEmployeeForLink.email');
+    // 'create' unlinks the current account then opens a prefilled new-account form
+    expect(users).toContain("values.employeeId='';createAccountForEmployee=linkedEmployeeForLink");
+    expect(users).toContain("async editUser(id='',preset=null)");
+    expect(users).toContain('employeeId:employee.id,username:usernameBase');
+    // an account may also stay unlinked ("Aucun" choice)
+    expect(users).toContain("label:this.t('none','Aucun')");
+  });
+
+  it('translates the link-choice modal in French, Arabic and English', () => {
+    const config = source('js/config.js');
+    for (const key of ['userLinkChoiceTitle', 'userLinkChoiceHelp', 'userLinkUpdateAccount', 'userLinkCreateAccount', 'userLinkKeep']) {
+      expect(config.split(`${key}:`).length - 1).toBeGreaterThanOrEqual(3);
+    }
+    expect(source('css/styles.css')).toContain('.user-link-choice-panel');
+    expect(source('css/styles.css')).toContain('.user-link-choice-option');
   });
 });

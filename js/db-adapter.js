@@ -221,9 +221,6 @@ class DBAdapter {
     return window.sariDB.importJSON(data);
   }
 
-  async seedDemoData() {
-    return window.sariDB.seedDemoData();
-  }
 }
 
 const dbAdapter = new DBAdapter();
