@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
-describe('document verification API (code + hash, API-key secured)', () => {
+describe('document verification API (server-side, stateless, API-key secured)', () => {
   const server = () => source('server.js');
 
   it('maps results to the 0-3 contract: falsified / valid / expired / revoked', () => {
@@ -16,77 +16,102 @@ describe('document verification API (code + hash, API-key secured)', () => {
     expect(text).toContain("3: { status: 'revoked', behavior: 'Révoqué', label: 'Document révoqué' }");
   });
 
-  it('evaluates hash first, then revocation, then expiry, then valid', () => {
+  it('persists nothing: no registry file, register/revoke endpoints or client registration', () => {
     const text = server();
-    expect(text).toContain('function evaluateVerification(code, hash)');
+    expect(text).not.toContain('verification-registry');
+    expect(text).not.toContain("'/api/verification/register'");
+    expect(text).not.toContain("'/api/verification/revoke'");
+    expect(text).not.toContain("pathname === '/api/verification/registry'");
+    expect(source('js/document-security.js')).not.toContain('/api/verification/register');
+  });
+
+  it('looks the document up in the synchronized server stores, prioritized by code prefix', () => {
+    const text = server();
+    expect(text).toContain('async function findVerificationDocument(code)');
+    expect(text).toContain("prioritized.push('payslips')");
+    expect(text).toContain("prioritized.push('employmentContracts')");
+    expect(text).toContain("prioritized.push('tenders')");
+    expect(text).toContain("prioritized.push('orders', 'purchaseDocuments')");
+    expect(text).toContain('externalDB.findRecordByReferenceCode(store, upper)');
+    expect(text).toContain('externalDB.publicConfig().active');
+  });
+
+  it('classifies archived/deleted/cancelled as revoked and inactive as falsified', () => {
+    const text = server();
+    expect(text).toContain('function verificationRecordState(record)');
+    expect(text).toContain("'archived', 'cancelled', 'canceled', 'void'");
+    expect(text).toContain('record.isActive === false');
+    expect(text).toContain("['inactive', 'disabled']");
+    expect(text).toContain("state === 'revoked') resultCode = 3");
+    expect(text).toContain("state === 'inactive') resultCode = 0");
+  });
+
+  it('applies per-type expiry: unpaid invoice due date, quote validity, contract end, tender deadline', () => {
+    const text = server();
+    expect(text).toContain('function verificationExpiryDate(record, store)');
+    expect(text).toContain("type === 'quote' || type === 'purchase_quote'");
+    expect(text).toContain("record.validUntil || record.validTo || record.expiryDate");
+    expect(text).toContain("type === 'invoice' || type === 'purchase_invoice'");
+    expect(text).toContain("['paid', 'closed'].includes(status)");
+    expect(text).toContain('const parsePaymentDays = (doc, fallback = 30)');
+    expect(text).toContain("store === 'employmentContracts'");
+    expect(text).toContain('record.submissionDeadline');
+    expect(text).toContain('expiryDate && expiryDate < today) resultCode = 2');
+  });
+
+  it('requires hash consistency first, then existence, archived, inactive, expiry, else valid', () => {
+    const text = server();
     expect(text).toContain('cleanHash === verificationHash(documentCode)');
-    expect(text).toContain('entry?.revokedAt ? 3 : entry?.expiresAt && new Date(entry.expiresAt).getTime() <= Date.now() ? 2 : 1');
-    expect(text).toContain('function verificationResponse(evaluation)');
-    expect(text).toContain('behavior: evaluation.behavior');
-    expect(text).toContain('label: evaluation.label');
+    expect(text).toContain('if (!hashOk) resultCode = 0;');
+    expect(text).toContain('else if (lookupAvailable && !found) resultCode = 0;');
+    expect(text).toContain("source: evaluation.lookupAvailable ? 'database' : 'hash-only'");
   });
 
   it('secures the check endpoint with a Bearer API token and rate limit', () => {
     const text = server();
-    const block = text.slice(text.indexOf("pathname === '/api/verification/check'"), text.indexOf("pathname === '/api/verification/register'"));
+    const block = text.slice(text.indexOf("pathname === '/api/verification/check'"), text.indexOf("pathname === '/api/verification/register'") > 0 ? text.indexOf("pathname === '/api/verification/register'") : text.indexOf("pathname === '/api/verification/check'") + 1600);
     expect(block).toContain('validApiToken(req)');
     expect(block).toContain("'API_TOKEN_REQUIRED'");
     expect(block).toContain("withinPublicRateLimit(req, 'verification-check', 900");
     expect(block).toContain('CODE_AND_HASH_REQUIRED');
-    expect(block).toContain('verificationResponse(evaluation)');
-  });
-
-  it('accepts registration from an API token or a writer session, and revocation from a token or an admin', () => {
-    const text = server();
-    const registerBlock = text.slice(text.indexOf("pathname === '/api/verification/register'"), text.indexOf("pathname === '/api/verification/revoke'"));
-    expect(registerBlock).toContain('requireDataWriter(req)');
-    expect(registerBlock).toContain('verificationRegistry.set(key, entry)');
-    expect(registerBlock).toContain('persistVerificationRegistry()');
-    expect(registerBlock).toContain("auditSecurity('verification.register'");
-    const revokeBlock = text.slice(text.indexOf("pathname === '/api/verification/revoke'"), text.indexOf("pathname === '/api/verification/registry'"));
-    expect(revokeBlock).toContain('requireAdmin(req)');
-    expect(revokeBlock).toContain('revokedAt: new Date().toISOString()');
-    expect(revokeBlock).toContain("auditSecurity('verification.revoke'");
-  });
-
-  it('persists the registry in a 0600 runtime file keyed by upper-cased code', () => {
-    const text = server();
-    expect(text).toContain("SARI_VERIFICATION_REGISTRY_FILE', 'verification-registry.json'");
-    expect(text).toContain('verificationRegistry.set(String(item.code).trim().toUpperCase(), item)');
-    expect(text).toContain("{mode:0o600}");
+    expect(block).toContain('await evaluateVerification(code, hash)');
+    expect(block).toContain("auditSecurity('verification.check_falsified'");
   });
 
   it('keeps the public endpoint backward-compatible while exposing the new fields', () => {
     const text = server();
-    const block = text.slice(text.indexOf("pathname==='/api/verification'&&req.method==='GET'"), text.indexOf("pathname==='/api/verification'&&req.method==='GET'") + 900);
-    expect(block).toContain('resultCode:0,status:\'falsified\'');
+    const block = text.slice(text.indexOf("pathname==='/api/verification'&&req.method==='GET'"), text.indexOf("pathname==='/api/verification'&&req.method==='GET'") + 1100);
+    expect(block).toContain('await evaluateVerification(code,hash)');
     expect(block).toContain('valid:evaluation.resultCode===1');
     expect(block).toContain('resultCode:body.code');
     expect(block).toContain('behavior:body.behavior');
-    expect(block).toContain('label:body.label');
+    expect(block).toContain('source:body.source');
   });
 
-  it('advertises the verification contract in the integration endpoints listing', () => {
+  it('advertises the server-side contract in the integration endpoints listing', () => {
     const text = server();
     expect(text).toContain("check:{path:'/api/verification/check'");
     expect(text).toContain("0=Falsifié,1=Validé,2=Expiré,3=Révoqué");
+    expect(text).toContain('Server-side: hash consistency, then document lookup');
   });
 });
 
-describe('ERP client hooks into the verification registry', () => {
-  it('registers each signed document best-effort at sign time', () => {
-    const security = source('js/document-security.js');
-    expect(security).toContain("'/api/verification/register'");
-    expect(security).toContain('this.register(document).catch');
-    expect(security).toContain('hash: document.verificationHash');
+describe('server-side document lookup helpers', () => {
+  it('queries synchronized stores by upper-cased reference_code with a payload fallback', () => {
+    const external = source('external-db.js');
+    expect(external).toContain('async findRecordByReferenceCode(storeName, code)');
+    expect(external).toContain("names.has('reference_code')");
+    expect(external).toContain('CAST(payload_json AS CHAR)');
+    expect(external).toContain('payload_json::text');
+    expect(external).toContain('findOne({ referenceCode: clean })');
   });
 
-  it('documents the secured verification endpoint on the API page', () => {
+  it('documents the stateless server-side evaluation on the API page', () => {
     const apiPage = source('js/modules/api.js');
     expect(apiPage).toContain('/api/verification/check');
     expect(apiPage).toContain('0 · Falsifié');
     expect(apiPage).toContain('3 · Révoqué');
-    expect(apiPage).toContain('Document falsifié');
-    expect(apiPage).toContain('Document révoqué');
+    expect(apiPage).toContain('Évaluation côté serveur, sans sauvegarde');
+    expect(apiPage).not.toContain('/api/verification/register');
   });
 });

@@ -1,10 +1,14 @@
 # API de vérification des documents (code + hash)
 
 Endpoint destiné aux **applications externes** qui veulent contrôler
-l'authenticité d'une pièce commerciale ou documentaire SARI (facture, devis,
-bon de livraison/réception, fiche de paie, contrat…) à partir du couple
-**code** (référence du document) et **hash** (clé de vérification imprimée sur
-le document / encodée dans le QR code).
+l'authenticité et l'état d'une pièce commerciale ou documentaire SARI
+(facture, devis, bon de livraison/réception, fiche de paie, contrat…) à
+partir du couple **code** (référence du document) et **hash** (clé de
+vérification imprimée sur le document / encodée dans le QR code).
+
+**Aucune donnée n'est sauvegardée par la vérification** : le contrôle est
+purement calculé à la volée. La clé API sert uniquement à authentifier la
+connexion de l'application cliente externe.
 
 ## Vérifier un document — `POST /api/verification/check`
 
@@ -29,6 +33,9 @@ Réponse (`200`) :
   "documentCode": "FAC-2026-001",
   "documentType": "Facture",
   "verifiedAt": "2026-12-26T10:15:00.000Z",
+  "source": "database",
+  "documentFound": true,
+  "documentStatus": "confirmed",
   "expiresAt": null,
   "revokedAt": null
 }
@@ -38,42 +45,51 @@ Réponse (`200`) :
 
 | `code` | `status`    | `behavior` | `label`              | Signification |
 |-------:|-------------|-----------|----------------------|---------------|
-| 0 | `falsified` | Falsifié  | Document falsifié    | Hash invalide pour ce code (document altéré, QR/contrefaçon inconnue) |
-| 1 | `valid`     | Validé    | Document valide      | Code + clé de vérification cohérents, document en cours de validité |
-| 2 | `expired`   | Expiré    | Document expiré      | Authentique, mais la date d'expiration enregistrée est dépassée |
-| 3 | `revoked`   | Révoqué   | Document révoqué     | Authentique, mais révoqué par un administrateur ou via l'API |
+| 0 | `falsified` | Falsifié  | Document falsifié    | Hash incohérent, **ou document inexistant / inactif** côté serveur |
+| 1 | `valid`     | Validé    | Document valide      | Document existant, actif et non expiré |
+| 2 | `expired`   | Expiré    | Document expiré      | Date du document expirée **selon le type** (voir ci-dessous) |
+| 3 | `revoked`   | Révoqué   | Document révoqué     | Document **archivé ou supprimé** (statuts archivés/annulés inclus) |
 
 Erreurs : `401` sans jeton valide (`API_TOKEN_REQUIRED`), `400` si
 `code`/`hash` manquants. Limite de débit : 900 appels / 15 min / IP.
 Les contrôles falsifiés sont journalisés (`verification.check_falsified`).
 
-## Enregistrer / révoquer
+### Évaluation côté serveur (sans sauvegarde)
 
-L'ERP enregistre automatiquement chaque document signé dans le registre de
-vérification du serveur (au moment de la génération du QR). Les applications
-externes peuvent aussi alimenter ou faire évoluer le registre :
+1. **Cohérence du couple** : le `hash` doit être celui dérivé du `code`
+   (`verificationHash`). Sinon → **Falsifié (0)**.
+2. **Recherche du document** dans les magasins synchronisés côté serveur
+   (`orders`, `purchaseDocuments`, `payslips`, `employmentContracts`,
+   `tenders`), par `referenceCode` :
+   - introuvable → **Falsifié (0)** (inexistant) ;
+   - archivé / supprimé / annulé (`status` archived/cancelled/void ou
+     marqueurs d'archivage) → **Révoqué (3)** ;
+   - inactif (`isActive` faux, statuts inactive/disabled) → **Falsifié (0)** ;
+   - sinon, expiration selon le type :
+     facture (client/fournisseur) non soldée dont l'échéance est dépassée
+     (`dueDate`/`paymentDueDate`/`deadline`, sinon date du document +
+     délai de paiement, 30 j par défaut) ; devis (`validUntil`/`validTo`/
+     `expiryDate`, sinon date + 30 j) ; contrat de travail (`endDate`) ;
+     appel d'offres (`submissionDeadline`) → **Expiré (2)** ;
+   - sinon → **Validé (1)**.
 
-- `POST /api/verification/register` (Bearer **ou** session connectée) —
-  `{ code, hash?, documentType?, reference?, expiresAt? }`. Le hash est
-  recalculé côté serveur ; un hash fourni incohérent est rejeté
-  (`HASH_MISMATCH`). Réponse `201` avec l'entrée du registre.
-- `POST /api/verification/revoke` (Bearer **ou** session administrateur) —
-  `{ code, reason? }`. Crée l'entrée si besoin, marque `revokedAt` et
-  retourne l'évaluation complète (code `3`).
-- `GET /api/verification/registry` (Bearer **ou** session administrateur) —
-  liste des entrées enregistrées.
-
-Le registre est persisté dans `.runtime/verification-registry.json`
-(mode `0600`, surchargeable via `SARI_VERIFICATION_REGISTRY_FILE`).
-Sans entrée au registre, seuls les états **Validé (1)** et **Falsifié (0)**
-sont possibles : l'expiration et la révocation ne s'appliquent qu'aux codes
-enregistrés.
+> **Repli « hash seul »** : si aucune base externe n'est active sur le
+> serveur (`source: "hash-only"`, `documentFound: null`), l'existence du
+> document ne peut pas être constatée côté serveur ; seuls les états
+> **Validé (1)** / **Falsifié (0)** du couple code+hash sont alors
+> possibles. Activez la synchronisation MySQL/PostgreSQL/Mongo pour les
+> états **Expiré** et **Révoqué**.
+>
+> Note : un document supprimé physiquement de la base synchronisée est
+> indistinguishable d'un document jamais émis → **Falsifié (0)**.
+> L'état **Révoqué (3)** couvre les documents archivés/annulés encore
+> présents en base.
 
 ## Endpoint public historique
 
 `GET /api/verification?code=…&hash=…` (utilisé par les QR codes grand
 public) reste ouvert sans clé API. Il retourne les champs historiques
 (`valid`, `code`, `hash`, `documentType`, `reason`) **plus** les nouveaux
-`resultCode`, `status`, `behavior`, `label`, `expiresAt`, `revokedAt`, et
-tient compte du registre (un document révoqué/expiré n'est plus présenté
-comme valide).
+`resultCode`, `status`, `behavior`, `label`, `source`, `documentFound`,
+`documentStatus`, `expiresAt`, `revokedAt`, avec la même évaluation
+côté serveur.

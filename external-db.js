@@ -779,6 +779,44 @@ class ExternalDatabaseManager {
     }
     throw Error('Lecture distante non disponible pour ce type de base.');
   }
+  async findRecordByReferenceCode(storeName, code) {
+    const clean = String(code || '').trim();
+    if (!clean || !this.publicConfig().active) return null;
+    const table = this.tableFor(storeName);
+    const type = this.publicConfig().type;
+    const matches = (record) => record && typeof record === 'object' && String(record.referenceCode || '').trim().toUpperCase() === clean.toUpperCase();
+    const parseRows = (rows) => { for (const row of rows || []) { try { const record = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload; if (matches(record)) return record; } catch (_) {} } return null; };
+    if (type === 'mysql') {
+      const connection = await this.getMySqlPool(true).getConnection();
+      try {
+        const columns = await this.mysqlColumns(connection, table).catch(() => []);
+        const names = new Set(columns.map(column => column.name));
+        if (!names.has('payload_json')) return null;
+        let rows;
+        if (names.has('reference_code')) [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` WHERE UPPER(reference_code) = UPPER(?) LIMIT 5`, [clean]);
+        else [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` WHERE CAST(payload_json AS CHAR) LIKE ? LIMIT 50`, [`%${clean}%`]);
+        return parseRows(rows);
+      } finally { connection.release(); }
+    }
+    if (type === 'postgresql') {
+      const client = await this.getPgPool(true).connect();
+      try {
+        let rows;
+        try { ({ rows } = await client.query(`SELECT payload_json::text AS payload FROM "${table}" WHERE UPPER(reference_code) = UPPER($1) LIMIT 5`, [clean])); }
+        catch (_) { ({ rows } = await client.query(`SELECT payload_json::text AS payload FROM "${table}" WHERE payload_json::text LIKE $1 LIMIT 50`, [`%${clean}%`])); }
+        return parseRows(rows);
+      } finally { client.release(); }
+    }
+    if (type === 'mongodb') {
+      const client = await this.getMongo();
+      const collection = client.db(this.effectiveConfig().database).collection(table);
+      const exact = await collection.findOne({ referenceCode: clean }).catch(() => null);
+      if (exact) return exact;
+      const fuzzy = await collection.find({ referenceCode: { $regex: `^${clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }).limit(5).toArray().catch(() => []);
+      return (fuzzy || []).find(matches) || null;
+    }
+    return null;
+  }
   async migrateMySql(storeName, records, result) {
     const table = this.tableFor(storeName);
     const connection = await this.getMySqlPool(false).getConnection();
