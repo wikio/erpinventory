@@ -31,6 +31,7 @@ describe('document verification API (server-side, stateless, API-key secured)', 
     expect(text).toContain("prioritized.push('payslips')");
     expect(text).toContain("prioritized.push('employmentContracts')");
     expect(text).toContain("prioritized.push('tenders')");
+    expect(text).toContain('const prefixed = verificationCodePrefix(upper)');
     expect(text).toContain("prioritized.push('orders', 'purchaseDocuments')");
     expect(text).toContain('externalDB.findRecordByReferenceCode(store, upper)');
     expect(text).toContain('externalDB.publicConfig().active');
@@ -88,6 +89,17 @@ describe('document verification API (server-side, stateless, API-key secured)', 
     expect(block).toContain('source:body.source');
   });
 
+  it('detects document types from the real SARI- masks (FAV, DVV, BCV, FAR, PAY, CTT, CON…)', () => {
+    const text = server();
+    expect(text).toContain("while(p.startsWith('SARI-'))");
+    expect(text).toContain("p.startsWith('FAV')||p.startsWith('FAC')||p.startsWith('FAR')");
+    expect(text).toContain("p.startsWith('DVV')||p.startsWith('DVA')");
+    expect(text).toContain("p.startsWith('BCV')||p.startsWith('BCA')");
+    expect(text).toContain("p.startsWith('AO')||p.startsWith('CON')");
+    expect(text).toContain("return'Bon de commande'");
+    expect(text).toContain("prefixed.startsWith('CON')");
+  });
+
   it('advertises the server-side contract in the integration endpoints listing', () => {
     const text = server();
     expect(text).toContain("check:{path:'/api/verification/check'");
@@ -104,6 +116,8 @@ describe('server-side document lookup helpers', () => {
     expect(external).toContain('CAST(payload_json AS CHAR)');
     expect(external).toContain('payload_json::text');
     expect(external).toContain('findOne({ referenceCode: clean })');
+    expect(external).toContain('Object.values(record.referenceCodes || {})');
+    expect(external).toContain("`referenceCodes.${kind}`");
   });
 
   it('documents the stateless server-side evaluation on the API page', () => {

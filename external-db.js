@@ -784,7 +784,7 @@ class ExternalDatabaseManager {
     if (!clean || !this.publicConfig().active) return null;
     const table = this.tableFor(storeName);
     const type = this.publicConfig().type;
-    const matches = (record) => record && typeof record === 'object' && String(record.referenceCode || '').trim().toUpperCase() === clean.toUpperCase();
+    const matches = (record) => record && typeof record === 'object' && (String(record.referenceCode || '').trim().toUpperCase() === clean.toUpperCase() || Object.values(record.referenceCodes || {}).some(value => String(value || '').trim().toUpperCase() === clean.toUpperCase()));
     const parseRows = (rows) => { for (const row of rows || []) { try { const record = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload; if (matches(record)) return record; } catch (_) {} } return null; };
     if (type === 'mysql') {
       const connection = await this.getMySqlPool(true).getConnection();
@@ -793,7 +793,7 @@ class ExternalDatabaseManager {
         const names = new Set(columns.map(column => column.name));
         if (!names.has('payload_json')) return null;
         let rows;
-        if (names.has('reference_code')) [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` WHERE UPPER(reference_code) = UPPER(?) LIMIT 5`, [clean]);
+        if (names.has('reference_code')) { [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` WHERE UPPER(reference_code) = UPPER(?) LIMIT 5`, [clean]); const exactMatch = parseRows(rows); if (exactMatch) return exactMatch; [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` WHERE CAST(payload_json AS CHAR) LIKE ? LIMIT 50`, [`%${clean}%`]); }
         else [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` WHERE CAST(payload_json AS CHAR) LIKE ? LIMIT 50`, [`%${clean}%`]);
         return parseRows(rows);
       } finally { connection.release(); }
@@ -802,7 +802,7 @@ class ExternalDatabaseManager {
       const client = await this.getPgPool(true).connect();
       try {
         let rows;
-        try { ({ rows } = await client.query(`SELECT payload_json::text AS payload FROM "${table}" WHERE UPPER(reference_code) = UPPER($1) LIMIT 5`, [clean])); }
+        try { ({ rows } = await client.query(`SELECT payload_json::text AS payload FROM "${table}" WHERE UPPER(reference_code) = UPPER($1) LIMIT 5`, [clean])); if (!parseRows(rows)) ({ rows } = await client.query(`SELECT payload_json::text AS payload FROM "${table}" WHERE payload_json::text LIKE $1 LIMIT 50`, [`%${clean}%`])); }
         catch (_) { ({ rows } = await client.query(`SELECT payload_json::text AS payload FROM "${table}" WHERE payload_json::text LIKE $1 LIMIT 50`, [`%${clean}%`])); }
         return parseRows(rows);
       } finally { client.release(); }
@@ -812,6 +812,7 @@ class ExternalDatabaseManager {
       const collection = client.db(this.effectiveConfig().database).collection(table);
       const exact = await collection.findOne({ referenceCode: clean }).catch(() => null);
       if (exact) return exact;
+      for (const kind of ['invoice', 'quote', 'purchase_order', 'delivery_note', 'route_invoice']) { const secondary = await collection.findOne({ [`referenceCodes.${kind}`]: clean }).catch(() => null); if (secondary) return secondary; }
       const fuzzy = await collection.find({ referenceCode: { $regex: `^${clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }).limit(5).toArray().catch(() => []);
       return (fuzzy || []).find(matches) || null;
     }

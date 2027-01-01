@@ -46,6 +46,16 @@ Réponse (`200`) :
 | `code` | `status`    | `behavior` | `label`              | Signification |
 |-------:|-------------|-----------|----------------------|---------------|
 | 0 | `falsified` | Falsifié  | Document falsifié    | Hash incohérent, **ou document inexistant / inactif** côté serveur |
+
+> **Codes `SARI-…`** : les références configurées (`SARI-FAV26-00001`,
+> `SARI-DVV…`, `SARI-PAY…`…) sont détectées après retrait du préfixe
+> `SARI-` — `FAV`/`FAC`/`FAR` → Facture, `DVV`/`DVA` → Devis,
+> `BCV`/`BCA` → Bon de commande, `LIV` → Bon de livraison, `REC` → Bon de
+> réception, `PAY` → Fiche de paie, `CTT`/`CTR` → Contrat de travail,
+> `AO`/`CON` → Appel d'offres. Le hash reste calculé sur le code complet
+> (avec `SARI-`). La recherche serveur compare aussi les codes
+> secondaires de vente (`referenceCodes` : facture/devis/BL émis depuis
+> une même commande).
 | 1 | `valid`     | Validé    | Document valide      | Document existant, actif et non expiré |
 | 2 | `expired`   | Expiré    | Document expiré      | Date du document expirée **selon le type** (voir ci-dessous) |
 | 3 | `revoked`   | Révoqué   | Document révoqué     | Document **archivé ou supprimé** (statuts archivés/annulés inclus) |

@@ -362,7 +362,8 @@ function gedFileFromUrl(storagePath=''){const parsed=new URL(String(storagePath)
 function gedTarget({documentType='autre',name='document',id='',fileCode=''}){const folder=safeGedPart(documentType),original=safeGedPart(name),extension=path.extname(original),base=path.basename(original,extension),code=safeGedPart(fileCode||base||'GED').toUpperCase(),suffix=safeGedPart(id||crypto.randomUUID()),file=`${code}-${suffix}${extension}`,root=gedRoot(),directory=path.join(root,folder),target=path.resolve(directory,file);if(!target.startsWith(path.resolve(root)+path.sep))throw Error('Invalid GED target');return{folder,file,directory,target};}
 
 function verificationHash(code=''){const bytes=new TextEncoder().encode(String(code||''));let h1=0xdeadbeef^bytes.length,h2=0x41c6ce57^bytes.length;for(const value of bytes){h1=Math.imul(h1^value,2654435761);h2=Math.imul(h2^value,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return `${(h2>>>0).toString(16).padStart(8,'0')}${(h1>>>0).toString(16).padStart(8,'0')}`.toUpperCase();}
-function verificationDocumentType(code=''){const prefix=String(code).toUpperCase();if(prefix.includes('PAY'))return'Fiche de paie';if(prefix.includes('CTT'))return'Contrat de travail';if(prefix.includes('FAC'))return'Facture';if(prefix.includes('DV'))return'Devis';if(prefix.includes('LIV'))return'Bon de livraison';if(prefix.includes('REC'))return'Bon de réception';if(prefix.includes('AO'))return'Appel d’offres';return'Document SARI';}
+function verificationCodePrefix(code=''){let p=String(code||'').trim().toUpperCase();while(p.startsWith('SARI-'))p=p.slice(5);return p;}
+function verificationDocumentType(code=''){const p=verificationCodePrefix(code);if(p.startsWith('PAY'))return'Fiche de paie';if(p.startsWith('CTT')||p.startsWith('CTR'))return'Contrat de travail';if(p.startsWith('FAV')||p.startsWith('FAC')||p.startsWith('FAR'))return'Facture';if(p.startsWith('DVV')||p.startsWith('DVA'))return'Devis';if(p.startsWith('BCV')||p.startsWith('BCA'))return'Bon de commande';if(p.startsWith('LIV'))return'Bon de livraison';if(p.startsWith('REC'))return'Bon de réception';if(p.startsWith('AO')||p.startsWith('CON'))return'Appel d’offres';return'Document SARI';}
 // Verification result contract for external applications:
 //   0 Falsifié (Document falsifié) | 1 Validé (Document valide)
 //   2 Expiré (Document expiré)     | 3 Révoqué (Document révoqué)
@@ -379,10 +380,11 @@ const VERIFICATION_RESULTS = {
 };
 async function findVerificationDocument(code) {
   const upper = String(code || '').trim().toUpperCase();
+  const prefixed = verificationCodePrefix(upper);
   const prioritized = [];
-  if (upper.startsWith('PAY')) prioritized.push('payslips');
-  else if (upper.startsWith('CTT') || upper.startsWith('CTR')) prioritized.push('employmentContracts');
-  else if (upper.startsWith('AO')) prioritized.push('tenders');
+  if (prefixed.startsWith('PAY')) prioritized.push('payslips');
+  else if (prefixed.startsWith('CTT') || prefixed.startsWith('CTR')) prioritized.push('employmentContracts');
+  else if (prefixed.startsWith('AO') || prefixed.startsWith('CON')) prioritized.push('tenders');
   else prioritized.push('orders', 'purchaseDocuments');
   for (const store of ['orders', 'purchaseDocuments', 'payslips', 'employmentContracts', 'tenders']) if (!prioritized.includes(store)) prioritized.push(store);
   for (const store of prioritized) {
