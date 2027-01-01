@@ -5,9 +5,9 @@ const BulkImportModule = {
   config: { generateLots: false, lotPrefix: 'LOT', lotExpiryDays: 365, lotQtyFromStock: true, lotWarehouseId: '', genDeliveryNote: false, genSalesOrder: false, genInvoice: false, genPurchaseOrder: false, genGoodsReceipt: false, genStatus: 'draft', genDateOffset: 0, autoBackup: false, backupFormat: 'json' },
 
   builtins: [
-    { id: 'import-products', name: 'Import Produits', recordType: 'products', codePrefix: 'PRO', codeColumn: 'referenceCode', uniqueColumn: 'sku', columns: ['order', 'sku', 'name', 'category', 'purchasePrice', 'sellingPrice', 'stock', 'warehouseId', 'lotNumber', 'expirationDate'], requiredColumns: ['sku', 'name'], numericColumns: ['purchasePrice', 'sellingPrice', 'stock'] },
-    { id: 'import-customers', name: 'Import Clients', recordType: 'customers', codePrefix: 'CLI', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'name', 'legalName', 'email', 'phone', 'taxId', 'wilaya', 'paymentCondition'], requiredColumns: ['name'], numericColumns: [] },
-    { id: 'import-suppliers', name: 'Import Fournisseurs', recordType: 'suppliers', codePrefix: 'FOU', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'name', 'legalName', 'email', 'phone', 'taxId', 'wilaya', 'paymentCondition'], requiredColumns: ['name'], numericColumns: [] },
+    { id: 'import-products', name: 'Import Produits', recordType: 'products', codePrefix: 'PRO', codeColumn: 'referenceCode', uniqueColumn: 'sku', columns: ['order', 'sku', 'name', 'category', 'purchasePrice', 'sellingPrice', 'stock', 'warehouseId', 'lotNumber', 'expirationDate', 'name_ar', 'name_en'], requiredColumns: ['sku', 'name'], numericColumns: ['purchasePrice', 'sellingPrice', 'stock'] },
+    { id: 'import-customers', name: 'Import Clients', recordType: 'customers', codePrefix: 'CLI', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'name', 'legalName', 'email', 'phone', 'taxId', 'wilaya', 'paymentCondition', 'name_ar', 'name_en'], requiredColumns: ['name'], numericColumns: [] },
+    { id: 'import-suppliers', name: 'Import Fournisseurs', recordType: 'suppliers', codePrefix: 'FOU', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'name', 'legalName', 'email', 'phone', 'taxId', 'wilaya', 'paymentCondition', 'name_ar', 'name_en'], requiredColumns: ['name'], numericColumns: [] },
     { id: 'import-sales-invoices', name: 'Import Factures de vente', recordType: 'orders', documentType: 'invoice', codePrefix: 'FAV', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'customerId', 'customerName', 'documentDate', 'currency', 'status', 'total'], requiredColumns: ['total'], numericColumns: ['total'] },
     { id: 'import-sales-quotes', name: 'Import Devis de vente', recordType: 'orders', documentType: 'quote', codePrefix: 'DVV', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'customerId', 'customerName', 'documentDate', 'currency', 'status', 'total'], requiredColumns: ['total'], numericColumns: ['total'] },
     { id: 'import-sales-orders', name: 'Import Bons de commande vente', recordType: 'orders', documentType: 'purchase_order', codePrefix: 'BCV', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'customerId', 'customerName', 'documentDate', 'currency', 'status', 'total'], requiredColumns: ['total'], numericColumns: ['total'] },
@@ -20,6 +20,42 @@ const BulkImportModule = {
     { id: 'import-contracts', name: 'Import Contrats de travail', recordType: 'employmentContracts', codePrefix: 'CTT', codeColumn: 'referenceCode', uniqueColumn: 'referenceCode', columns: ['order', 'referenceCode', 'employeeId', 'employeeName', 'type', 'startDate', 'endDate', 'baseSalary', 'status'], requiredColumns: ['employeeName'], numericColumns: ['baseSalary'] },
     { id: 'import-lots', name: 'Import Lots produits', recordType: 'productLots', codePrefix: 'LOT', codeColumn: 'lotNumber', uniqueColumn: 'lotNumber', columns: ['order', 'lotNumber', 'productId', 'quantity', 'expirationDate', 'warehouseId'], requiredColumns: ['productId'], numericColumns: ['quantity'] }
   ],
+
+  storeLabels: { products: 'Produits', customers: 'Clients', suppliers: 'Fournisseurs', orders: 'Ventes / Commandes', purchaseDocuments: 'Achats', employees: 'Employés', payslips: 'Fiches de paie', employmentContracts: 'Contrats de travail', productLots: 'Lots produits', warehouses: 'Entrepôts', tenders: 'Appels d’offres', shipments: 'Expéditions', taxRecords: 'Dossiers fiscaux' },
+
+  fieldCatalog: {
+    products: ['order', 'referenceCode', 'sku', 'name', 'designation', 'category', 'purchasePrice', 'sellingPrice', 'stock', 'lotNumber', 'lotQuantity', 'expirationDate', 'manufacturingDate', 'warehouseId', 'barcode', 'unit', 'description', 'supplierId'],
+    customers: ['order', 'referenceCode', 'name', 'legalName', 'email', 'phone', 'taxId', 'wilaya', 'address', 'paymentCondition', 'customerType', 'creditLimit'],
+    suppliers: ['order', 'referenceCode', 'name', 'legalName', 'email', 'phone', 'taxId', 'wilaya', 'address', 'paymentCondition', 'supplierType'],
+    orders: ['order', 'referenceCode', 'customerId', 'customerName', 'documentType', 'documentDate', 'dueDate', 'currency', 'status', 'total', 'paymentMethod', 'discountPercent', 'notes'],
+    purchaseDocuments: ['order', 'referenceCode', 'supplierId', 'supplierName', 'documentType', 'documentDate', 'dueDate', 'currency', 'status', 'total', 'notes'],
+    employees: ['order', 'referenceCode', 'firstName', 'lastName', 'email', 'phone', 'jobTitle', 'department', 'hireDate', 'baseSalary', 'status', 'address'],
+    payslips: ['order', 'referenceCode', 'employeeId', 'employeeName', 'period', 'basicSalary', 'grossSalary', 'netSalary', 'status'],
+    employmentContracts: ['order', 'referenceCode', 'employeeId', 'employeeName', 'type', 'startDate', 'endDate', 'baseSalary', 'status'],
+    productLots: ['order', 'lotNumber', 'productId', 'quantity', 'expirationDate', 'manufacturingDate', 'warehouseId'],
+    warehouses: ['order', 'referenceCode', 'code', 'name', 'address', 'manager'],
+    tenders: ['order', 'referenceCode', 'title', 'customerName', 'submissionDeadline', 'estimatedAmount', 'status'],
+    shipments: ['order', 'referenceCode', 'carrier', 'trackingNumber', 'status', 'freightCost'],
+    taxRecords: ['order', 'referenceCode', 'type', 'period', 'amount', 'status', 'filingDate']
+  },
+
+  textFields: ['name', 'designation', 'legalName', 'jobTitle', 'department', 'notes', 'description', 'title', 'address', 'customerName', 'supplierName', 'employeeName'],
+
+  examples: {
+    'import-products': { header: 'sku;name;category;purchasePrice;sellingPrice;stock', row: 'MED-001;Masque chirurgical;01;8;15;100' },
+    'import-customers': { header: 'name;legalName;email;phone', row: 'CHU Mustapha;CHU Mustapha;contact@chu.dz;021000000' },
+    'import-suppliers': { header: 'name;legalName;email;phone', row: 'Société Fournitures;SARL Fournitures;contact@fourn.dz;0550000000' },
+    'import-sales-invoices': { header: 'referenceCode;customerName;documentDate;total', row: 'FAV26-00001;CHU Mustapha;2026-08-11;120000' },
+    'import-sales-quotes': { header: 'referenceCode;customerName;documentDate;total', row: 'DVV26-00002;CHU Mustapha;2026-08-11;118000' },
+    'import-delivery-notes': { header: 'referenceCode;customerName;documentDate;total', row: 'LIV26-00003;CHU Mustapha;2026-08-12;120000' },
+    'import-purchase-invoices': { header: 'referenceCode;supplierName;documentDate;total', row: 'FAC26-00007;Société Fournitures;2026-08-10;45000' },
+    'import-purchase-orders': { header: 'referenceCode;supplierName;documentDate;total', row: 'BCA26-00004;Société Fournitures;2026-08-09;44000' },
+    'import-goods-receipts': { header: 'referenceCode;supplierName;documentDate;total', row: 'REC26-00005;Société Fournitures;2026-08-12;45000' },
+    'import-employees': { header: 'firstName;lastName;jobTitle;baseSalary', row: 'Amine;Benali;Comptable;60000' },
+    'import-payslips': { header: 'employeeName;period;netSalary', row: 'Amine Benali;2026-08;52000' },
+    'import-contracts': { header: 'employeeName;type;startDate;baseSalary', row: 'Amine Benali;CDI;2026-01-01;60000' },
+    'import-lots': { header: 'lotNumber;productId;quantity;expirationDate', row: 'LOT-MED-001;prod-...;50;2027-01-01' }
+  },
 
   loadConfig() { try { Object.assign(this.config, JSON.parse(localStorage.getItem('sari_bulk_import_config') || '{}')); } catch (_) {} },
   saveConfig() { try { localStorage.setItem('sari_bulk_import_config', JSON.stringify(this.config)); } catch (_) {} },
@@ -58,7 +94,7 @@ const BulkImportModule = {
     this.loadConfig();
     this.state.profiles = await this.ensureBuiltins();
     this.state.profile = this.state.profiles.find(p => p.id === this.state.profile?.id) || this.state.profiles[0];
-    c.innerHTML = `<div class="space-y-5"><section class="sari-tile p-5 sari-grid-pattern flex justify-between"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('bulkImport', 'Import de masse')}</span><h2 class="text-2xl font-extrabold mt-2">${i18n.t('bulkImportHeading', 'CSV / Excel / JSON & grille en ligne')}</h2><p class="text-sm text-slate-500">${i18n.t('bulkImportSubtitle', 'Schémas configurables, test de validité avant import, génération de lots et de pièces liées.')}</p></div>${this.canWrite ? `<button onclick="BulkImportModule.editProfile()" class="sari-btn px-4 bg-slate-800 text-white">Configurer le schéma</button>` : ''}</section><section class="sari-tile p-5"><label class="doc-label">Type de pièce / enregistrement<select onchange="BulkImportModule.selectProfile(this.value)" class="doc-input">${this.state.profiles.map(p => `<option value="${p.id}" ${p.id === this.state.profile?.id ? 'selected' : ''}>${SariUtils.escapeHtml(p.name)} (${SariUtils.escapeHtml(p.recordType)}${p.documentType ? ':' + SariUtils.escapeHtml(p.documentType) : ''})</option>`).join('')}</select></label><div class="grid md:grid-cols-2 gap-4 mt-4"><div class="image-dropzone" ondragover="event.preventDefault();this.classList.add('dragging')" ondragleave="this.classList.remove('dragging')" ondrop="BulkImportModule.dropFile(event)"><i data-lucide="sheet" class="w-8 h-8 text-sari-blue"></i><b>Déposer un fichier CSV, Excel ou JSON</b><small>${i18n.t('expectedColumns', 'Colonnes attendues :')} ${(this.state.profile?.columns || []).join(', ')}</small><label class="sari-btn px-4 py-2 bg-sari-blue text-white cursor-pointer">Choisir<input type="file" accept=".csv,.json,.ndjson,.xlsx,.xls" class="hidden" onchange="BulkImportModule.readFile(this.files[0])"></label></div><div class="p-4 border rounded-xl"><h3 class="font-bold">Copier-coller depuis Excel</h3><p class="text-xs text-slate-500">Collez des cellules tabulées, une ligne par enregistrement.</p><textarea id="bulk-paste" class="doc-input h-28 mt-3 font-mono-tech" placeholder="Valeur 1[TAB]Valeur 2…"></textarea><button onclick="BulkImportModule.pasteGrid()" class="sari-btn px-4 py-2 mt-2 bg-slate-800 text-white">Charger la grille</button></div></div><div class="flex flex-wrap gap-2 mt-4"><button onclick="BulkImportModule.backupData('csv')" class="doc-action">💾 Backup CSV des données actuelles</button><button onclick="BulkImportModule.backupData('json')" class="doc-action">💾 Backup JSON des données actuelles</button><button onclick="BulkImportModule.downloadTemplate()" class="doc-action">⬇ Modèle CSV du schéma</button></div></section>${this.configPanelHtml()}${this.gridHtml()}${this.state.result ? `<section class="sari-tile p-5"><h3 class="font-extrabold">Résultat</h3><p class="text-green-600 font-bold">${this.state.result.success} ${i18n.t('rowsImported', 'ligne(s) importée(s)')}${this.state.result.lotsCreated ? ` • ${this.state.result.lotsCreated} lot(s) généré(s)` : ''}${this.state.result.generatedDocs ? ` • ${this.state.result.generatedDocs} pièce(s) liée(s) générée(s)` : ''}</p>${this.state.result.errors.map(e => `<p class="text-xs text-red-600">${i18n.t('rowLabel', 'Ligne')} ${e.row}: ${SariUtils.escapeHtml(e.message)}</p>`).join('')}</section>` : ''}</div>`;
+    c.innerHTML = `<div class="space-y-5"><section class="sari-tile p-5 sari-grid-pattern flex justify-between"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('bulkImport', 'Import de masse')}</span><h2 class="text-2xl font-extrabold mt-2">${i18n.t('bulkImportHeading', 'CSV / Excel / JSON & grille en ligne')}</h2><p class="text-sm text-slate-500">${i18n.t('bulkImportSubtitle', 'Schémas configurables, test de validité avant import, génération de lots et de pièces liées.')}</p></div>${this.canWrite ? `<div class=\"flex gap-2\"><button onclick=\"BulkImportModule.newProfile()\" class=\"doc-action\">+ ${i18n.t('bulkNewSchema', 'Nouveau schéma')}</button><button onclick=\"BulkImportModule.editProfile()\" class=\"sari-btn px-4 bg-slate-800 text-white\">${i18n.t('bulkSchemaTitle', 'Configurer le schéma')}</button></div>` : ''}</section><section class="sari-tile p-5"><label class="doc-label">Type de pièce / enregistrement<select onchange="BulkImportModule.selectProfile(this.value)" class="doc-input">${this.state.profiles.map(p => `<option value="${p.id}" ${p.id === this.state.profile?.id ? 'selected' : ''}>${SariUtils.escapeHtml(p.name)} (${SariUtils.escapeHtml(p.recordType)}${p.documentType ? ':' + SariUtils.escapeHtml(p.documentType) : ''})</option>`).join('')}</select></label><div class="grid md:grid-cols-2 gap-4 mt-4"><div class="image-dropzone" ondragover="event.preventDefault();this.classList.add('dragging')" ondragleave="this.classList.remove('dragging')" ondrop="BulkImportModule.dropFile(event)"><i data-lucide="sheet" class="w-8 h-8 text-sari-blue"></i><b>Déposer un fichier CSV, Excel ou JSON</b><small>${i18n.t('expectedColumns', 'Colonnes attendues :')} ${(this.state.profile?.columns || []).join(', ')}</small><label class="sari-btn px-4 py-2 bg-sari-blue text-white cursor-pointer">Choisir<input type="file" accept=".csv,.json,.ndjson,.xlsx,.xls" class="hidden" onchange="BulkImportModule.readFile(this.files[0])"></label></div><div class="p-4 border rounded-xl"><h3 class="font-bold">Copier-coller depuis Excel</h3><p class="text-xs text-slate-500">Collez des cellules tabulées, une ligne par enregistrement.</p><textarea id="bulk-paste" class="doc-input h-28 mt-3 font-mono-tech" placeholder="Valeur 1[TAB]Valeur 2…"></textarea><button onclick="BulkImportModule.pasteGrid()" class="sari-btn px-4 py-2 mt-2 bg-slate-800 text-white">Charger la grille</button></div></div><div class="flex flex-wrap gap-2 mt-4"><button onclick="BulkImportModule.backupData('csv')" class="doc-action">💾 Backup CSV des données actuelles</button><button onclick="BulkImportModule.backupData('json')" class="doc-action">💾 Backup JSON des données actuelles</button><button onclick="BulkImportModule.downloadTemplate()" class="doc-action">⬇ Modèle CSV du schéma</button></div></section>${this.configPanelHtml()}${this.gridHtml()}${this.state.result ? `<section class="sari-tile p-5"><h3 class="font-extrabold">Résultat</h3><p class="text-green-600 font-bold">${this.state.result.success} ${i18n.t('rowsImported', 'ligne(s) importée(s)')}${this.state.result.lotsCreated ? ` • ${this.state.result.lotsCreated} lot(s) généré(s)` : ''}${this.state.result.generatedDocs ? ` • ${this.state.result.generatedDocs} pièce(s) liée(s) générée(s)` : ''}</p>${this.state.result.errors.map(e => `<p class="text-xs text-red-600">${i18n.t('rowLabel', 'Ligne')} ${e.row}: ${SariUtils.escapeHtml(e.message)}</p>`).join('')}</section>` : ''}</div>`;
     if (typeof lucide !== 'undefined') lucide.createIcons();
   },
 
@@ -354,6 +390,17 @@ const BulkImportModule = {
     const defaults = (profile.defaults && typeof profile.defaults === 'object') ? profile.defaults : {};
     const data = { ...defaults };
     for (const [key, value] of Object.entries(row)) if (value !== '' && value !== undefined) data[key] = value;
+    for (const [key, value] of Object.entries(row)) {
+      const match = String(key).match(/^(.+)_(ar|en|fr)$/i);
+      if (match && value !== '' && value !== undefined) {
+        const field = match[1].endsWith('I18n') ? match[1] : `${match[1]}I18n`;
+        const current = (data[field] && typeof data[field] === 'object' && !Array.isArray(data[field])) ? data[field] : {};
+        data[field] = { ...current, [match[2].toLowerCase()]: value };
+        delete data[key];
+      } else if (/_i18n$/i.test(key) && value) {
+        try { data[key] = typeof value === 'string' ? JSON.parse(value) : value; } catch (_) {}
+      }
+    }
     data.id = data.id || `${store}-${crypto.randomUUID()}`;
     data.createdAt = new Date().toISOString();
     const numericCols = [...new Set([...(profile.numericColumns || []), 'purchasePrice', 'sellingPrice', 'stock', 'total', 'order', 'baseSalary', 'quantity', 'basicSalary', 'grossSalary', 'netSalary'])];
@@ -437,29 +484,154 @@ const BulkImportModule = {
     this.downloadFile(`modele-import-${profile.recordType}.csv`, (profile.columns || []).join(';') + '\n', 'text/csv');
   },
 
+  newProfile() { this.state.profile = null; this.editProfile(); },
+  closeSchema() { document.getElementById('bulk-schema-root')?.remove(); },
+
+  schemaChipsHtml(kind) {
+    const items = this._schemaDraft?.[kind] || [];
+    if (!items.length) return '<span class="text-xs text-slate-400">—</span>';
+    return items.map((v, idx) => `<span class="multi-tag">${SariUtils.escapeHtml(v)}<button type="button" class="multi-tag-remove" onclick="BulkImportModule.removeSchemaChip('${kind}',${idx})">×</button></span>`).join('');
+  },
+  refreshSchemaChips(kind) { const el = document.getElementById(`bulk-schema-${kind}-chips`); if (el) el.innerHTML = this.schemaChipsHtml(kind); },
+  addSchemaChip(kind, input) {
+    const value = String(input.value || '').trim().replace(/,$/, '');
+    if (!value) return;
+    const list = this._schemaDraft[kind];
+    if (!list.includes(value)) list.push(value);
+    input.value = '';
+    this.refreshSchemaChips(kind);
+    this.refreshSchemaDatalists();
+  },
+  removeSchemaChip(kind, index) { this._schemaDraft[kind].splice(index, 1); this.refreshSchemaChips(kind); this.refreshSchemaDatalists(); },
+
+  schemaFieldsOptions() {
+    const store = this._schemaDraft?.recordType || '';
+    const fields = [...(this.fieldCatalog[store] || [])];
+    const translations = fields.filter(f => this.textFields.includes(f)).flatMap(f => [`${f}_ar`, `${f}_en`, `${f}_fr`]);
+    return [...new Set([...fields, ...translations])].map(f => `<option value="${SariUtils.escapeHtml(f)}">`).join('');
+  },
+  schemaColsOptions() { return (this._schemaDraft?.columns || []).map(f => `<option value="${SariUtils.escapeHtml(f)}">`).join(''); },
+  schemaCodesOptions() { return (this._documentCodes || []).map(d => `<option value="${SariUtils.escapeHtml(d.code)}" label="${SariUtils.escapeHtml(`${d.code} — ${d.mask || ''}${d.example ? ' (' + d.example + ')' : ''}`)}">`).join(''); },
+  refreshSchemaDatalists() {
+    const fields = document.getElementById('bulk-schema-fields'), cols = document.getElementById('bulk-schema-cols');
+    if (fields) fields.innerHTML = this.schemaFieldsOptions();
+    if (cols) cols.innerHTML = this.schemaColsOptions();
+  },
+
+  schemaExampleHtml() {
+    const store = this._schemaDraft?.recordType || '', builtin = this.builtins.find(b => b.recordType === store);
+    const example = this.examples[builtin?.id] || this.examples[store];
+    const cols = (this._schemaDraft?.columns?.length ? this._schemaDraft.columns : (builtin?.columns || this.fieldCatalog[store] || []));
+    const header = cols.join(';');
+    const row = example?.row || cols.map(() => '…').join(';');
+    const prefix = String(document.getElementById('bulk-schema-prefix')?.value || '').trim().toUpperCase();
+    const matchingCodes = (this._documentCodes || []).filter(d => !prefix || String(d.code).toUpperCase().startsWith(prefix)).slice(0, 5);
+    const codesHtml = matchingCodes.length ? matchingCodes.map(d => `<span class="bulk-schema-code-chip font-mono-tech">${SariUtils.escapeHtml(d.code)} <small>· ${SariUtils.escapeHtml(d.mask || '')} · ex. ${SariUtils.escapeHtml(d.example || '—')}</small></span>`).join('') : `<span class="text-xs text-slate-400">—</span>`;
+    return `<b>${i18n.t('bulkExample', 'Exemple d’utilisation')}</b> <span class="font-mono-tech text-xs">(${SariUtils.escapeHtml(this.storeLabels[store] || store)} / ${SariUtils.escapeHtml(store)})</span><pre class="bulk-schema-example-pre">${SariUtils.escapeHtml(example?.header || header)}\n${SariUtils.escapeHtml(row)}</pre><b>${i18n.t('bulkExistingCodes', 'Codes existants')}</b><div class="flex flex-wrap gap-1.5 mt-1.5">${codesHtml}</div>`;
+  },
+
+  schemaTypeChanged(input) {
+    const root = document.getElementById('bulk-schema-root');
+    if (!root || !this._schemaDraft) return;
+    const options = [...(root.querySelector('#bulk-schema-types')?.options || [])];
+    const matched = options.find(o => o.value === input.value);
+    const store = (matched?.dataset?.code || input.value || '').trim();
+    this._schemaDraft.recordType = store;
+    const fieldsList = root.querySelector('#bulk-schema-fields');
+    if (fieldsList) fieldsList.innerHTML = this.schemaFieldsOptions();
+    const docType = root.querySelector('#bulk-schema-doctype');
+    if (docType) docType.disabled = !['orders', 'purchaseDocuments'].includes(store);
+    const example = root.querySelector('#bulk-schema-example');
+    if (example) example.innerHTML = this.schemaExampleHtml();
+  },
+
+  schemaPrefixChanged(input) {
+    const root = document.getElementById('bulk-schema-root');
+    if (!root) return;
+    const help = root.querySelector('#bulk-schema-prefix-help');
+    const example = root.querySelector('#bulk-schema-example');
+    if (example) example.innerHTML = this.schemaExampleHtml();
+    if (!help) return;
+    const code = String(input.value || '').trim().toUpperCase();
+    const def = (this._documentCodes || []).find(d => String(d.code).toUpperCase() === code);
+    help.textContent = def ? `${i18n.t('bulkExistingCodes', 'Codes existants')} : ${def.code} — ${def.mask || ''}${def.example ? ' (' + def.example + ')' : ''}` : code ? `${code} : ${i18n.t('bulkCodeNotConfigured', 'code absent des types configurés')} (Paramètres → Types & Numérotation)` : i18n.t('bulkCodePrefixHelp', 'Codes existants du système : le masque configuré sera suivi.');
+  },
+
+  validateSchemaForm() {
+    const root = document.getElementById('bulk-schema-root');
+    const errors = [];
+    const val = id => String(root?.querySelector(`#${id}`)?.value || '').trim();
+    if (!val('bulk-schema-name')) errors.push(`<b>${i18n.t('bulkRecordType', 'Type')}</b> — nom requis`);
+    const store = this._schemaDraft?.recordType || '';
+    if (!store || !/^[a-zA-Z0-9_-]+$/.test(store)) errors.push(`${i18n.t('bulkRecordType', 'Type d’enregistrement')} invalide`);
+    const cols = this._schemaDraft?.columns || [];
+    if (!cols.length) errors.push(i18n.t('bulkColumns', 'Colonnes du schéma') + ' : au moins une colonne');
+    const badRequired = (this._schemaDraft.required || []).filter(c => !cols.includes(c));
+    if (badRequired.length) errors.push(`${i18n.t('bulkRequiredColumns', 'Colonnes obligatoires')} hors schéma : ${SariUtils.escapeHtml(badRequired.join(', '))}`);
+    const badNumeric = (this._schemaDraft.numeric || []).filter(c => !cols.includes(c));
+    if (badNumeric.length) errors.push(`${i18n.t('bulkNumericColumns', 'Colonnes numériques')} hors schéma : ${SariUtils.escapeHtml(badNumeric.join(', '))}`);
+    const unique = val('bulk-schema-unique');
+    if (unique && !cols.includes(unique)) errors.push(`${i18n.t('bulkUniqueColumn', 'Colonne unique')} « ${SariUtils.escapeHtml(unique)} » absente des colonnes`);
+    const defaultsRaw = String(root?.querySelector('#bulk-schema-defaults')?.value || '').trim();
+    if (defaultsRaw) { try { const parsed = JSON.parse(defaultsRaw); if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) errors.push(i18n.t('bulkDefaults', 'Valeurs par défaut') + ' : ' + i18n.t('bulkInvalidJson', 'JSON invalide') + ' (objet attendu)'); } catch (e) { errors.push(`${i18n.t('bulkInvalidJson', 'JSON invalide')} : ${SariUtils.escapeHtml(e.message)}`); } }
+    return errors;
+  },
+
+  async saveSchemaProfile(event) {
+    event?.preventDefault();
+    const root = document.getElementById('bulk-schema-root');
+    const errors = this.validateSchemaForm();
+    const box = root?.querySelector('#bulk-schema-errors');
+    if (errors.length) {
+      if (box) { box.style.display = ''; box.innerHTML = `<b>${i18n.t('bulkFormErrors', 'Veuillez corriger :')}</b><ul>${errors.map(e => `<li>${e}</li>`).join('')}</ul>`; }
+      return;
+    }
+    const val = id => String(root.querySelector(`#${id}`)?.value || '').trim();
+    let defaults = {};
+    if (val('bulk-schema-defaults')) { try { defaults = JSON.parse(val('bulk-schema-defaults')); } catch (_) {} }
+    const profile = {
+      id: this._schemaDraft.id || `import-${crypto.randomUUID()}`,
+      name: val('bulk-schema-name'), recordType: this._schemaDraft.recordType,
+      documentType: val('bulk-schema-doctype') || undefined,
+      codePrefix: val('bulk-schema-prefix').toUpperCase(),
+      codeColumn: 'referenceCode',
+      uniqueColumn: val('bulk-schema-unique'),
+      columns: [...this._schemaDraft.columns], requiredColumns: [...this._schemaDraft.required],
+      numericColumns: [...this._schemaDraft.numeric], defaults
+    };
+    if (profile.recordType === 'productLots') profile.codeColumn = 'lotNumber';
+    await sariDB.save('importProfiles', profile);
+    this.state.profile = profile;
+    this.closeSchema();
+    app.showToast(i18n.t('bulkSchemaSaved', 'Schéma d’import enregistré.'), 'success');
+    this.render();
+  },
+
   async editProfile() {
     const old = this.state.profile || {};
-    const storeOptions = [['products', 'Produits'], ['customers', 'Clients'], ['suppliers', 'Fournisseurs'], ['orders', 'Ventes (orders)'], ['purchaseDocuments', 'Achats (purchaseDocuments)'], ['employees', 'Employés'], ['payslips', 'Fiches de paie'], ['employmentContracts', 'Contrats de travail'], ['productLots', 'Lots produits']];
-    if (old.recordType && !storeOptions.some(([v]) => v === old.recordType)) storeOptions.push([old.recordType, old.recordType]);
-    const docTypeOptions = ['', 'invoice', 'quote', 'purchase_order', 'delivery_note', 'route_invoice', 'purchase_invoice', 'purchase_quote', 'goods_receipt'].map(v => ({ value: v, label: v || '(aucun — selon le fichier)' }));
-    const v = await DialogManager.form('Schéma d’import', [
-      { name: 'name', label: 'Nom du schéma', value: old.name || '', required: true },
-      { name: 'recordType', label: 'Store / type de pièce', type: 'select', value: old.recordType || 'products', options: storeOptions.map(([value, label]) => ({ value, label })) },
-      { name: 'documentType', label: 'Type de document (ventes/achats)', type: 'select', value: old.documentType || '', options: docTypeOptions },
-      { name: 'codePrefix', label: 'Préfixe de code à générer (ex. FAV, LIV, FAC, CLI)', value: old.codePrefix || '' },
-      { name: 'uniqueColumn', label: 'Colonne unique (anti-doublon, ex. sku)', value: old.uniqueColumn || '' },
-      { name: 'columns', label: 'Colonnes du schéma (séparées par virgules)', type: 'textarea', value: (old.columns || []).join(','), required: true },
-      { name: 'requiredColumns', label: 'Colonnes obligatoires (vide = toutes)', type: 'textarea', value: (old.requiredColumns || []).join(',') },
-      { name: 'numericColumns', label: 'Colonnes numériques (séparées par virgules)', type: 'textarea', value: (old.numericColumns || []).join(',') },
-      { name: 'defaults', label: 'Valeurs par défaut (JSON, optionnel)', type: 'textarea', value: old.defaults && Object.keys(old.defaults).length ? JSON.stringify(old.defaults) : '', help: '{"status":"draft","currency":"DZD"}' }
-    ]);
-    if (!v) return;
-    let defaults = {};
-    if (String(v.defaults || '').trim()) { try { defaults = JSON.parse(v.defaults); if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults)) throw new Error('objet attendu'); } catch (e) { return app.showToast(`Valeurs par défaut invalides : ${e.message}`, 'error'); } }
-    const split = txt => String(txt || '').split(',').map(x => x.trim()).filter(Boolean);
-    await sariDB.save('importProfiles', { id: old.id || `import-${crypto.randomUUID()}`, name: v.name, recordType: v.recordType, documentType: v.documentType || undefined, codePrefix: split(v.codePrefix)[0] || '', uniqueColumn: split(v.uniqueColumn)[0] || '', columns: split(v.columns), requiredColumns: split(v.requiredColumns), numericColumns: split(v.numericColumns), defaults });
-    this.state.profile = null;
-    this.render();
+    this._documentCodes = await sariDB.getAll('documentCodes').catch(() => []);
+    this._schemaDraft = {
+      id: old.id || '', recordType: old.recordType || 'products',
+      columns: [...(old.columns || [])],
+      required: [...(old.requiredColumns || [])],
+      numeric: [...(old.numericColumns || [])]
+    };
+    if (!this._schemaDraft.columns.length) { const builtin = this.builtins.find(b => b.recordType === this._schemaDraft.recordType); this._schemaDraft.columns = [...(builtin?.columns || this.fieldCatalog[this._schemaDraft.recordType] || ['name'])]; }
+    const t = (key, fallback) => i18n.t(key, fallback);
+    const typeOptions = Object.entries(this.storeLabels).map(([store, label]) => `<option value="${SariUtils.escapeHtml(label)}" data-code="${store}">`).join('') + (old.recordType && !this.storeLabels[old.recordType] ? `<option value="${SariUtils.escapeHtml(old.recordType)}" data-code="${SariUtils.escapeHtml(old.recordType)}">` : '');
+    const typeLabel = this.storeLabels[this._schemaDraft.recordType] || this._schemaDraft.recordType;
+    const docTypeOptions = ['', 'invoice', 'quote', 'purchase_order', 'delivery_note', 'route_invoice', 'purchase_invoice', 'purchase_quote', 'goods_receipt'].map(v => `<option value="${v}" ${v === (old.documentType || '') ? 'selected' : ''}>${v || t('bulkNoDocumentType', '(aucun — selon le fichier)')}</option>`).join('');
+    const chipEditor = (kind, labelKey, fallback, listId, helpKey, helpFallback) => `<label class="doc-label">${t(labelKey, fallback)}<span id="bulk-schema-${kind}-chips" class="multi-tags">${this.schemaChipsHtml(kind)}</span><input id="bulk-schema-${kind}-input" class="doc-input" list="${listId}" placeholder="${t('bulkAddColumn', 'Ajouter…')}" onkeydown="if(event.key==='Enter'||event.key===','){event.preventDefault();BulkImportModule.addSchemaChip('${kind}',this);}" onblur="BulkImportModule.addSchemaChip('${kind}',this)">${helpKey ? `<small>${t(helpKey, helpFallback)}</small>` : ''}</label>`;
+    const root = document.createElement('div');
+    root.id = 'bulk-schema-root';
+    root.innerHTML = `<div class="bulk-schema-backdrop" role="dialog" aria-modal="true"><form class="bulk-schema-panel sari-grid-pattern" id="bulk-schema-form"><header class="bulk-schema-head"><span class="bulk-schema-icon"><i data-lucide="sliders-horizontal"></i></span><div><h3>${t('bulkSchemaTitle', 'Configurer le schéma d’import')}</h3><p>${t('bulkSchemaSubtitle', 'Type de pièce, colonnes, validations et exemples.')}</p></div><button type="button" class="bulk-schema-close" onclick="BulkImportModule.closeSchema()" aria-label="Fermer"><i data-lucide="x"></i></button></header><div class="bulk-schema-body"><div id="bulk-schema-errors" class="bulk-schema-errors" style="display:none"></div><div class="bulk-schema-grid"><label class="doc-label">${t('bulkSchemaName', 'Nom du schéma')} *<input id="bulk-schema-name" class="doc-input" value="${SariUtils.escapeHtml(old.name || '')}" placeholder="${t('bulkSchemaName', 'Nom du schéma')}…"></label><label class="doc-label">${t('bulkRecordType', 'Type d’enregistrement')} *<input id="bulk-schema-type" class="doc-input" list="bulk-schema-types" value="${SariUtils.escapeHtml(typeLabel)}" oninput="BulkImportModule.schemaTypeChanged(this)" autocomplete="off"><small>${t('bulkRecordTypeHelp', 'Choisissez parmi tous les types du système (saisie libre acceptée).')}</small></label><label class="doc-label">${t('bulkDocumentType', 'Type de document (ventes/achats)')}<select id="bulk-schema-doctype" class="doc-input" ${['orders', 'purchaseDocuments'].includes(this._schemaDraft.recordType) ? '' : 'disabled'}>${docTypeOptions}</select></label><label class="doc-label">${t('bulkCodePrefix', 'Préfixe de code')}<input id="bulk-schema-prefix" class="doc-input font-mono-tech" list="bulk-schema-codes" value="${SariUtils.escapeHtml(old.codePrefix || '')}" placeholder="FAV" oninput="BulkImportModule.schemaPrefixChanged(this)" autocomplete="off"><small id="bulk-schema-prefix-help">${t('bulkCodePrefixHelp', 'Codes existants du système : le masque configuré sera suivi.')}</small></label><label class="doc-label">${t('bulkUniqueColumn', 'Colonne unique (anti-doublon)')}<input id="bulk-schema-unique" class="doc-input font-mono-tech" list="bulk-schema-cols" value="${SariUtils.escapeHtml(old.uniqueColumn || '')}" placeholder="sku" autocomplete="off"></label></div><datalist id="bulk-schema-types">${typeOptions}</datalist><datalist id="bulk-schema-fields">${this.schemaFieldsOptions()}</datalist><datalist id="bulk-schema-cols">${this.schemaColsOptions()}</datalist><datalist id="bulk-schema-codes">${this.schemaCodesOptions()}</datalist>${chipEditor('columns', 'bulkColumns', 'Colonnes du schéma', 'bulk-schema-fields', 'bulkColumnsHelp', 'Ajoutez les colonnes du type sélectionné.')}${chipEditor('required', 'bulkRequiredColumns', 'Colonnes obligatoires', 'bulk-schema-cols')}${chipEditor('numeric', 'bulkNumericColumns', 'Colonnes numériques', 'bulk-schema-cols')}<label class="doc-label">${t('bulkDefaults', 'Valeurs par défaut (JSON)')}<textarea id="bulk-schema-defaults" class="doc-input font-mono-tech" rows="2" placeholder='{"status":"draft","currency":"DZD"}'>${SariUtils.escapeHtml(old.defaults && Object.keys(old.defaults).length ? JSON.stringify(old.defaults) : '')}</textarea></label><div id="bulk-schema-example" class="bulk-schema-example">${this.schemaExampleHtml()}</div></div><footer class="bulk-schema-foot"><button type="button" class="sari-btn" onclick="BulkImportModule.closeSchema()">${t('cancel', 'Annuler')}</button><button type="submit" class="sari-btn bg-sari-blue text-white"><i data-lucide="save"></i>${t('save', 'Enregistrer')}</button></footer></form></div>`;
+    document.body.appendChild(root);
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    root.querySelector('#bulk-schema-form').addEventListener('submit', event => this.saveSchemaProfile(event));
+    root.querySelector('.bulk-schema-backdrop').addEventListener('mousedown', event => { if (event.target === event.currentTarget) this.closeSchema(); });
+    const typeInput = root.querySelector('#bulk-schema-type');
+    if (typeInput) this.schemaTypeChanged(typeInput);
+    setTimeout(() => root.querySelector('#bulk-schema-name')?.focus(), 50);
   }
 };
 window.BulkImportModule = BulkImportModule;

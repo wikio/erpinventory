@@ -43,15 +43,21 @@ describe('bulk import: piece types and configurable schemas', () => {
     expect(text).toContain('async ensureBuiltins()');
   });
 
-  it('lets administrators configure the schema (columns, required, numeric, defaults)', () => {
+  it('lets administrators configure the schema in a styled modal', () => {
     const text = module();
-    expect(text).toContain("label: 'Colonnes obligatoires");
-    expect(text).toContain("label: 'Colonnes numériques");
-    expect(text).toContain("label: 'Valeurs par défaut (JSON, optionnel)'");
-    expect(text).toContain("label: 'Préfixe de code à générer");
-    expect(text).toContain("label: 'Colonne unique (anti-doublon");
-    expect(text).toContain('requiredColumns: split(v.requiredColumns)');
-    expect(text).toContain('numericColumns: split(v.numericColumns)');
+    expect(text).toContain('bulk-schema-panel');
+    expect(text).toContain('bulk-schema-types');
+    expect(text).toContain('bulk-schema-fields');
+    expect(text).toContain('bulk-schema-codes');
+    expect(text).toContain('addSchemaChip');
+    expect(text).toContain('removeSchemaChip');
+    expect(text).toContain('schemaTypeChanged(this)');
+    expect(text).toContain('schemaPrefixChanged(this)');
+    expect(text).toContain('validateSchemaForm()');
+    expect(text).toContain('saveSchemaProfile(event)');
+    expect(text).toContain('newProfile()');
+    expect(text).toContain('fieldCatalog');
+    expect(text).toContain('storeLabels');
   });
 
   it('tests validity: required fields, numbers, dates, duplicates (file and database)', () => {
@@ -110,5 +116,35 @@ describe('bulk import: lots, generated documents, codes, backup', () => {
     expect(text).toContain("backupData('csv')");
     expect(text).toContain("backupData('json')");
     expect(text).toContain('downloadTemplate()');
+  });
+});
+
+describe('schema configurator: examples, existing codes, translations, i18n', () => {
+  it('shows a usage example and existing system codes per type', () => {
+    const text = module();
+    expect(text).toContain('schemaExampleHtml()');
+    expect(text).toContain('examples: {');
+    expect(text).toContain("'import-sales-invoices': { header:");
+    expect(text).toContain('schemaCodesOptions()');
+    expect(text).toContain('this._documentCodes = await sariDB.getAll(\'documentCodes\')');
+    expect(source('css/styles.css')).toContain('.bulk-schema-panel');
+    expect(source('css/styles.css')).toContain('.bulk-schema-example-pre');
+  });
+
+  it('imports field translations (*_ar/_en/_fr) into *I18n objects', () => {
+    const text = module();
+    expect(text).toContain('match(/^(.+)_(ar|en|fr)$/i)');
+    expect(text).toContain('name_ar');
+    expect(text).toContain('${match[1]}I18n');
+  });
+
+  it('translates the schema form in French, Arabic and English', () => {
+    const config = source('js/config.js');
+    for (const key of ['bulkSchemaTitle', 'bulkSchemaName', 'bulkRecordType', 'bulkColumns', 'bulkRequiredColumns', 'bulkNumericColumns', 'bulkCodePrefix', 'bulkExample', 'bulkFormErrors', 'bulkSchemaSaved']) {
+      expect(config.split(`${key}:`).length - 1).toBeGreaterThanOrEqual(3);
+    }
+    const text = module();
+    expect(text).toContain("i18n.t('bulkSchemaTitle'");
+    expect(text).toContain("i18n.t('bulkColumns'");
   });
 });
