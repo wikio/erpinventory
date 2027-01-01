@@ -1193,7 +1193,7 @@ const SettingsModule = {
     return { ...defaults, ...(this.state.settings?.loginConfig || {}) };
   },
   splashConfig() {
-    const defaults = { showLogo: true, title: '', subtitle: '', animation: 'grid', transition: 'fade', durationMs: 450, titleSize: 0, textSize: 0 };
+    const defaults = { showLogo: true, showTitle: true, showSubtitle: true, title: '', subtitle: '', animation: 'grid', transition: 'fade', durationMs: 450, titleSize: 0, textSize: 0 };
     return { ...defaults, ...(this.state.settings?.splashConfig || {}) };
   },
   loginSplashSections() {
@@ -1221,7 +1221,7 @@ const SettingsModule = {
       <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-3 mt-4">
         <label class="doc-label">${i18n.t('splashTitleWord', 'Nom affiché')}<input type="text" id="splash-title" value="${SariUtils.escapeHtml(sp.title || '')}" class="doc-input mt-1" placeholder="${i18n.t('splashTitlePlaceholder', 'Nom de l’entreprise (par défaut)') }"></label>
         <label class="doc-label">${i18n.t('splashSubtitleWord', 'Texte de chargement')}<input type="text" id="splash-subtitle" value="${SariUtils.escapeHtml(sp.subtitle || '')}" class="doc-input mt-1" placeholder="${i18n.t('splashSubtitlePlaceholder', 'Ouverture de votre espace…') }"></label>
-        <div class="pt-5">${check('splash-show-logo', i18n.t('splashShowLogo', 'Afficher le logo'), sp.showLogo !== false)}</div>
+        <div class="space-y-2 pt-5">${check('splash-show-title', i18n.t('splashShowTitle', 'Afficher le titre / le nom'), sp.showTitle !== false)}${check('splash-show-subtitle', i18n.t('splashShowSubtitle', 'Afficher le texte de chargement'), sp.showSubtitle !== false)}${check('splash-show-logo', i18n.t('splashShowLogo', 'Afficher le logo'), sp.showLogo !== false)}</div>
         <label class="doc-label">${i18n.t('splashAnimationWord', 'Animation')}<select id="splash-animation" class="doc-input mt-1">
           <option value="grid" ${sp.animation === 'grid' ? 'selected' : ''}>${i18n.t('animGrid', 'Grille 3×3')}</option>
           <option value="spinner" ${sp.animation === 'spinner' ? 'selected' : ''}>${i18n.t('animSpinner', 'Anneau tournant')}</option>
@@ -1264,6 +1264,8 @@ const SettingsModule = {
     const transitions = ['fade', 'zoom', 'slide', 'flip', 'blur', 'wipe', 'none'];
     this.state.settings.splashConfig = {
       showLogo: chk('splash-show-logo', cur.showLogo !== false),
+      showTitle: chk('splash-show-title', cur.showTitle !== false),
+      showSubtitle: chk('splash-show-subtitle', cur.showSubtitle !== false),
       title: String(document.getElementById('splash-title') ? val('splash-title') : cur.title || '').trim(),
       subtitle: String(document.getElementById('splash-subtitle') ? val('splash-subtitle') : cur.subtitle || '').trim(),
       animation: animations.includes(val('splash-animation')) ? val('splash-animation') : cur.animation,

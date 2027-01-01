@@ -92,8 +92,10 @@
         l.style.setProperty('--splash-duration', duration + 'ms');
         var t = l.querySelector('[data-sari-boot-title]');
         if (t && (sp.title || cached.companyName)) t.textContent = sp.title || cached.companyName;
+        if (t && sp.showTitle === false) t.style.setProperty('display', 'none', 'important');
         var m = l.querySelector('[data-sari-boot-message]');
         if (m && sp.subtitle) m.textContent = sp.subtitle;
+        if (m && sp.showSubtitle === false) m.style.setProperty('display', 'none', 'important');
         var logo = l.querySelector('[data-sari-boot-logo]');
         var bootLogoSrc = cached.splashLogo || cached.loginLogo || cached.siteLogo;
         var scfg = ((cached.logoConfig || {}).splash) || {};

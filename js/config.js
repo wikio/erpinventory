@@ -743,6 +743,9 @@ Object.assign(TRANSLATIONS.en,{"logoHeaderFallbackNote": " (and as fallback for 
 Object.assign(TRANSLATIONS.fr,{"splashTitleSizeWord": "Taille du titre (px, 0 = automatique)", "splashTextSizeWord": "Taille du texte de chargement (px, 0 = automatique)"});
 Object.assign(TRANSLATIONS.ar,{"splashTitleSizeWord": "حجم العنوان (بكسل، 0 = تلقائي)", "splashTextSizeWord": "حجم نص التحميل (بكسل، 0 = تلقائي)"});
 Object.assign(TRANSLATIONS.en,{"splashTitleSizeWord": "Title size (px, 0 = automatic)", "splashTextSizeWord": "Loading text size (px, 0 = automatic)"});
+Object.assign(TRANSLATIONS.fr,{"splashShowTitle": "Afficher le titre / le nom", "splashShowSubtitle": "Afficher le texte de chargement"});
+Object.assign(TRANSLATIONS.ar,{"splashShowTitle": "إظهار العنوان / الاسم", "splashShowSubtitle": "إظهار نص التحميل"});
+Object.assign(TRANSLATIONS.en,{"splashShowTitle": "Show the title / name", "splashShowSubtitle": "Show the loading text"});
 export { SARI_CONFIG, TRANSLATIONS };
 
 // Restricted administrator-only non-official route invoice permission.

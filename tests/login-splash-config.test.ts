@@ -50,6 +50,8 @@ describe('splash (loading page) configuration', () => {
       'splash-title': { value: '  Ma Société  ' },
       'splash-subtitle': { value: 'Bienvenue…' },
       'splash-show-logo': { checked: false },
+      'splash-show-title': { checked: false },
+      'splash-show-subtitle': { checked: false },
       'splash-animation': { value: 'spinner' },
       'splash-transition': { value: 'zoom' },
       'splash-duration': { value: '900' },
@@ -57,7 +59,7 @@ describe('splash (loading page) configuration', () => {
       'splash-text-size': { value: '20' }
     });
     await mod.saveSplashConfig();
-    expect(saved[0].splashConfig).toEqual({ showLogo: false, title: 'Ma Société', subtitle: 'Bienvenue…', animation: 'spinner', transition: 'zoom', durationMs: 900, titleSize: 72, textSize: 20 });
+    expect(saved[0].splashConfig).toEqual({ showLogo: false, showTitle: false, showSubtitle: false, title: 'Ma Société', subtitle: 'Bienvenue…', animation: 'spinner', transition: 'zoom', durationMs: 900, titleSize: 72, textSize: 20 });
   });
 
   it('wiring: inline first-paint script, loader variants, exit transitions, applyBranding', () => {
@@ -71,6 +73,18 @@ describe('splash (loading page) configuration', () => {
     const app = read('js/app.js');
     expect(app).toContain('loginConfigOf(settings');
     expect(app).toContain('splashConfigOf(settings');
+    expect(app).toContain('showTitle:true,showSubtitle:true');
+    expect(app).toContain("const titleMarkup=sp.showTitle===false?'':`");
+    expect(app).toContain("const messageMarkup=sp.showSubtitle===false?'':`");
+    expect(app).toContain("bootTitle.style.setProperty('display','none','important')");
+    expect(app).toContain("bootMessage.style.setProperty('display','none','important')");
+    const settingsSrc = read('js/modules/settings.js');
+    expect(settingsSrc).toContain("check('splash-show-title'");
+    expect(settingsSrc).toContain("check('splash-show-subtitle'");
+    expect(settingsSrc).toContain("showTitle: chk('splash-show-title', cur.showTitle !== false)");
+    expect(settingsSrc).toContain("showSubtitle: chk('splash-show-subtitle', cur.showSubtitle !== false)");
+    expect(index).toContain('sp.showTitle === false');
+    expect(index).toContain('sp.showSubtitle === false');
     expect(app).toContain('sari-boot-exit-zoom');
     const css = read('css/styles.css');
     expect(css).toContain('#sari-boot-loader:before{content:none!important}');

@@ -33,7 +33,7 @@ class SariApp {
   }
 
   splashConfigOf(settings = {}) {
-    const defaults={showLogo:true,title:'',subtitle:'',animation:'grid',transition:'fade',durationMs:450,titleSize:0,textSize:0};
+    const defaults={showLogo:true,showTitle:true,showSubtitle:true,title:'',subtitle:'',animation:'grid',transition:'fade',durationMs:450,titleSize:0,textSize:0};
     const c=settings.splashConfig||{};
     const durationMs=Math.max(0,Math.min(2000,Number(c.durationMs ?? defaults.durationMs)||0));
     const titleSize=Math.max(0,Math.min(240,Number(c.titleSize)||0));
@@ -68,7 +68,9 @@ class SariApp {
     const logoStyle=`width:${Math.max(8,Number(sc.width)||96)}px!important;height:${Math.max(8,Number(sc.height)||96)}px!important;max-width:none!important;min-width:0!important;min-height:0!important;object-fit:contain;padding:${Math.max(0,Number(sc.padding)||0)}px;border-radius:${this.logoRadiusCss(sc)};background:${sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent'}`;
     const titleStyle=sp.titleSize>0?` style="font-size:${sp.titleSize}px!important"`:'';
     const textStyle=sp.textSize>0?` style="font-size:${sp.textSize}px!important"`:'';
-    return `<div class="sari-boot-title" data-sari-boot-title${titleStyle}>${SariUtils.escapeHtml(titleText)}</div><div class="sari-grid-loader-wrap" role="status" aria-live="polite">${logoUrl?`<img class="sari-boot-logo" data-sari-boot-logo src="${SariUtils.escapeHtml(logoUrl)}" style="${logoStyle}" alt="Logo">`:''}${animMarkup}<p data-sari-boot-message${textStyle}>${SariUtils.escapeHtml(sp.subtitle||`${message}…`)}</p></div>`;
+    const titleMarkup=sp.showTitle===false?'':`<div class="sari-boot-title" data-sari-boot-title${titleStyle}>${SariUtils.escapeHtml(titleText)}</div>`;
+    const messageMarkup=sp.showSubtitle===false?'':`<p data-sari-boot-message${textStyle}>${SariUtils.escapeHtml(sp.subtitle||`${message}…`)}</p>`;
+    return `${titleMarkup}<div class="sari-grid-loader-wrap" role="status" aria-live="polite">${logoUrl?`<img class="sari-boot-logo" data-sari-boot-logo src="${SariUtils.escapeHtml(logoUrl)}" style="${logoStyle}" alt="Logo">`:''}${animMarkup}${messageMarkup}</div>`;
   }
 
   showBootLoader(reason='unspecified') {
@@ -259,9 +261,9 @@ class SariApp {
       bootLoader.setAttribute('data-splash-animation',sp.animation||'grid');
       bootLoader.style.setProperty('--splash-duration',`${sp.durationMs}ms`);
       const bootTitle=bootLoader.querySelector('[data-sari-boot-title]');
-      if(bootTitle){bootTitle.textContent=sp.title||companyName;if(sp.titleSize>0)bootTitle.style.setProperty('font-size',`${sp.titleSize}px`,'important');else bootTitle.style.removeProperty('font-size');}
+      if(bootTitle){bootTitle.textContent=sp.title||companyName;if(sp.showTitle===false)bootTitle.style.setProperty('display','none','important');else bootTitle.style.removeProperty('display');if(sp.titleSize>0)bootTitle.style.setProperty('font-size',`${sp.titleSize}px`,'important');else bootTitle.style.removeProperty('font-size');}
       const bootMessage=bootLoader.querySelector('[data-sari-boot-message]');
-      if(bootMessage){if(sp.subtitle)bootMessage.textContent=sp.subtitle;if(sp.textSize>0)bootMessage.style.setProperty('font-size',`${sp.textSize}px`,'important');else bootMessage.style.removeProperty('font-size');}
+      if(bootMessage){if(sp.subtitle)bootMessage.textContent=sp.subtitle;if(sp.showSubtitle===false)bootMessage.style.setProperty('display','none','important');else bootMessage.style.removeProperty('display');if(sp.textSize>0)bootMessage.style.setProperty('font-size',`${sp.textSize}px`,'important');else bootMessage.style.removeProperty('font-size');}
       const bootLogo=bootLoader.querySelector('[data-sari-boot-logo]');
       if(bootLogo){
         const bootSrc=splashLogoValue||loginLogoValue||logo;
