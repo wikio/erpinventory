@@ -695,7 +695,8 @@ class SariDB {
     // start clean (fresh bases no longer receive them). Exact demo IDs only;
     // user-created records use generated UUIDs and are never touched.
     try{
-      if(localStorage.getItem('sari_demo_purged_v2'))return;
+      if(localStorage.getItem('sari_demo_purged_v3'))return;
+      const pushDelete=async(store,id,numericId)=>{try{await fetch('/api/db/delete-record',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName:store,numericId:numericId||undefined,recordId:id})});}catch(_){}};
       const purge={
         warehouses:['wh-alger','wh-oran','wh-const','wh-south'],
         suppliers:['sup-cn','sup-de','sup-dz-1','sup-fr','sup-dz-2'],
@@ -717,11 +718,11 @@ class SariDB {
         taxRecords:['tax-g50-demo'],purchaseDocuments:['pdoc-demo-quote','pdoc-demo-receipt'],
         paymentTransactions:['payment-client-demo'],coupons:['coupon-welcome'],referrals:['ref-direct']
       };
-      for(const [store,ids] of Object.entries(purge))for(const id of ids){try{if(await this.getById(store,id))await this.delete(store,id);}catch(_){}}
-      try{const checklistItems=await this.rawGetAll('checklistItems');for(const item of checklistItems)if(String(item.tenderId||'').startsWith('AO-'))await this.delete('checklistItems',item.id);}catch(_){}
-      try{const lots=await this.rawGetAll('productLots');for(const lot of lots)if(String(lot.id||'').startsWith('lot-prod-'))await this.delete('productLots',lot.id);}catch(_){}
+      for(const [store,ids] of Object.entries(purge))for(const id of ids){try{const existing=await this.getById(store,id);if(existing)await this.delete(store,id);await pushDelete(store,id,existing?.numericId);}catch(_){}}
+      try{const checklistItems=await this.rawGetAll('checklistItems');for(const item of checklistItems)if(String(item.tenderId||'').startsWith('AO-')){await this.delete('checklistItems',item.id);await pushDelete('checklistItems',item.id,item.numericId);}}catch(_){}
+      try{const lots=await this.rawGetAll('productLots');for(const lot of lots)if(String(lot.id||'').startsWith('lot-prod-')){await this.delete('productLots',lot.id);await pushDelete('productLots',lot.id,lot.numericId);}}catch(_){}
       try{const settings=await this.getById('settings','app-settings');if(settings&&settings.verificationSecret==='SARI-CHANGE-ME'){delete settings.verificationSecret;await this.save('settings',settings);}}catch(_){}
-      try{localStorage.setItem('sari_demo_purged_v2','1');}catch(_){}
+      try{localStorage.setItem('sari_demo_purged_v3','1');}catch(_){}
     }catch(_){}
   }
 

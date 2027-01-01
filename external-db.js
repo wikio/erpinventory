@@ -968,19 +968,26 @@ class ExternalDatabaseManager {
     return result;
   }
 
-  async deleteRecord(storeName, numericId) {
+  async deleteRecord(storeName, numericId, recordId) {
     if (!this.publicConfig().active) throw Error('External database is not active');
     const table = this.tableFor(storeName);
     const id = Number(numericId);
-    if (!Number.isInteger(id) || id < 1) throw Error('A positive numericId is required');
+    const hasNumericId = Number.isInteger(id) && id >= 1;
+    const legacyId = recordId != null ? String(recordId) : '';
+    if (!hasNumericId && !legacyId) throw Error('A positive numericId (or a recordId) is required');
     const type = this.effectiveConfig().type;
-    if (type === 'mysql') await this.getMySqlPool(false).execute(`DELETE FROM \`${table}\` WHERE id = ?`, [id]);
-    else if (type === 'postgresql') await this.getPgPool(false).query(`DELETE FROM "${table}" WHERE id = $1`, [id]);
-    else {
+    if (type === 'mysql') {
+      if (legacyId) await this.getMySqlPool(false).execute(`DELETE FROM \`${table}\` WHERE legacy_uid = ?`, [legacyId]);
+      else await this.getMySqlPool(false).execute(`DELETE FROM \`${table}\` WHERE id = ?`, [id]);
+    } else if (type === 'postgresql') {
+      if (legacyId) await this.getPgPool(false).query(`DELETE FROM "${table}" WHERE legacy_uid = $1`, [legacyId]);
+      else await this.getPgPool(false).query(`DELETE FROM "${table}" WHERE id = $1`, [id]);
+    } else {
       const client = await this.getMongo();
-      await client.db(this.effectiveConfig().database).collection(table).deleteOne({ _id: id });
+      if (legacyId) await client.db(this.effectiveConfig().database).collection(table).deleteOne({ legacy_uid: legacyId });
+      else await client.db(this.effectiveConfig().database).collection(table).deleteOne({ _id: id });
     }
-    return { deleted: true, store: storeName, table, numericId: id };
+    return { deleted: true, store: storeName, table, numericId: hasNumericId ? id : undefined, recordId: legacyId || undefined };
   }
 
   async ensureUsersTable() {

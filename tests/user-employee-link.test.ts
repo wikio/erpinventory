@@ -94,7 +94,10 @@ describe('user account <-> employee link (client resolution)', () => {
   it('purges former demo identifiers once on existing bases', () => {
     const db = source('js/db.js');
     expect(db).toContain('async cleanupDemoData()');
-    expect(db).toContain("localStorage.getItem('sari_demo_purged_v2')");
+    expect(db).toContain("localStorage.getItem('sari_demo_purged_v3')");
+    // deletions also propagate to the external (MySQL) database by legacy id
+    expect(db).toContain("'/api/db/delete-record'");
+    expect(db).toContain('recordId:id');
     expect(db).toContain("await this.cleanupDemoData();");
     for (const id of ['emp-admin', 'prod-001', 'wh-alger', 'ctt-emp-admin', 'order-multipage-sample', 'pdoc-demo-quote']) {
       expect(db).toContain(`'${id}'`);

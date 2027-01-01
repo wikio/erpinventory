@@ -195,3 +195,40 @@ describe('tender parent code / lot MySQL columns', () => {
     expect(queries).toHaveLength(0);
   });
 });
+
+describe('deleteRecord by legacy id (demo purge propagation)', () => {
+  function stubManager(calls: any[]) {
+    const root = mkdtempSync(join(tmpdir(), 'sari-del-'));
+    temporaryRoots.push(root);
+    const manager: any = new ExternalDatabaseManager(root);
+    manager.publicConfig = () => ({ active: true });
+    manager.effectiveConfig = () => ({ type: 'mysql', database: 'sari_test' });
+    manager.getMySqlPool = () => ({ execute: async (sql: string, params: any[]) => { calls.push({ sql, params }); return [{}]; } });
+    return manager;
+  }
+
+  it('deletes by legacy_uid when a recordId is given (even without numericId)', async () => {
+    const calls: any[] = [];
+    const manager = stubManager(calls);
+    const result = await manager.deleteRecord('employees', undefined, 'emp-admin');
+    expect(result.deleted).toBe(true);
+    expect(result.recordId).toBe('emp-admin');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].sql).toContain('legacy_uid');
+    expect(calls[0].params).toEqual(['emp-admin']);
+  });
+
+  it('keeps the numeric-id path unchanged', async () => {
+    const calls: any[] = [];
+    const manager = stubManager(calls);
+    const result = await manager.deleteRecord('employees', 42);
+    expect(result.numericId).toBe(42);
+    expect(calls[0].sql).toContain('WHERE id = ?');
+    expect(calls[0].params).toEqual([42]);
+  });
+
+  it('rejects deletions without any identifier', async () => {
+    const manager = stubManager([]);
+    await expect(manager.deleteRecord('employees')).rejects.toThrow(/numericId|recordId/);
+  });
+});
