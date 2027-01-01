@@ -2,31 +2,43 @@
 
 const fs=require('fs');const path=require('path');const crypto=require('crypto');
 const { resolveRuntimeFile } = require('./storage-paths');
-function hashPassword(password,salt=crypto.randomBytes(16).toString('hex')){return{salt,hash:crypto.scryptSync(String(password),salt,64).toString('hex')};}
+const SCRYPT_TARGET={N:65536,r:8,p:1,maxmem:128*1024*1024};
+const SCRYPT_LEGACY={N:16384,r:8,p:1,maxmem:64*1024*1024};
+const DUMMY_SALT='sari-dummy-salt-0000';
+function hashPassword(password,salt=crypto.randomBytes(16).toString('hex')){return{salt,hash:crypto.scryptSync(String(password),salt,64,SCRYPT_TARGET).toString('hex')};}
+function verifyPassword(password,salt,hash){
+  const expected=Buffer.from(String(hash||''),'hex');
+  if(!expected.length||expected.length!==64)return{ok:false,legacy:false};
+  const candidate=crypto.scryptSync(String(password||''),String(salt||''),64,SCRYPT_TARGET);
+  if(candidate.length===expected.length&&crypto.timingSafeEqual(candidate,expected))return{ok:true,legacy:false};
+  const legacyCandidate=crypto.scryptSync(String(password||''),String(salt||''),64,SCRYPT_LEGACY);
+  return legacyCandidate.length===expected.length&&crypto.timingSafeEqual(legacyCandidate,expected)?{ok:true,legacy:true}:{ok:false,legacy:false};
+}
+function burnDummyScrypt(password){try{crypto.scryptSync(String(password||''),DUMMY_SALT,64,SCRYPT_TARGET);}catch(_){}}
 function secureToken(){return crypto.randomBytes(32).toString('base64url');}function tokenHash(token){return crypto.createHash('sha256').update(String(token)).digest('hex');}
 function securePassword(length=18){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';let out='';for(let i=0;i<length;i++)out+=chars[crypto.randomInt(chars.length)];return out;}
 class AuthVault{
-  constructor(root,runtimeRoot=path.join(root,'.runtime')){this.file=resolveRuntimeFile(root,runtimeRoot,'SARI_AUTH_VAULT_FILE','auth-vault.json');this.bootstrapFile=path.join(root,'secure','auth-bootstrap.json');this.bootstrap=JSON.parse(fs.readFileSync(this.bootstrapFile,'utf8'));this.data=this.load();this.fileMtime=this.mtime();}
+  constructor(root,runtimeRoot=path.join(root,'.runtime')){this.file=resolveRuntimeFile(root,runtimeRoot,'SARI_AUTH_VAULT_FILE','auth-vault.json');const envBootstrap=process.env.SARI_AUTH_BOOTSTRAP_FILE;this.bootstrapFile=envBootstrap?(path.isAbsolute(envBootstrap)?envBootstrap:path.join(root,envBootstrap)):path.join(root,'secure','auth-bootstrap.json');this.bootstrap=this.loadOrCreateBootstrap();if(this.bootstrap.users.some(u=>u&&u.isDemo))console.warn('[AuthVault] Attention : le fichier d’amorçage contient des comptes démo (ancienne version). Ne les activez pas en production et préférez les supprimer définitivement.');this.data=this.load();this.fileMtime=this.mtime();}
+  loadOrCreateBootstrap(){
+    try{const parsed=JSON.parse(fs.readFileSync(this.bootstrapFile,'utf8'));if(parsed&&Array.isArray(parsed.users)&&parsed.users.some(u=>u&&u.username==='admin'&&u.salt&&u.hash))return parsed;throw Error('Invalid bootstrap file');}
+    catch(error){
+      // First run (or bootstrap file removed): generate ONE administrator account
+      // with a random password. The plaintext is written once to a 0600 runtime
+      // file — never committed to Git, never a published default (audit C2).
+      const password=securePassword(20),credentials=hashPassword(password);
+      const bootstrap={users:[{id:'usr-admin',username:'admin',name:'Administrateur',role:'admin',isDemo:false,...credentials}]};
+      try{fs.mkdirSync(path.dirname(this.bootstrapFile),{recursive:true});const tmp=`${this.bootstrapFile}.${process.pid}.tmp`;fs.writeFileSync(tmp,JSON.stringify(bootstrap,null,2),{mode:0o600});fs.renameSync(tmp,this.bootstrapFile);try{fs.chmodSync(this.bootstrapFile,0o600);}catch(_){}}catch(writeError){console.warn('[AuthVault] Impossible de persister le fichier d’amorçage:',writeError?.message||writeError);}
+      try{const noteFile=path.join(path.dirname(this.file),'initial-admin-password.txt');fs.mkdirSync(path.dirname(noteFile),{recursive:true});fs.writeFileSync(noteFile,`SARI ERP — mot de passe initial du compte « admin »\nUtilisateur : admin\nMot de passe : ${password}\n\nÀ utiliser une seule fois pour la première connexion, puis SUPPRIMER ce fichier et changer le mot de passe (Comptes utilisateurs → votre profil).\n`,{mode:0o600});console.warn(`[AuthVault] Premier démarrage : compte administrateur créé. Son mot de passe initial a été écrit dans ${noteFile} — supprimez ce fichier après la première connexion.`);}catch(_){}
+      return bootstrap;
+    }
+  }
   defaults(){return{version:1,settings:{showDemoAccounts:false,demoAccountsEnabled:false,activationQrSize:190},users:this.bootstrapUsers(),requests:[],tokens:[]};}
   contentHash(raw){return crypto.createHash('sha256').update(raw||'').digest('hex');}
   bootstrapUsers(){return this.bootstrap.users.map(user=>({...user,isActive:true,email:'',employeeId:'',permissionOverrides:[],createdAt:new Date().toISOString()}));}
-  // Self-healing merge: the bootstrap accounts (administrator + demo accounts)
-  // must never stay lost because the stored vault was damaged or emptied.
-  // Missing bootstrap accounts are restored; accounts already present
-  // (including later password changes) are kept untouched.
-  mergeBootstrapUsers(data){
-    const users=Array.isArray(data.users)?data.users:[];
-    const knownIds=new Set(users.map(user=>user?.id));
-    const knownUsernames=new Set(users.map(user=>String(user?.username||'').toLowerCase()));
-    const restored=[];
-    for(const candidate of this.bootstrapUsers()){
-      if(!knownIds.has(candidate.id)&&!knownUsernames.has(String(candidate.username||'').toLowerCase())){
-        users.push(candidate);restored.push(candidate.username);
-      }
-    }
-    data.users=users;
-    return restored;
-  }
+  // NOTE (audit C2): bootstrap accounts are ONLY seeded when the vault file is
+  // first created (see load()). Deleting an account from the vault is permanent:
+  // it is never resurrected from the bootstrap file on later loads. Restoring
+  // missing bootstrap accounts is an explicit manual action (scripts/repair-auth-vault.js).
   load(){
     const defaults=this.defaults();
     let raw;
@@ -41,9 +53,7 @@ class AuthVault{
     try{
       const stored=JSON.parse(raw);
       const data={...defaults,...stored,settings:{...defaults.settings,...(stored.settings||{})}};
-      const restored=this.mergeBootstrapUsers(data);
       this.fileHash=this.contentHash(raw);
-      if(restored.length){console.warn('[AuthVault] Comptes d’amorçage restaurés dans la base locale:',restored.join(', '));this.persist(data);}
       return data;
     }catch(error){
       this.fileHash=this.contentHash(raw);
@@ -63,9 +73,7 @@ class AuthVault{
     try{
       const defaults=this.defaults(),stored=JSON.parse(raw);
       const data={...defaults,...stored,settings:{...defaults.settings,...(stored.settings||{})}};
-      const restored=this.mergeBootstrapUsers(data);
       this.data=data;this.fileHash=hash;
-      if(restored.length){console.warn('[AuthVault] Comptes d’amorçage restaurés dans la base locale:',restored.join(', '));this.persist(data);}
       return true;
     }catch(_){return false;}
   }
@@ -97,7 +105,7 @@ class AuthVault{
   }
   public(user){if(!user)return null;const{salt,hash,...safe}=user;return safe;}
   list(){return this.data.users.map(user=>this.public(user));}find(value){return this.data.users.find(user=>user.id===value||user.username===String(value).toLowerCase()||user.email&&user.email.toLowerCase()===String(value).toLowerCase());}
-  verify(username,password){this.reloadIfChanged();const user=this.find(String(username).toLowerCase());if(!user||!user.isActive||(user.isDemo&&!this.data.settings.demoAccountsEnabled))return null;const candidate=crypto.scryptSync(String(password),user.salt,64),expected=Buffer.from(user.hash,'hex');return candidate.length===expected.length&&crypto.timingSafeEqual(candidate,expected)?user:null;}
+  verify(username,password){this.reloadIfChanged();const user=this.find(String(username).toLowerCase());if(!user||!user.isActive||(user.isDemo&&!this.data.settings.demoAccountsEnabled)){burnDummyScrypt(password);return null;}const check=verifyPassword(password,user.salt,user.hash);if(!check.ok)return null;if(check.legacy){Object.assign(user,hashPassword(password));user.updatedAt=new Date().toISOString();try{this.persist();}catch(_){}}return user;}
   create(input){if(this.find(input.username))throw Error('Username already exists');const password=input.password||securePassword(),credentials=hashPassword(password),user={id:`usr-${crypto.randomUUID()}`,username:String(input.username).trim().toLowerCase(),name:String(input.name||input.username),email:String(input.email||''),description:String(input.description||''),role:input.role||'readonly',employeeId:input.employeeId||'',permissionOverrides:input.permissionOverrides||[],isDemo:false,isActive:input.isActive!==false,activationRequired:Boolean(input.activationRequired),...credentials,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};this.data.users.push(user);this.persist();return{user:this.public(user),temporaryPassword:password};}
   update(id,input){const user=this.find(id);if(!user)throw Error('User not found');for(const field of ['name','email','description','role','employeeId','permissionOverrides','isActive'])if(input[field]!==undefined)user[field]=input[field];if(input.username&&input.username!==user.username){if(this.find(input.username))throw Error('Username already exists');user.username=String(input.username).toLowerCase();}if(input.password)Object.assign(user,hashPassword(input.password));user.updatedAt=new Date().toISOString();this.persist();return this.public(user);}
   changePassword(id,currentPassword,newPassword){this.reloadIfChanged();const user=this.find(id);if(!user){const error=Error('User not found');error.code='USER_NOT_FOUND';throw error;}if(!this.verify(user.username,currentPassword)){const error=Error('Current password is incorrect');error.code='CURRENT_PASSWORD_INCORRECT';throw error;}const password=String(newPassword||'');if(password.length<10){const error=Error('New password must contain at least 10 characters');error.code='PASSWORD_TOO_SHORT';throw error;}if(String(currentPassword)===password){const error=Error('New password must be different from current password');error.code='PASSWORD_UNCHANGED';throw error;}Object.assign(user,hashPassword(password),{activationRequired:false,passwordChangedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});this.data.tokens.filter(token=>token.userId===user.id&&!token.usedAt).forEach(token=>{token.usedAt=new Date().toISOString();});this.persist();return this.public(user);}
@@ -113,4 +121,4 @@ class AuthVault{
   validateToken(raw){const hash=tokenHash(raw),entry=this.data.tokens.find(item=>item.hash===hash&&!item.usedAt&&new Date(item.expiresAt)>new Date());return entry?{valid:true,purpose:entry.purpose,userId:entry.userId,expiresAt:entry.expiresAt}:{valid:false};}
   consumeToken(raw,password){const status=this.validateToken(raw);if(!status.valid)throw Error('Invalid or expired activation/reset link');const entry=this.data.tokens.find(item=>item.hash===tokenHash(raw));const user=this.find(entry.userId);Object.assign(user,hashPassword(password),{isActive:true,activationRequired:false,updatedAt:new Date().toISOString()});entry.usedAt=new Date().toISOString();this.persist();return this.public(user);}
 }
-module.exports={AuthVault,hashPassword,securePassword,tokenHash};
+module.exports={AuthVault,hashPassword,verifyPassword,securePassword,tokenHash};

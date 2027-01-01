@@ -1,6 +1,6 @@
 # Authentication, activation and SMTP
 
-Runtime identities are stored in `.runtime/auth-vault.json` with scrypt salts/hashes and file mode `0600`. The initial hash-only identities come from `secure/auth-bootstrap.json`. Both `.runtime/` and `secure/` are explicitly denied by the Node and Vite HTTP servers; neither is available through content APIs, exports or the UI.
+Runtime identities are stored in `.runtime/auth-vault.json` with scrypt salts/hashes and file mode `0600`. On first run the server generates a local, git-ignored `secure/auth-bootstrap.json` (mode `0600`) containing a single Administrator identity whose random password is written once to `.runtime/initial-admin-password.txt`. No default or published password exists, and demo accounts are no longer seeded automatically. Both `.runtime/` and `secure/` are explicitly denied by the Node and Vite HTTP servers; neither is available through content APIs, exports or the UI.
 
 The Administrator account is not considered a demo account. It cannot be deleted, and globally disabling demos only affects role-specific sample identities.
 
@@ -18,7 +18,7 @@ The command reactivates the Administrator, generates a strong temporary password
 
 The Administrator is not a demo identity and therefore no longer appears among the demo-account shortcuts. After a recovery, type `admin` and the newly generated password manually; selecting a cached legacy “Admin” demo shortcut would refill the old `Sari@2026` value.
 
-Deleting `.runtime/auth-vault.json` is an emergency factory reset only: the next server start recreates all built-in identities from `secure/auth-bootstrap.json`, but also discards user-account changes, activation/reset tokens and the reset-request queue.
+Deleting `.runtime/auth-vault.json` is an emergency factory reset only: the next server start recreates the vault from the local bootstrap file when present (a fresh generated password if it is missing — see `.runtime/initial-admin-password.txt`), but also discards user-account changes, activation/reset tokens and the reset-request queue. Regular account deletions are permanent and are never resurrected from the bootstrap file; only `scripts/repair-auth-vault.js`, run manually by a local administrator, restores missing bootstrap accounts.
 
 Password-reset requests remain pending until an Administrator approves them. Activation/reset tokens are random 256-bit values; only SHA-256 token hashes are stored. Raw links are displayed once for copy/QR/email delivery and expire after 24 hours.
 

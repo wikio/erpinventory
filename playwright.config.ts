@@ -16,6 +16,8 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run start:server',
+    // Test-only bootstrap fixture (throwaway local credentials for E2E runs).
+    env: { SARI_AUTH_BOOTSTRAP_FILE: 'e2e/fixtures/auth-bootstrap.json' },
     url: 'http://127.0.0.1:3000/api/auth/captcha',
     reuseExistingServer: true,
     timeout: 30_000,

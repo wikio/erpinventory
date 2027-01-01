@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-const require=createRequire(import.meta.url);const{AuthVault}=require('../auth-vault.js');const{resetAdministrator}=require('../scripts/reset-admin-password.js');const roots:string[]=[];
-function createRoot(){const root=mkdtempSync(join(tmpdir(),'sari-auth-'));roots.push(root);mkdirSync(join(root,'secure'));cpSync(join(process.cwd(),'secure','auth-bootstrap.json'),join(root,'secure','auth-bootstrap.json'));return root;}
+const require=createRequire(import.meta.url);const{AuthVault,hashPassword}=require('../auth-vault.js');const{resetAdministrator}=require('../scripts/reset-admin-password.js');const roots:string[]=[];
+// Test-only bootstrap fixture generated in-code (audit C2): the production
+// bootstrap file is generated locally at first run and never committed, so
+// tests build their own throwaway identities with the historical test password.
+function writeBootstrapFixture(root:string){
+  const identities:[string,string,string,boolean][]=[['usr-admin','admin','admin',false],['usr-stock','stock','inventory',true],['usr-import','import','import_export',true],['usr-tenders','tenders','tenders',true],['usr-sales','sales','sales',true],['usr-viewer','viewer','readonly',true]];
+  const users=identities.map(([id,username,role,isDemo])=>({id,username,name:username,role,isDemo,...hashPassword('Sari@2026')}));
+  mkdirSync(join(root,'secure'),{recursive:true});
+  writeFileSync(join(root,'secure','auth-bootstrap.json'),JSON.stringify({users},null,2));
+}
+function createRoot(){const root=mkdtempSync(join(tmpdir(),'sari-auth-'));roots.push(root);writeBootstrapFixture(root);return root;}
 afterEach(()=>roots.splice(0).forEach(root=>rmSync(root,{recursive:true,force:true})));
 describe('private authentication vault',()=>{
  it('stores only password hashes in a mode-protected runtime file',()=>{const root=createRoot(),vault=new AuthVault(root),raw=readFileSync(join(root,'.runtime','auth-vault.json'),'utf8');expect(raw).not.toContain('Sari@2026');expect(vault.verify('admin','Sari@2026')?.role).toBe('admin');});

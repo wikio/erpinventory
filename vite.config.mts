@@ -66,7 +66,7 @@ export default defineConfig({
         runtimeCaching: [
           {
             // Authentication and mutations are deliberately excluded from SW caching.
-            urlPattern: /^https?:\/\/[^/]+\/api\/(?!auth\/|db\/config|integration\/tokens).*/i,
+            urlPattern: /^https?:\/\/[^/]+\/api\/(?!auth\/|admin\/|db\/config|db\/records\/|integration\/tokens).*/i,
             method: 'GET',
             handler: 'StaleWhileRevalidate',
             options: {

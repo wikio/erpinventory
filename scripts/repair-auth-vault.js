@@ -11,16 +11,15 @@
  *      passe n'est affiché ni modifié) ;
  *   2. sauvegarde l'ancien fichier (auth-vault.json.bak-<date>) ;
  *   3. restaure les comptes d'amorçage manquants (administrateur et comptes
- *      de démonstration définis dans secure/auth-bootstrap.json). Le
- *      démarrage du serveur fait déjà cette restauration automatiquement ;
- *      ce script permet de vérifier la base et de la réparer même sans
- *      pouvoir se connecter.
+ *      éventuels définis dans le fichier d'amorçage). Depuis l'audit de
+ *      sécurité (C2), le démarrage du serveur ne ressuscite plus jamais un
+ *      compte supprimé : seul cet outil manuel, lancé par un administrateur
+ *      local, réinsère les comptes d'amorçage manquants.
  *
  * Les comptes créés manuellement puis réellement absents du fichier ne
  * peuvent pas être ressuscités (leurs mots de passe sont inconnus) : il
- * suffit de les recréer ensuite via « Nouveau compte ». Pour retirer un
- * compte démo durablement, préférez le passer en « inactif » : les comptes
- * d'amorçage supprimés sont restaurés au prochain démarrage.
+ * suffit de les recréer ensuite via « Nouveau compte ». Supprimer un compte dans
+ * l'application est définitif et survit aux redémarrages du serveur.
  */
 const fs = require('fs');
 const path = require('path');
@@ -65,8 +64,17 @@ if (fs.existsSync(file)) {
 }
 console.log(`\nComptes présents AVANT réparation (${before.length}) :\n${describe(before)}`);
 
-// Le chargement du coffre restaure automatiquement les comptes d'amorçage manquants.
 const vault = new AuthVault(root, dir);
+// Audit C2 : le serveur ne fusionne PLUS les comptes d'amorçage au démarrage
+// (un compte supprimé reste supprimé). Cet outil de réparation est le seul
+// endroit où la restauration explicite a lieu, à la demande d'un admin local.
+const knownIds = new Set(vault.data.users.map((u) => u.id));
+const knownNames = new Set(vault.data.users.map((u) => String(u.username || '').toLowerCase()));
+for (const candidate of vault.bootstrapUsers()) {
+  if (!knownIds.has(candidate.id) && !knownNames.has(String(candidate.username || '').toLowerCase())) {
+    vault.data.users.push(candidate);
+  }
+}
 const after = vault.list();
 // Réécrit explicitement la base réparée : indispensable quand le fichier était
 // illisible, car le coffre refuse alors volontairement de l'écraser tout seul.

@@ -9,21 +9,35 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { ExternalDatabaseManager } = require('./external-db');
 const { FileContentRepository } = require('./file-content');
-const { AuthVault, securePassword, tokenHash } = require('./auth-vault');
+const { AuthVault, securePassword, tokenHash, verifyPassword } = require('./auth-vault');
 const { SmtpService } = require('./smtp-service');
 const { EmailTemplateService, sanitizeHtml } = require('./email-template-service');
 const { StoragePathManager, resolveRuntimeFile } = require('./storage-paths');
 const QRCode = require('qrcode');
 
 const PORT = process.env.PORT || 3000;
-const STATIC_ROOT = fs.existsSync(path.join(__dirname, 'dist', 'index.html'))
-  ? path.join(__dirname, 'dist')
-  : __dirname;
+const DIST_INDEX = path.join(__dirname, 'dist', 'index.html');
+if (process.env.NODE_ENV === 'production' && !fs.existsSync(DIST_INDEX)) {
+  console.error('[SARI] NODE_ENV=production mais dist/index.html introuvable : lancez « npm run build » avant « node server.js ». Refus de servir la racine du dépôt (audit C1).');
+  process.exit(1);
+}
+const STATIC_ROOT = fs.existsSync(DIST_INDEX) ? path.join(__dirname, 'dist') : __dirname;
 const HOST = '0.0.0.0';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const CAPTCHA_TTL_MS = 5 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 60 * 1000;
+const TRUST_PROXY = process.env.SARI_TRUST_PROXY === '1';
+const FORCE_SECURE_COOKIE = process.env.SARI_COOKIE_SECURE === '1';
+const PUBLIC_URL = /^https?:\/\/[^\s/]+/.test(process.env.SARI_PUBLIC_URL || '') ? String(process.env.SARI_PUBLIC_URL).replace(/\/+$/, '') : '';
+function isSecureRequest(req) {
+  if (FORCE_SECURE_COOKIE || req.socket.encrypted) return true;
+  return TRUST_PROXY && (req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+}
+function auditSecurity(event, details = {}) {
+  try { fs.appendFileSync(AUDIT_FILE, JSON.stringify({ ts: new Date().toISOString(), event, ...details }) + '\n', { mode: 0o600 }); } catch (_) { /* logging must never break requests */ }
+}
+function actorName(user) { return user?.username || user?.id || 'unknown'; }
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -38,12 +52,14 @@ const MIME_TYPES = {
 const sessions = new Map();
 const captchas = new Map();
 const loginAttempts = new Map();
+const usernameAttempts = new Map();
 const publicRequestLimits = new Map();
 const integrationTokens = new Map();
 const integrationData = new Map(['products','customers','suppliers','sales','purchases'].map(name => [name, []]));
 const integrationEndpointAliases = new Map(['products','customers','suppliers','sales','purchases'].map(name => [name,name]));
 let integrationBasePath = '/api/v1';
 const storagePaths = new StoragePathManager(__dirname);
+const AUDIT_FILE = resolveRuntimeFile(__dirname, storagePaths.runtimeRoot, 'SARI_AUDIT_LOG_FILE', 'security-audit.log');
 const externalDB = new ExternalDatabaseManager(__dirname, storagePaths.runtimeRoot);
 console.log(`[SARI] Journal de diagnostic de synchronisation : ${externalDB.diagnosticsFile}`);
 {
@@ -57,7 +73,7 @@ const emailTemplates = new EmailTemplateService(__dirname, storagePaths.runtimeR
 
 const TOKEN_FILE = resolveRuntimeFile(__dirname, storagePaths.runtimeRoot, 'SARI_API_TOKENS_FILE', 'api-tokens.json');
 try { for (const item of JSON.parse(fs.readFileSync(TOKEN_FILE,'utf8'))) integrationTokens.set(item.id,item); } catch (_) { /* first run */ }
-function persistApiTokens(){try{fs.mkdirSync(path.dirname(TOKEN_FILE),{recursive:true});fs.writeFileSync(TOKEN_FILE,JSON.stringify([...integrationTokens.values()],null,2));}catch(error){console.warn('[API] Could not persist token metadata:',error.message);}}
+function persistApiTokens(){try{fs.mkdirSync(path.dirname(TOKEN_FILE),{recursive:true});fs.writeFileSync(TOKEN_FILE,JSON.stringify([...integrationTokens.values()],null,2),{mode:0o600});try{fs.chmodSync(TOKEN_FILE,0o600);}catch(_){}}catch(error){console.warn('[API] Could not persist token metadata:',error.message);}}
 // Sessions survive a server restart: only the user id + expiry are stored
 // (never password hashes); the full user record is rehydrated from the vault.
 const SESSIONS_FILE = resolveRuntimeFile(__dirname, storagePaths.runtimeRoot, 'SARI_SESSIONS_FILE', 'sessions.json');
@@ -68,7 +84,7 @@ try {
     const userId = saved?.user?.id;
     if (typeof token === 'string' && userId && saved.expiresAt > now) {
       const user = authVault.find(userId);
-      if (user) sessions.set(token, { user, expiresAt: saved.expiresAt });
+      if (user) sessions.set(/^[0-9a-f]{64}$/.test(token) ? token : tokenHash(token), { user, expiresAt: saved.expiresAt });
     }
   }
 } catch (_) { /* first run */ }
@@ -90,7 +106,7 @@ function hashApiToken(token) { return crypto.createHash('sha256').update(String(
 function requireAdmin(req) { const auth=getSession(req); return auth?.session?.user?.role === 'admin' ? auth : null; }
 function requireDataWriter(req) { const auth=getSession(req); return auth && auth.session.user?.role !== 'readonly' ? auth : null; }
 function bearerToken(req) { const value=req.headers.authorization||''; return value.startsWith('Bearer ') ? value.slice(7).trim() : ''; }
-function requestIp(req) { return String(req.socket.remoteAddress || 'unknown'); }
+function requestIp(req) { if(TRUST_PROXY){const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();if(forwarded)return forwarded;} return String(req.socket.remoteAddress || 'unknown'); }
 function withinPublicRateLimit(req, bucket, limit, windowMs) {
   const key=`${bucket}:${requestIp(req)}`,now=Date.now(),current=publicRequestLimits.get(key);
   if(!current||current.resetAt<=now){publicRequestLimits.set(key,{count:1,resetAt:now+windowMs});return true;}
@@ -170,9 +186,10 @@ async function storeVerify(username, password) {
       const user = await externalDB.findMysqlUser(clean);
       if (user) {
         if (user.isActive === false || (user.isDemo && !authVault.settings().demoAccountsEnabled)) return null;
-        const candidate = crypto.scryptSync(String(password || ''), user.salt || '', 64);
-        const expected = Buffer.from(user.hash || '', 'hex');
-        return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected) ? user : null;
+        const check = verifyPassword(String(password || ''), user.salt || '', user.hash || '');
+        if (!check.ok) return null;
+        if (check.legacy && user.mysqlId) { try { await externalDB.updateMysqlUser(user.mysqlId, { password: String(password || '') }); } catch (_) {} }
+        return user;
       }
     } catch (error) { console.warn('[Auth] Vérification MySQL impossible, repli coffre :', error.message); }
   }
@@ -209,8 +226,13 @@ async function storeDeleteUser(id) {
   const current = await storeFindUser(id);
   if (!current) throw Error('User not found');
   if (current.username === 'admin') throw Error('The primary Administrator cannot be deleted');
-  if (current.mysqlId) return externalDB.deleteMysqlUser(current.mysqlId);
-  return authVault.delete(current.id);
+  let result = null;
+  if (current.mysqlId) result = await externalDB.deleteMysqlUser(current.mysqlId);
+  // Audit M1: also remove any vault copy so a MySQL-deleted account cannot
+  // keep logging in through the file fallback (and vice versa).
+  const vaultCopy = authVault.find(current.id) || authVault.find(current.username);
+  if (vaultCopy && vaultCopy.username !== 'admin') { try { authVault.delete(vaultCopy.id); } catch (_) {} }
+  return result || { deleted: true, id: current.id };
 }
 async function storeConsumeToken(raw, password) {
   const entry = authVault.data.tokens.find(item => item.hash === tokenHash(raw) && !item.usedAt && new Date(item.expiresAt) > new Date());
@@ -227,13 +249,14 @@ async function storeConsumeToken(raw, password) {
 }
 
 function getSession(req) {
-  const token = parseCookies(req).sari_session;
-  const session = token && sessions.get(token);
+  const rawToken = parseCookies(req).sari_session;
+  const key = rawToken ? tokenHash(rawToken) : '';
+  const session = key && sessions.get(key);
   if (!session || session.expiresAt <= Date.now()) {
-    if (token && sessions.delete(token)) persistSessions();
+    if (key && sessions.delete(key)) persistSessions();
     return null;
   }
-  return { token, session };
+  return { token: key, session };
 }
 
 function readJson(req, maxBytes = 10 * 1024 * 1024) {
@@ -265,7 +288,7 @@ function normalizeUrlPath(value) {
   }
   return '/' + segments.join('/');
 }
-function requestBaseUrl(req) { const protocol=(req.headers['x-forwarded-proto']||'http').split(',')[0];return `${protocol}://${req.headers.host}`; }
+function requestBaseUrl(req) { if(PUBLIC_URL)return PUBLIC_URL; const protocol=(TRUST_PROXY?(req.headers['x-forwarded-proto']||'http').split(',')[0]:'http');return `${protocol}://${req.headers.host}`; }
 function applyEmailPlaceholders(value, replacements) { return String(value||'').replace(/\{(qr_password_link|qr_activation_link|name|email|message)\}/g,(_match,key)=>replacements[key]??''); }
 async function qrLinkBlock(link, language='fr') {
   if (!link) return '';
@@ -286,14 +309,12 @@ async function composeAccountEmail({user,type,language='fr',templateId='',messag
 }
 
 function setSessionCookie(req, res, token) {
-  const forwardedHttps = (req.headers['x-forwarded-proto'] || '').split(',')[0] === 'https';
-  const secure = forwardedHttps || req.socket.encrypted ? '; Secure' : '';
+  const secure = isSecureRequest(req) ? '; Secure' : '';
   res.setHeader('Set-Cookie', `sari_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure}`);
 }
 
 function clearSessionCookie(req, res) {
-  const forwardedHttps = (req.headers['x-forwarded-proto'] || '').split(',')[0] === 'https';
-  const secure = forwardedHttps || req.socket.encrypted ? '; Secure' : '';
+  const secure = isSecureRequest(req) ? '; Secure' : '';
   res.setHeader('Set-Cookie', `sari_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
 }
 
@@ -311,8 +332,8 @@ async function handleApi(req, res, pathname) {
     return json(res,200,storagePaths.describe());
   }
   if(pathname==='/api/admin/storage'&&req.method==='PUT'){
-    if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});
-    try{const body=await readJson(req),result=storagePaths.update(body.paths||{},{migrate:body.migrate!==false});fileContent.setBase(storagePaths.get('content'));return json(res,200,result);}catch(error){return json(res,400,{error:error.message,code:'STORAGE_PATH_INVALID'});}
+    const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});
+    try{const body=await readJson(req),result=storagePaths.update(body.paths||{},{migrate:body.migrate!==false});fileContent.setBase(storagePaths.get('content'));auditSecurity('admin.storage.update',{actor:actorName(administrator.session.user),ip:requestIp(req)});return json(res,200,result);}catch(error){return json(res,400,{error:error.message,code:'STORAGE_PATH_INVALID'});}
   }
   if(pathname==='/api/verification'&&req.method==='GET'){const params=new URL(req.url,'http://localhost').searchParams,code=String(params.get('code')||''),hash=String(params.get('hash')||'').toUpperCase(),expected=verificationHash(code);if(!code||!hash)return json(res,400,{valid:false,reason:'Code ou hash manquant'});if(hash!==expected)return json(res,200,{valid:false,code,reason:'Hash invalide : document altéré ou QR inconnu'});return json(res,200,{valid:true,code,hash,documentType:verificationDocumentType(code),company:'SARI Système',verifiedAt:new Date().toISOString(),reason:'Code et signature de vérification valides'});}
   if(pathname==='/api/ged/files'&&req.method==='POST'){
@@ -355,7 +376,7 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/db/status' && req.method === 'GET') { if(!getSession(req))return json(res,401,{error:'Authentication required'});const config=externalDB.publicConfig();return json(res,200,{active:config.active,type:config.type,configured:config.configured,requestedActive:config.requestedActive,credentialsReady:config.credentialsReady,credentialError:config.credentialError,secretsSource:config.secretsSource}); }
   if (/^\/api\/db\/records\/[A-Za-z0-9_-]+$/.test(pathname) && req.method === 'GET') { if(!getSession(req))return json(res,401,{error:'Authentication required'});try{return json(res,200,{records:await externalDB.listRecords(pathname.split('/').pop())});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/db/test' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,await externalDB.test(await readJson(req)));}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
-  if (pathname === '/api/db/config' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,await externalDB.configure(await readJson(req)));}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
+  if (pathname === '/api/db/config' && req.method === 'POST') { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});try{const body=await readJson(req),saved=await externalDB.configure(body);auditSecurity('admin.db_config',{actor:actorName(administrator.session.user),type:body?.type||'',host:body?.host||'',ip:requestIp(req)});return json(res,200,saved);}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
   if (pathname === '/api/db/migrate-batch' && req.method === 'POST') { if(!requireDataWriter(req))return json(res,403,{error:'Write access required'});try{const body=await readJson(req);return json(res,200,await externalDB.migrateBatch(body.storeName,body.records||[]));}catch(error){return json(res,400,{success:false,error:error.message,code:error.code,target:error.target,hint:error.hint});} }
   if (pathname === '/api/db/delete-record' && req.method === 'POST') { if(!requireDataWriter(req))return json(res,403,{error:'Write access required'});try{const body=await readJson(req);return json(res,200,await externalDB.deleteRecord(body.storeName,body.numericId));}catch(error){return json(res,400,{success:false,error:error.message});} }
   if (pathname === '/api/integration/tokens' && req.method === 'GET') {
@@ -366,11 +387,11 @@ async function handleApi(req, res, pathname) {
     const auth=requireAdmin(req); if (!auth) return json(res,403,{error:'Administrator access required'});
     let body;try{body=await readJson(req);}catch(_){return json(res,400,{error:'Invalid JSON'});}
     const raw=`sari_${crypto.randomBytes(24).toString('base64url')}`,id=crypto.randomUUID();
-    integrationTokens.set(id,{id,name:String(body.name||'Integration token'),prefix:raw.slice(0,12),tokenHash:hashApiToken(raw),createdAt:new Date().toISOString(),createdBy:auth.session.user.id,revokedAt:null});persistApiTokens();
+    integrationTokens.set(id,{id,name:String(body.name||'Integration token'),prefix:raw.slice(0,12),tokenHash:hashApiToken(raw),createdAt:new Date().toISOString(),createdBy:auth.session.user.id,revokedAt:null});persistApiTokens();auditSecurity('admin.integration_token.create',{actor:actorName(auth.session.user),tokenId:id,ip:requestIp(req)});
     return json(res,201,{id,token:raw,message:'Copy this token now; it will not be displayed again.'});
   }
   if (pathname.startsWith('/api/integration/tokens/') && req.method === 'DELETE') {
-    if (!requireAdmin(req)) return json(res,403,{error:'Administrator access required'});const id=pathname.split('/').pop(),token=integrationTokens.get(id);if(!token)return json(res,404,{error:'Token not found'});token.revokedAt=new Date().toISOString();persistApiTokens();return json(res,200,{revoked:true,id});
+    const administrator=requireAdmin(req);if (!administrator) return json(res,403,{error:'Administrator access required'});const id=pathname.split('/').pop(),token=integrationTokens.get(id);if(!token)return json(res,404,{error:'Token not found'});token.revokedAt=new Date().toISOString();persistApiTokens();auditSecurity('admin.integration_token.revoke',{actor:actorName(administrator.session.user),tokenId:id,ip:requestIp(req)});return json(res,200,{revoked:true,id});
   }
   if (pathname === '/api/integration/endpoints' && req.method === 'GET') return json(res,200,{basePath:integrationBasePath,authentication:'Bearer token',endpoints:[...integrationEndpointAliases].map(([path,name])=>({name,path:`${integrationBasePath}/${path}`,methods:['GET','POST','PUT','DELETE']}))});
   if (pathname === '/api/integration/endpoints' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});let body;try{body=await readJson(req);}catch(_){return json(res,400,{error:'Invalid JSON'});}integrationBasePath=String(body.basePath||'/api/v1');if(!integrationBasePath.startsWith('/api/'))integrationBasePath='/api/'+integrationBasePath.replace(/^\/+/, '');integrationEndpointAliases.clear();for(const endpoint of body.endpoints||[])if(integrationData.has(endpoint.store||endpoint.name))integrationEndpointAliases.set(String(endpoint.path||endpoint.name).replace(/[^a-z0-9_-]/gi,''),endpoint.store||endpoint.name);return json(res,200,{configured:true,count:integrationEndpointAliases.size}); }
@@ -386,7 +407,7 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/auth/public-settings' && req.method === 'GET') return json(res,200,authVault.settings());
   if (pathname === '/api/auth/password-reset-requests' && req.method === 'POST') { if(!withinPublicRateLimit(req,'password-reset',5,15*60*1000))return json(res,429,{error:'Trop de demandes. Réessayez plus tard.'});try{const body=await readJson(req);const result=authVault.requestReset(body.identifier||body.username||body.email,{ip:requestIp(req)});return json(res,202,{...result,message:'La demande a été ajoutée à la file Administrateur.'});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/auth/token/validate' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-validate',30,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);return json(res,200,authVault.validateToken(body.token));}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/auth/token/consume' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-consume',10,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);if(String(body.password||'').length<10)return json(res,400,{error:'Le mot de passe doit contenir au moins 10 caractères.'});return json(res,200,{success:true,user:await storeConsumeToken(body.token,body.password)});}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/auth/token/consume' && req.method === 'POST') { if(!withinPublicRateLimit(req,'token-consume',10,15*60*1000))return json(res,429,{error:'Trop de tentatives.'});try{const body=await readJson(req);if(String(body.password||'').length<10)return json(res,400,{error:'Le mot de passe doit contenir au moins 10 caractères.'});const consumedUser=await storeConsumeToken(body.token,body.password);auditSecurity('token.consume',{userId:consumedUser?.id,username:consumedUser?.username,ip:requestIp(req)});return json(res,200,{success:true,user:consumedUser});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/auth/change-password' && req.method === 'POST') { const session=getSession(req);if(!session)return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});try{const body=await readJson(req);if(body.newPassword!==body.confirmation)return json(res,400,{error:'Password confirmation does not match',code:'PASSWORD_MISMATCH'});const currentUser=await storeFindUser(session.session.user.id);if(!currentUser)throw Error('User not found');
       let user;
       if(currentUser.mysqlId){
@@ -399,15 +420,15 @@ async function handleApi(req, res, pathname) {
       }else{
         user=authVault.changePassword(session.session.user.id,body.currentPassword,body.newPassword);
       }
-      session.session.user=await storeFindUser(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);persistSessions();return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
+      session.session.user=await storeFindUser(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);persistSessions();auditSecurity('password.change',{userId:user.id,username:user.username,ip:requestIp(req)});return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
   if (pathname === '/api/admin/email-templates' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{templates:emailTemplates.list()}); }
-  if (pathname === '/api/admin/email-templates' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,201,{template:emailTemplates.create(await readJson(req))});}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname.startsWith('/api/admin/email-templates/')) { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});const id=pathname.split('/')[4];try{if(req.method==='GET'){const template=emailTemplates.find(id);return template?json(res,200,{template}):json(res,404,{error:'Email template not found'});}if(req.method==='PUT')return json(res,200,{template:emailTemplates.update(id,await readJson(req))});if(req.method==='DELETE')return json(res,200,emailTemplates.delete(id));return json(res,405,{error:'Method not allowed'});}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/admin/email-templates' && req.method === 'POST') { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});try{const template=emailTemplates.create(await readJson(req));auditSecurity('admin.email_template.create',{actor:actorName(administrator.session.user),templateId:template.id,ip:requestIp(req)});return json(res,201,{template});}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname.startsWith('/api/admin/email-templates/')) { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});const id=pathname.split('/')[4];try{if(req.method==='GET'){const template=emailTemplates.find(id);return template?json(res,200,{template}):json(res,404,{error:'Email template not found'});}if(req.method==='PUT'){const template=emailTemplates.update(id,await readJson(req));auditSecurity('admin.email_template.update',{actor:actorName(administrator.session.user),templateId:id,ip:requestIp(req)});return json(res,200,{template});}if(req.method==='DELETE'){const deleted=emailTemplates.delete(id);auditSecurity('admin.email_template.delete',{actor:actorName(administrator.session.user),templateId:id,ip:requestIp(req)});return json(res,200,deleted);}return json(res,405,{error:'Method not allowed'});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/admin/users' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{users:await storeListUsers(),settings:authVault.settings()}); }
-  if (pathname === '/api/admin/users' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{const body=await readJson(req),result=await storeCreateUser(body);return json(res,201,result);}catch(error){return json(res,400,{error:error.message});} }
-  if (pathname === '/api/admin/auth-settings' && req.method === 'PUT') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{const settings=authVault.settings(await readJson(req));if(settings.demoAccountsEnabled===false)for(const user of (await storeListUsers()).filter(item=>item.isDemo))revokeUserSessions(user.id);return json(res,200,settings);}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/admin/users' && req.method === 'POST') { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});try{const body=await readJson(req),result=await storeCreateUser(body);auditSecurity('admin.user.create',{actor:actorName(administrator.session.user),username:result.user?.username,role:result.user?.role,ip:requestIp(req)});return json(res,201,result);}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/admin/auth-settings' && req.method === 'PUT') { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});try{const settings=authVault.settings(await readJson(req));auditSecurity('admin.auth_settings',{actor:actorName(administrator.session.user),demoAccountsEnabled:settings.demoAccountsEnabled,ip:requestIp(req)});if(settings.demoAccountsEnabled===false)for(const user of (await storeListUsers()).filter(item=>item.isDemo))revokeUserSessions(user.id);return json(res,200,settings);}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/admin/password-reset-requests' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{requests:authVault.requests()}); }
-  if (pathname.startsWith('/api/admin/password-reset-requests/') && pathname.endsWith('/reject') && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,{request:authVault.rejectRequest(pathname.split('/')[4])});}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname.startsWith('/api/admin/password-reset-requests/') && pathname.endsWith('/reject') && req.method === 'POST') { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});try{const request=authVault.rejectRequest(pathname.split('/')[4]);auditSecurity('admin.password_reset.reject',{actor:actorName(administrator.session.user),requestId:request.id,ip:requestIp(req)});return json(res,200,{request});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname.startsWith('/api/admin/password-reset-requests/') && pathname.endsWith('/approve') && req.method === 'POST') {
     const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});
     let result=null;
@@ -418,6 +439,7 @@ async function handleApi(req, res, pathname) {
         try{email=await smtpService.send({to:result.request.email,subject,text:composed.text,html:composed.html,language:'fr'});emailTemplates.record({userId:result.request.userId,userName:user.name,userEmail:result.request.email,type:'password_reset',status:'sent',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:email.messageId||'',accepted:email.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});}
         catch(error){emailTemplates.record({userId:result.request.userId,userName:user.name,userEmail:result.request.email,type:'password_reset',status:'failed',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});throw error;}
       }
+      auditSecurity('admin.password_reset.approve',{actor:actorName(administrator.session.user),requestId:id,emailed:Boolean(body.sendEmail&&result.request.email),ip:requestIp(req)});
       return json(res,200,{...result,email});
     }catch(error){return json(res,400,{error:error.message,request:result?.request});}
   }
@@ -436,7 +458,7 @@ async function handleApi(req, res, pathname) {
         const composed=await composeAccountEmail({user,type,language,templateId:body.templateId,messageHtml:body.messageHtml||body.message||'',link});template=composed.template;subject=composed.subject;
         const result=await smtpService.send({to:user.email,subject,text:composed.text,html:composed.html,language});
         const history=emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type,status:'sent',templateId:template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:result.messageId||'',accepted:result.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});
-        return json(res,200,{success:true,history});
+        auditSecurity('admin.email.send',{actor:actorName(administrator.session.user),userId:user.id,type,ip:requestIp(req)});return json(res,200,{success:true,history});
       }catch(error){
         const history=user?emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:type||'custom',status:'failed',templateId:template?.id||'',templateName:template?.name?.fr||'',subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name}):null;
         return json(res,400,{success:false,error:error.message,history});
@@ -444,17 +466,17 @@ async function handleApi(req, res, pathname) {
     }
     try{
       if(req.method==='GET'&&!action)return json(res,200,{user:publicUser(await storeFindUser(id))});
-      if(req.method==='PUT'&&!action){const user=await storeUpdateUser(id,await readJson(req));if(!user.isActive)revokeUserSessions(user.id);return json(res,200,{user});}
-      if(req.method==='DELETE'&&!action){const result=await storeDeleteUser(id);revokeUserSessions(result.id);return json(res,200,result);}
-      if(req.method==='POST'&&action==='generate-password'){const password=securePassword();return json(res,200,{user:await storeUpdateUser(id,{password}),temporaryPassword:password});}
-      if(req.method==='POST'&&action==='activation'){const base=requestBaseUrl(req),result=authVault.issueActivation(id,base),body=await readJson(req);let email=null;const user=await storeFindUser(id);if(body.sendEmail&&user?.email){const composed=await composeAccountEmail({user,type:'activation',language:'fr',link:result.link}),subject=composed.subject;try{email=await smtpService.send({to:user.email,subject,text:composed.text,html:composed.html,language:'fr'});emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'sent',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:email.messageId||'',accepted:email.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});}catch(error){emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'failed',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});throw error;}}return json(res,200,{...result,email});}
+      if(req.method==='PUT'&&!action){const user=await storeUpdateUser(id,await readJson(req));auditSecurity('admin.user.update',{actor:actorName(administrator.session.user),targetId:id,username:user.username,role:user.role,isActive:user.isActive,ip:requestIp(req)});if(!user.isActive)revokeUserSessions(user.id);return json(res,200,{user});}
+      if(req.method==='DELETE'&&!action){const result=await storeDeleteUser(id);auditSecurity('admin.user.delete',{actor:actorName(administrator.session.user),targetId:id,ip:requestIp(req)});revokeUserSessions(result.id);return json(res,200,result);}
+      if(req.method==='POST'&&action==='generate-password'){const password=securePassword();const generatedUser=await storeUpdateUser(id,{password});auditSecurity('admin.user.generate_password',{actor:actorName(administrator.session.user),targetId:id,ip:requestIp(req)});return json(res,200,{user:generatedUser,temporaryPassword:password});}
+      if(req.method==='POST'&&action==='activation'){const base=requestBaseUrl(req),result=authVault.issueActivation(id,base),body=await readJson(req);auditSecurity('admin.user.activation_issue',{actor:actorName(administrator.session.user),targetId:id,ip:requestIp(req)});let email=null;const user=await storeFindUser(id);if(body.sendEmail&&user?.email){const composed=await composeAccountEmail({user,type:'activation',language:'fr',link:result.link}),subject=composed.subject;try{email=await smtpService.send({to:user.email,subject,text:composed.text,html:composed.html,language:'fr'});emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'sent',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,messageId:email.messageId||'',accepted:email.accepted||[],sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});}catch(error){emailTemplates.record({userId:user.id,userName:user.name,userEmail:user.email,type:'activation',status:'failed',templateId:composed.template.id,templateName:composed.localizedTemplate.localizedName,subject,error:error.message,sentBy:administrator.session.user.id,sentByName:administrator.session.user.name});throw error;}}return json(res,200,{...result,email});}
       return json(res,405,{error:'Method not allowed'});
     }catch(error){return json(res,400,{error:error.message});}
   }
   if (pathname === '/api/admin/smtp' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,smtpService.public()); }
-  if (pathname === '/api/admin/smtp' && req.method === 'PUT') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,smtpService.save(await readJson(req)));}catch(error){return json(res,400,{error:error.message});} }
+  if (pathname === '/api/admin/smtp' && req.method === 'PUT') { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});try{const saved=smtpService.save(await readJson(req));auditSecurity('admin.smtp.update',{actor:actorName(administrator.session.user),ip:requestIp(req)});return json(res,200,saved);}catch(error){return json(res,400,{error:error.message});} }
   if (pathname === '/api/admin/smtp/test' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});try{return json(res,200,{success:true,result:await smtpService.test()});}catch(error){return json(res,400,{success:false,error:error.message,code:error.code||'SMTP_TEST_FAILED',hasPassword:smtpService.public().hasPassword});} }
-  if (pathname === '/api/process/email' && req.method === 'POST') { const auth=getSession(req); if(!auth?.session?.user)return json(res,401,{error:'Authentication required'}); try{const body=await readJson(req); const to=Array.isArray(body.to)?body.to.join(','):String(body.to||'').trim(); if(!to||!String(body.subject||'').trim())return json(res,400,{error:'to and subject are required'}); const result=await smtpService.send({to,subject:String(body.subject),text:String(body.text||''),html:String(body.html||''),language:'fr'}); return json(res,200,{ok:true,messageId:result.messageId||'',accepted:result.accepted||[]});}catch(error){return json(res,502,{error:error.message||'Email sending failed'});} }
+  if (pathname === '/api/process/email' && req.method === 'POST') { const auth=getSession(req); if(!auth?.session?.user)return json(res,401,{error:'Authentication required'}); if(auth.session.user?.role==='readonly')return json(res,403,{error:'Write access required'}); if(!withinPublicRateLimit(req,`process-email:${auth.session.user.id}`,60,60*60*1000))return json(res,429,{error:'Trop d\'envois de courriels. Réessayez plus tard.'}); try{const body=await readJson(req); const to=Array.isArray(body.to)?body.to.join(','):String(body.to||'').trim(); if(!to||!String(body.subject||'').trim())return json(res,400,{error:'to and subject are required'}); auditSecurity('email.process',{actor:actorName(auth.session.user),recipients:String(to).split(',').length,subject:String(body.subject||'').slice(0,80),ip:requestIp(req)});const result=await smtpService.send({to,subject:String(body.subject),text:String(body.text||''),html:String(body.html||''),language:'fr'}); return json(res,200,{ok:true,messageId:result.messageId||'',accepted:result.accepted||[]});}catch(error){return json(res,502,{error:error.message||'Email sending failed'});} }
   if (pathname === '/api/auth/captcha' && req.method === 'GET') {
     if(!withinPublicRateLimit(req,'captcha',40,5*60*1000)){console.warn('[Auth API] CAPTCHA refusé par la limite de débit',{activeChallenges:captchas.size});return json(res,429,{error:'Trop de demandes CAPTCHA.'});}
     const left = crypto.randomInt(2, 10);
@@ -484,11 +506,16 @@ async function handleApi(req, res, pathname) {
     if (attempt && attempt.lockedUntil > Date.now()) {
       return json(res, 429, { error: 'Trop de tentatives. Réessayez dans une minute.', retryAfter: Math.ceil((attempt.lockedUntil - Date.now()) / 1000) });
     }
+    const userAttempt = usernameAttempts.get(username);
+    if (userAttempt && userAttempt.lockedUntil > Date.now()) {
+      return json(res, 429, { error: 'Trop de tentatives. Réessayez dans quelques minutes.', retryAfter: Math.ceil((userAttempt.lockedUntil - Date.now()) / 1000) });
+    }
 
     const captcha = captchas.get(String(body.captchaId || ''));
     captchas.delete(String(body.captchaId || '')); // CAPTCHA is always single-use.
     if (!captcha || captcha.expiresAt <= Date.now() || String(body.captchaAnswer || '').trim() !== captcha.answer) {
       console.warn('[Auth API] Connexion refusée',{reason:!captcha?'captcha-missing':captcha.expiresAt<=Date.now()?'captcha-expired':'captcha-incorrect'});
+      auditSecurity('login.captcha_invalid',{username,ip:requestIp(req),reason:!captcha?'captcha-missing':captcha.expiresAt<=Date.now()?'captcha-expired':'captcha-incorrect'});
       return json(res, 400, { error: 'Le code CAPTCHA est incorrect ou a expiré.', code: 'CAPTCHA_INVALID' });
     }
 
@@ -496,23 +523,32 @@ async function handleApi(req, res, pathname) {
     if (!user) {
       const failures = (attempt && attempt.failures || 0) + 1;
       loginAttempts.set(attemptKey, { failures, lockedUntil: failures >= MAX_LOGIN_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0 });
-      console.warn('[Auth API] Connexion refusée',{reason:'credentials-invalid',failures,locked:failures>=MAX_LOGIN_ATTEMPTS});
+      const now = Date.now();
+      const userState = (!userAttempt || userAttempt.windowResetAt <= now) ? { failures: 0, windowResetAt: now + 15 * 60 * 1000, lockedUntil: 0 } : userAttempt;
+      userState.failures += 1;
+      if (userState.failures >= 15) userState.lockedUntil = now + 5 * 60 * 1000;
+      usernameAttempts.set(username, userState);
+      console.warn('[Auth API] Connexion refusée',{reason:'credentials-invalid',failures,locked:failures>=MAX_LOGIN_ATTEMPTS,ip:requestIp(req),username});
+      auditSecurity('login.failure',{username,ip:requestIp(req),reason:'credentials-invalid',failures});
       return json(res, 401, { error: 'Identifiant ou mot de passe incorrect.', attemptsRemaining: Math.max(0, MAX_LOGIN_ATTEMPTS - failures) });
     }
 
     loginAttempts.delete(attemptKey);
+    usernameAttempts.delete(username);
     const token = crypto.randomBytes(32).toString('base64url');
-    sessions.set(token, { user, expiresAt: Date.now() + SESSION_TTL_MS });
+    sessions.set(tokenHash(token), { user, expiresAt: Date.now() + SESSION_TTL_MS });
     persistSessions();
     await storeTouchLogin(user);
     setSessionCookie(req, res, token);
     console.info('[Auth API] Connexion acceptée',{role:user.role,activeSessions:sessions.size});
+    auditSecurity('login.success',{username:user.username,role:user.role,ip:requestIp(req)});
     return json(res, 200, { authenticated: true, user: publicUser(user) });
   }
 
   if (pathname === '/api/auth/logout' && req.method === 'POST') {
     const auth = getSession(req);
     if (auth && sessions.delete(auth.token)) persistSessions();
+    if (auth) auditSecurity('logout',{userId:auth.session.user?.id,username:auth.session.user?.username,ip:requestIp(req)});
     clearSessionCookie(req, res);
     return json(res, 200, { authenticated: false });
   }
@@ -534,6 +570,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (isSecureRequest(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self' blob:");
 
   let pathname;
@@ -615,6 +652,7 @@ setInterval(() => {
   if (sessions.size !== sessionCountBeforeCleanup) persistSessions();
   for (const [key, value] of captchas) if (value.expiresAt <= now) captchas.delete(key);
   for (const [key, value] of loginAttempts) if (value.lockedUntil && value.lockedUntil <= now) loginAttempts.delete(key);
+  for (const [key, value] of usernameAttempts) if (value.lockedUntil <= now && value.windowResetAt <= now) usernameAttempts.delete(key);
   for (const [key, value] of publicRequestLimits) if (value.resetAt <= now) publicRequestLimits.delete(key);
 }, 60 * 1000).unref();
 

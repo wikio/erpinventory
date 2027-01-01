@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
-const { AuthVault } = require('../auth-vault');
+const { AuthVault, verifyPassword } = require('../auth-vault');
 const { resolveRuntimeFile } = require('../storage-paths');
 
 const root = path.join(__dirname, '..');
@@ -221,9 +221,8 @@ async function main() {
     // apart "wrong password" from "right password but refused by a setting".
     let passwordOk = false;
     try {
-      const candidate = crypto.scryptSync(String(secret), found.salt, 64);
-      const expected = Buffer.from(found.hash || '', 'hex');
-      passwordOk = candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+      // Shared verifier: accepts both the legacy and current scrypt costs.
+      passwordOk = verifyPassword(String(secret), found.salt || '', found.hash || '').ok;
     } catch (_) { passwordOk = false; }
     const reasons = [];
     if (!passwordOk) reasons.push('mot de passe incorrect');

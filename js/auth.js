@@ -283,6 +283,14 @@ class AuthController {
   async logout() {
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      // Audit M6: drop cached authenticated API responses so nothing remains
+      // readable in this browser profile after signing out (shared workstations).
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.filter((key) => key.startsWith('sari-api-')).map((key) => caches.delete(key)));
+        }
+      } catch (_) { /* cache purge is best-effort */ }
     } finally {
       this.currentUser = null;
       this.currentRole = null;

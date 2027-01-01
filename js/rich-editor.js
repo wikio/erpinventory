@@ -1,3 +1,5 @@
+import DOMPurify from 'dompurify';
+
 /** Lightweight dependency-free rich text editor compatible with offline PWA mode. */
 const RichTextEditor = {
   selections: new Map(),
@@ -35,7 +37,15 @@ const RichTextEditor = {
   indentBlocks(el,dir=1){const sel=window.getSelection();if(!sel?.rangeCount)return false;const range=sel.getRangeAt(0);const topOf=(node,offset)=>{if(node===el)return el.childNodes[offset]||el.childNodes[Math.max(0,el.childNodes.length-1)]||null;let n=node.nodeType===1?node:node.parentElement;if(!n)return null;if(n===el)return node;while(n.parentElement&&n.parentElement!==el)n=n.parentElement;return n;};const startTop=topOf(range.startContainer,range.startOffset),endTop=topOf(range.endContainer,range.endOffset);if(!startTop)return false;const nodes=[...el.childNodes],si=nodes.indexOf(startTop),ei=endTop?nodes.indexOf(endTop):si;if(si<0)return false;const units=[];for(const node of nodes.slice(si,Math.max(si,ei)+1)){if(node.nodeType===1&&(node.tagName==='UL'||node.tagName==='OL')){const hit=[...node.children].filter(li=>li.tagName==='LI'&&(li.contains(range.startContainer)||li.contains(range.endContainer)));units.push(...(hit.length?hit:[node]));}else if(node.nodeType===1)units.push(node);}let changed=false;for(const unit of units){const cur=parseInt(unit.style.marginLeft||'0',10)||0,next=Math.max(0,Math.min(192,cur+dir*24));if(next!==cur){unit.style.marginLeft=next+'px';changed=true;}}return changed;},
   applyColor(id,command,value){this.restoreSelection(id);const applied=this.command(id,command,value);if(command==='hiliteColor'&&!applied)this.command(id,'backColor',value);},
   value(id) { return this.sanitize(document.getElementById(id)?.innerHTML || ''); },
-  sanitize(html='') { const template=document.createElement('template');template.innerHTML=String(html);template.content.querySelectorAll('script,style,iframe,object,embed').forEach(el=>el.remove());template.content.querySelectorAll('*').forEach(el=>[...el.attributes].forEach(a=>{if(a.name.startsWith('on')||/javascript:/i.test(a.value))el.removeAttribute(a.name);}));return template.innerHTML; }
+  sanitize(html='') {
+    // Audit M3: DOMPurify (maintained, mutation-XSS aware) is the primary
+    // sanitiser; the hand-rolled DOM cleanup remains only as a fallback for
+    // environments where the bundle did not load DOMPurify.
+    if (typeof DOMPurify !== 'undefined' && DOMPurify && typeof DOMPurify.sanitize === 'function') {
+      return DOMPurify.sanitize(String(html), { FORBID_TAGS: ['script','style','iframe','object','embed','form','svg','math','template'], FORBID_ATTR: ['srcdoc','formaction'] });
+    }
+    const template=document.createElement('template');template.innerHTML=String(html);template.content.querySelectorAll('script,style,iframe,object,embed,form,svg,math').forEach(el=>el.remove());template.content.querySelectorAll('*').forEach(el=>[...el.attributes].forEach(a=>{if(a.name.startsWith('on')||/javascript:/i.test(a.value))el.removeAttribute(a.name);}));return template.innerHTML;
+  }
 };
 window.RichTextEditor=RichTextEditor;
 

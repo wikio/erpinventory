@@ -5,12 +5,17 @@ import { join } from 'node:path';
 const source = (file: string) => readFileSync(join(process.cwd(), file), 'utf8');
 
 describe('legitimate accounts can never stay lost from the local vault', () => {
-  it('restores missing bootstrap accounts on load instead of trusting a damaged stored list', () => {
+  it('never resurrects bootstrap accounts on load (audit C2); only the repair script restores them explicitly', () => {
     const vault = source('auth-vault.js');
-    expect(vault).toContain('mergeBootstrapUsers(data)');
-    expect(vault).toContain('Comptes d’amorçage restaurés dans la base locale');
+    // Load must NOT merge bootstrap accounts back in (a deleted account stays deleted).
+    expect(vault).not.toContain('mergeBootstrapUsers');
+    expect(vault).toContain('loadOrCreateBootstrap');
     // A damaged/emptied stored users array can no longer replace the bootstrap accounts.
     expect(vault).not.toContain('...stored,settings:{...defaults.settings,...(stored.settings||{})}};}catch(_){const value=this.defaults();this.persist(value);return value;}');
+    // The explicit, manual repair path is the only place that restores them.
+    const repair = source('scripts/repair-auth-vault.js');
+    expect(repair).toContain('vault.bootstrapUsers()');
+    expect(repair).toContain('knownIds');
   });
 
   it('never overwrites an unreadable vault file with defaults (transient lock/AV-safe)', () => {
@@ -60,7 +65,7 @@ describe('legitimate accounts can never stay lost from the local vault', () => {
   it('can test credentials directly against the vault and the server logs its vault path', () => {
     const script = source('scripts/manage-users.js');
     expect(script).toContain("cmd === 'check'");
-    expect(script).toContain('crypto.scryptSync(String(secret), found.salt, 64)');
+    expect(script).toContain('verifyPassword(String(secret), found.salt || \'\', found.hash || \'\')');
     expect(script).toContain("cmd === 'enable-demos'");
     expect(script).toContain("cmd === 'reset-demos'");
     expect(script).toContain('Le mot de passe est CORRECT');

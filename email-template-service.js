@@ -24,12 +24,17 @@ function ensureTemplateFont(html = '', lang = 'fr') {
 
 function localized(fr, ar, en) { return { fr, ar, en }; }
 function sanitizeHtml(html = '') {
+  // Defence-in-depth regex sanitiser for OUTGOING mail markup (mail clients strip
+  // active content themselves). The in-app preview uses DOMPurify (rich-editor.js).
+  // Audit M3 hardening: broader dangerous-tag/attribute coverage than before.
+  const BLOCKED_TAGS = 'script|style|iframe|object|embed|form|link|meta|svg|math|input|button|select|textarea|video|audio|source|frame|frameset|applet|base|title|noscript|template';
   let safe = String(html);
-  safe = safe.replace(/<(script|style|iframe|object|embed|form|link|meta)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-  safe = safe.replace(/<(script|style|iframe|object|embed|form|link|meta)\b[^>]*\/?>/gi, '');
+  safe = safe.replace(new RegExp(`<(${BLOCKED_TAGS})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, 'gi'), '');
+  safe = safe.replace(new RegExp(`<(${BLOCKED_TAGS})\\b[^>]*\\/?>`, 'gi'), '');
   safe = safe.replace(/\s(on\w+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  safe = safe.replace(/\s(href|src)\s*=\s*(["'])\s*javascript:[\s\S]*?\2/gi, ' $1="#"');
-  safe = safe.replace(/\s(href|src)\s*=\s*(["'])\s*data:text\/html[\s\S]*?\2/gi, ' $1="#"');
+  safe = safe.replace(/\s(srcdoc)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  safe = safe.replace(/\s(href|src|xlink:href|action|formaction|poster|background|ping)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html)[\s\S]*?\2/gi, (match, name) => (name === 'href' || name === 'src') ? ` ${name}="#"` : '');
+  safe = safe.replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/gi, (match, value) => /(url\s*\(|expression\s*\(|-moz-binding|javascript:|vbscript:|data\s*:\s*text\/html)/i.test(value) ? '' : match);
   return safe;
 }
 function cleanText(value = '', max = 240) { return String(value).replace(/[<>\r\n]/g, ' ').trim().slice(0, max); }

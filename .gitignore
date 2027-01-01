@@ -15,3 +15,6 @@ ios/
 src-tauri/target/
 test-results/
 playwright-report/
+
+# Generated locally at first run (account password hashes) — NEVER commit (audit C2)
+secure/auth-bootstrap.json

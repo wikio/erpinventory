@@ -276,3 +276,29 @@ sur l'écran de connexion.
 *Fin du rapport. Les éléments factuels (C1, C2, niveaux d'accès) ont été vérifiés par
 lecture du code et exécution ; les appréciations de risque tiennent compte du contexte
 ERP local-first mono-entreprise. Aucune donnée de production n'a été consultée.*
+
+
+---
+
+## 8. Correctifs appliqués le 26 décembre 2026 (2e vague)
+
+| Constat | Statut | Détail |
+|---|---|---|
+| C1 fichiers statiques | ✅ corrigé (1re vague) | normalisation + blocage élargi |
+| C2 bootstrap public + mot de passe publié | ✅ corrigé (code) | fichier sorti du Git (`.gitignore` + `git rm --cached`) ; génération au 1er lancement : admin unique, mot de passe aléatoire écrit une fois dans `.runtime/initial-admin-password.txt` ; le serveur ne ressuscite plus les comptes supprimés (restauration uniquement via `scripts/repair-auth-vault.js`, action admin explicite) ; mot de passe retiré du README ; fixtures de test générées en code / e2e isolée. **Reste à votre charge :** changer le mot de passe admin de l'instance déployée si ce n'était pas déjà fait, et décider du sort de l'historique Git (dépôt privé ou réécriture) |
+| H1 autorisation serveur | ◐ partiel | `/api/process/email` réservé aux writers + limite 60/h + journalisé ; suppression propagée aux deux sources (M1). La matrice fine par module côté serveur reste à implémenter (P1) |
+| H2 transport | ◐ partiel | `SARI_TRUST_PROXY=1` (en-têtes `X-Forwarded-*` honorés seulement alors), `SARI_COOKIE_SECURE=1`, `SARI_PUBLIC_URL` pour les liens mail, HSTS dès que la requête est sécurisée. Le TLS effectif reste à activer devant le serveur |
+| H3 mots de passe | ◐ partiel | scrypt N=65536 pour les nouveaux hachages + montée de version transparente des anciens (vérification double coût puis ré-enregistrement) ; garde temporelle anti-énumération. MFA et contrôle de fuites : P2 |
+| M1 double source auth | ✅ corrigé | la suppression purge MySQL **et** le coffre fichier |
+| M2 CAPTCHA / verrouillage | ◐ partiel | compteur par compte (15 échecs/15 min → blocage 5 min) en plus du compteur IP ; IP réelle via proxy de confiance | 
+| M3 XSS | ◐ partiel | DOMPurify côté client (aperçus/éditeur) avec repli DOM ; sanitiseur serveur durci (svg/math/formulaires, schémas dangereux, `url()` CSS). CSP sans `unsafe-inline` : refactor long terme |
+| M5 secrets au repos | ✅ corrigé | jetons de session hachés (SHA-256) dans `sessions.json` (migration douce des sessions existantes) ; `0600` sur `api-tokens.json` et le journal d'audit |
+| M6 cache SW | ✅ corrigé | `/api/admin/*` et `/api/db/records/*` exclus du cache runtime ; purge du cache API au logout |
+| L1 dépendances | ◐ partiel | `tar` porté à 8.2.4 (override), `npm audit fix` appliqué ; restent 4 modérées `glob` limitées à la **chaîne de build** (workbox/rimraf épinglés par overrides existants — correctif via mise à jour majeure de vite-plugin-pwa, à planifier) |
+| L3 journalisation | ✅ corrigé | journal append-only `.runtime/security-audit.log` (mode 0600) : logins réussis/échoués (IP + compte), logout, changement de mot de passe, consommation de jeton, actions admin (comptes, SMTP, config DB, stockage, jetons d'intégration, modèles de mail, resets) |
+| Garde-fou déploiement | ✅ ajouté | `NODE_ENV=production` sans `dist/` : le serveur refuse de démarrer plutôt que servir la racine du dépôt |
+
+**Différé en P2 (inchangé) :** MFA TOTP, signature HMAC des QR de vérification (M8),
+matrice d'autorisation serveur complète et ACL GED (H1/M4), CSP par nonces (M3),
+chiffrement du coffre local (M7), quotas GED. Aucun de ces points n'est bloquant dès
+lors que P0 est appliqué sur l'instance réelle et que le transport TLS est activé.

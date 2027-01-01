@@ -83,7 +83,7 @@ Version 16 adds configurable barcode/QR product labels, translated sales/purchas
 - G50 product autocomplete narrows linked sales invoices by selected products.
 - Employee Portal displays the EMP reference code.
 - Administrators have a dedicated user manager with CRUD, employee links, roles/permission overrides, generated passwords, activation links, QR/copy/email delivery and a manual reset-request queue.
-- Demo accounts can be hidden or disabled; password hashes live in a web-inaccessible runtime vault bootstrapped from `secure/auth-bootstrap.json`.
+- Password hashes live in a web-inaccessible runtime vault (mode `0600`). On first run the server generates a local, git-ignored bootstrap file holding a single Administrator identity with a **random** password (written once to `.runtime/initial-admin-password.txt`); demo accounts are no longer seeded automatically.
 - SMTP settings support STARTTLS/SSL, protected in-memory/environment passwords and transactional test/activation/reset delivery. See [`docs/authentication.md`](docs/authentication.md).
 - Order/technical-ID and inventory traceability labels are consistently translated through the central translation layer.
 
@@ -143,18 +143,11 @@ mysql -u root -p sari_erp_prod < sql/seed_data.sql
 
 The ERP is protected by a server-side login gate with a single-use arithmetic CAPTCHA. Passwords use salted **scrypt** hashes, sessions use `HttpOnly`/`SameSite` cookies, and repeated failures trigger a temporary lockout. A user's role is assigned by the server and can no longer be changed from the browser.
 
-Demo accounts use the password **`Sari@2026`**:
+The Administrator password is **generated randomly at first launch** and written once to `.runtime/initial-admin-password.txt` — sign in, change it immediately, then delete that file. There is no default or published password.
 
-| Username | Role |
-|---|---|
-| `admin` | Administrator (full access) |
-| `stock` | Inventory manager |
-| `import` | Import/export manager |
-| `tenders` | Tenders manager |
-| `sales` | Sales employee |
-| `viewer` | Read-only observer |
+Demo accounts (`stock`, `import`, `tenders`, `sales`, `viewer`) are no longer created automatically. For a local demonstration only, create them from **Comptes utilisateurs** (or `scripts/manage-users.js`) with your own passwords, and keep demo accounts disabled in production. Deleting an account is permanent: bootstrap identities are never resurrected automatically.
 
-These accounts are for demonstration. Rotate all credentials before deployment. If the Administrator password was changed and is no longer known, stop the server and run `npm run auth:reset-admin`; the recovery command preserves the other accounts and stores only a new scrypt hash. See [`docs/authentication.md`](docs/authentication.md).
+Rotate all credentials before deployment. If the Administrator password was changed and is no longer known, stop the server and run `npm run auth:reset-admin`; the recovery command preserves the other accounts.
 
 ## 🚀 Build and run
 

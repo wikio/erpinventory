@@ -42,6 +42,7 @@
     "@capacitor/ios": "^7.6.11",
     "@zxing/browser": "^0.2.1",
     "chart.js": "^4.4.1",
+    "dompurify": "^3.5.3",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "lucide": "^1.31.0",
@@ -75,7 +76,7 @@
   "overrides": {
     "@zxing/library": "0.21.3",
     "@capacitor/cli": {
-      "tar": "8.2.1"
+      "tar": "8.2.4"
     },
     "rimraf": {
       "glob": "14.0.6"
