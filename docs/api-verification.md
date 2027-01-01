@@ -126,3 +126,31 @@ la catégorie de statut et, le cas échéant, la date déjà présente dans
 
 Le même champ `message` est présent dans la réponse de l'endpoint public
 `GET /api/verification`.
+
+
+## Pourquoi trois URLs de vérification ?
+
+Les trois URLs utilisent **la même évaluation côté serveur** ; elles
+diffèrent par le public visé et le format d'appel :
+
+| URL | Qui l'appelle | Authentification | Format |
+|---|---|---|---|
+| `POST /api/verification/check` | **Application externe** (machine à machine) | **Clé API Bearer obligatoire** | Corps JSON `{ code, hash }` (GET `?code=&hash=` aussi accepté) |
+| `GET /api/verification?code=…&hash=…` | **Humain / navigateur** après scan d'un QR, page publique, scanner intégré de l'app | Aucune | Query string, réponse avec `valid` booléen + `resultCode` |
+| `GET /verification/{code}/{hash}` | **Le contenu du QR code imprimé** sur les documents | Aucune | Code et hash dans le chemin |
+
+- L'application externe doit utiliser **`/check` avec sa clé API** : c'est
+  l'endpoint prévu pour elle (POST JSON, codes 0–3, limite de
+  débit, domaine éventuellement restreint aux domaines autorisés).
+- L'endpoint public sans token existe pour les personnes qui scannent le
+  QR avec l'appareil photo de leur téléphone : elles n'ont ni application
+  ni clé API. Il ne révèle aucune donnée confidentielle (uniquement le
+  statut et le `message` générique du résultat) et est limité à
+  900 appels / 15 min / IP.
+- Le QR imprimé contient `{base}/verification/{code}/{hash}` (base par
+  défaut `https://sari-systeme.com/verification`, configurable dans
+  Paramètres). Scanné dans l'application SARI, le scanner lit le code et
+  le hash directement dans le QR puis appelle l'endpoint public.
+  Ouvert dans un navigateur vers **ce** serveur, le chemin
+  `/verification/{code}/{hash}` retourne maintenant directement le JSON
+  public de vérification.

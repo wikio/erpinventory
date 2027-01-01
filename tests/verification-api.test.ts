@@ -83,10 +83,11 @@ describe('document verification API (server-side, stateless, API-key secured)', 
     const text = server();
     const block = text.slice(text.indexOf("pathname==='/api/verification'&&req.method==='GET'"), text.indexOf("pathname==='/api/verification'&&req.method==='GET'") + 1100);
     expect(block).toContain('await evaluateVerification(code,hash)');
-    expect(block).toContain('valid:evaluation.resultCode===1');
-    expect(block).toContain('resultCode:body.code');
-    expect(block).toContain('behavior:body.behavior');
-    expect(block).toContain('source:body.source');
+    expect(block).toContain('publicVerificationBody(evaluation,hash)');
+    expect(text).toContain('valid: evaluation.resultCode === 1');
+    expect(text).toContain('resultCode: body.code');
+    expect(text).toContain('behavior: body.behavior');
+    expect(text).toContain('source: body.source');
   });
 
   it('detects document types from the real SARI- masks (FAV, DVV, BCV, FAR, PAY, CTT, CON…)', () => {
@@ -111,11 +112,22 @@ describe('document verification API (server-side, stateless, API-key secured)', 
     expect(text).toContain('validité est dépassée');
     expect(text).toContain('contrôle limité au couple code + hash');
     expect(text).toContain('document authentique, actif et non expiré');
-    expect(text).toContain('message:body.message');
+    expect(text).toContain('message: body.message');
     expect(text).toContain("reason = 'hash_mismatch'");
     expect(text).toContain("reason = 'not_found'");
     expect(text).toContain("reason = 'expired'");
     expect(text).toContain("reason = 'revoked'");
+  });
+
+  it('serves the printed QR path (/verification/{code}/{hash}) with the public result', () => {
+    const text = server();
+    expect(text).toContain('qrVerificationMatch && req.method === \'GET\'');
+    expect(text).toContain('qrVerificationMatch[1]');
+    expect(text).toContain('function publicVerificationBody(evaluation, hash)');
+    expect(text).toContain('publicVerificationBody(qrEvaluation, qrVerificationMatch[2])');
+    expect(text).toContain("'verification-public',900");
+    expect(source('js/modules/api.js')).toContain('/verification/{code}/{hash}');
+    expect(source('js/modules/api.js')).toContain('Pourquoi deux endpoints de vérification ?');
   });
 
   it('advertises the server-side contract in the integration endpoints listing', () => {
