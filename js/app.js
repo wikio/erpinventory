@@ -362,7 +362,7 @@ class SariApp {
     const groups=[
       {id:'operations',key:'menuOperations',label:i18n.t('menuOperations'),icon:'blocks',items:['inventory','inventoryOps','importExport','tenders']},
       {id:'commerce',key:'menuCommerce',label:i18n.t('menuCommerce'),icon:'shopping-bag',items:['sales','purchases','customers','suppliers']},
-      {id:'people',key:'menuPeople',label:i18n.t('menuPeople'),icon:'users-round',items:['hr','payslips','leaves','contracts','occasionalWorkers','tasks','portal']},
+      {id:'people',key:'menuPeople',label:i18n.t('menuPeople'),icon:'users-round',items:['hr','payslips','leaves','contracts','occasionalWorkers','tasks']},
       {id:'directionCommerce',key:'menuDirectionCommerce',label:i18n.t('menuDirectionCommerce','Direction de Commerce'),icon:'building-2',hideModules:['commerceDirection','companyMinutes'],entries:[
         {key:'menuTradeRegisters',fallback:'Registres de commerce',module:'commerceDirection',tab:'tradeRegisters'},
         {key:'menuSocialAccounts',fallback:'Comptes sociaux',module:'commerceDirection',tab:'socialAccounts'},
