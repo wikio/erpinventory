@@ -14,6 +14,7 @@ const { SmtpService } = require('./smtp-service');
 const { EmailTemplateService, sanitizeHtml } = require('./email-template-service');
 const { StoragePathManager, resolveRuntimeFile } = require('./storage-paths');
 const QRCode = require('qrcode');
+const totp = require('./totp.js');
 
 const PORT = process.env.PORT || 3000;
 const DIST_INDEX = path.join(__dirname, 'dist', 'index.html');
@@ -248,6 +249,42 @@ async function storeConsumeToken(raw, password) {
   return authVault.consumeToken(raw, password);
 }
 
+// --- Two-factor authentication (TOTP + backup codes, see totp.js) ---
+// After a correct password, users with 2FA enabled receive a short-lived
+// single-use challenge token (only its SHA-256 hash is kept in memory);
+// the real session cookie is issued only after /api/auth/login/verify-2fa.
+const twoFactorChallenges = new Map();
+const TWO_FACTOR_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const TWO_FACTOR_MAX_ATTEMPTS = 5;
+function hashChallengeToken(raw) { return crypto.createHash('sha256').update(String(raw || '')).digest('hex'); }
+function pruneTwoFactorChallenges() { const now = Date.now(); for (const [key, item] of twoFactorChallenges) if (item.expiresAt <= now) twoFactorChallenges.delete(key); }
+function totpEnabledFor(user) { return Boolean(user && user.totpEnabled && user.totpSecret); }
+function sessionUserCopy(user) { if (!user) return user; const { totpSecret, totpPendingSecret, backupCodeHashes, ...rest } = user; return { ...rest, twoFactorEnabled: Boolean(user.totpEnabled && user.totpSecret) }; }
+async function storeUpdateTotp(user, fields) {
+  if (!user) throw Error('User not found');
+  if (user.mysqlId) return externalDB.updateMysqlUser(user.mysqlId, fields);
+  return authVault.updateTotp(user.id, fields);
+}
+async function storeVerifyPassword(user, password) {
+  if (!user || !password) return false;
+  if (user.mysqlId) return verifyPassword(String(password), user.salt || '', user.hash || '').ok;
+  authVault.reloadIfChanged();
+  return Boolean(authVault.verify(user.username, String(password)));
+}
+async function verifyTwoFactorCode(user, code) {
+  const clean = String(code || '').trim();
+  if (totpEnabledFor(user) && totp.verifyTotp(user.totpSecret, clean)) return { ok: true, via: 'totp' };
+  const hashes = Array.isArray(user.backupCodeHashes) ? user.backupCodeHashes : [];
+  if (hashes.length) {
+    const target = Buffer.from(totp.backupCodeHash(clean), 'hex');
+    for (const stored of hashes) {
+      const candidate = Buffer.from(String(stored || ''), 'hex');
+      if (candidate.length === target.length && crypto.timingSafeEqual(candidate, target)) return { ok: true, via: 'backup', hash: String(stored) };
+    }
+  }
+  return { ok: false };
+}
+
 function getSession(req) {
   const rawToken = parseCookies(req).sari_session;
   const key = rawToken ? tokenHash(rawToken) : '';
@@ -421,6 +458,77 @@ async function handleApi(req, res, pathname) {
         user=authVault.changePassword(session.session.user.id,body.currentPassword,body.newPassword);
       }
       session.session.user=await storeFindUser(user.id);for(const[token,item]of sessions)if(token!==session.token&&item.user?.id===user.id)sessions.delete(token);persistSessions();auditSecurity('password.change',{userId:user.id,username:user.username,ip:requestIp(req)});return json(res,200,{success:true,user});}catch(error){return json(res,400,{error:error.message,code:error.code||'PASSWORD_CHANGE_FAILED'});} }
+  // --- 2FA management (authenticated session required; setup/disable/regenerate
+  // additionally require the current password as step-up authentication) ---
+  if (pathname === '/api/auth/2fa/setup' && req.method === 'POST') {
+    const session = getSession(req);
+    if (!session) return json(res, 401, { error: 'Authentication required', code: 'AUTH_REQUIRED' });
+    try {
+      const body = await readJson(req);
+      const current = await storeFindUser(session.session.user.id) || session.session.user;
+      if (!(await storeVerifyPassword(current, String(body.currentPassword || '')))) return json(res, 401, { error: 'Mot de passe actuel incorrect.', code: 'CURRENT_PASSWORD_INCORRECT' });
+      if (totpEnabledFor(current)) return json(res, 409, { error: 'La double authentification est déjà activée.', code: 'TWO_FACTOR_ALREADY_ENABLED' });
+      const secret = totp.generateSecret();
+      await storeUpdateTotp(current, { totpPendingSecret: secret, totpSecret: null, totpEnabled: false, totpConfirmedAt: null, backupCodeHashes: null });
+      session.session.user = sessionUserCopy(await storeFindUser(current.id) || current);
+      const url = totp.otpauthUrl({ account: current.username, secret });
+      let qrDataUrl = '';
+      try { qrDataUrl = await QRCode.toDataURL(url, { width: 240, margin: 1 }); } catch (_) {}
+      auditSecurity('two_factor.setup_started', { userId: current.id, username: current.username, ip: requestIp(req) });
+      return json(res, 200, { secret, otpauthUrl: url, qrDataUrl, issuer: 'SARI ERP' });
+    } catch (error) { return json(res, 400, { error: error.message || 'Request failed' }); }
+  }
+
+  if (pathname === '/api/auth/2fa/confirm' && req.method === 'POST') {
+    const session = getSession(req);
+    if (!session) return json(res, 401, { error: 'Authentication required', code: 'AUTH_REQUIRED' });
+    try {
+      const body = await readJson(req);
+      const current = await storeFindUser(session.session.user.id) || session.session.user;
+      if (!current.totpPendingSecret) return json(res, 409, { error: 'Aucune configuration en cours. Lancez d\'abord la configuration.', code: 'TWO_FACTOR_SETUP_MISSING' });
+      if (!totp.verifyTotp(current.totpPendingSecret, String(body.code || ''))) return json(res, 401, { error: 'Code incorrect.', code: 'TWO_FACTOR_INVALID' });
+      const plainCodes = totp.generateBackupCodes(10);
+      await storeUpdateTotp(current, { totpSecret: current.totpPendingSecret, totpPendingSecret: null, totpEnabled: true, totpConfirmedAt: new Date().toISOString(), backupCodeHashes: plainCodes.map(code => totp.backupCodeHash(code)) });
+      session.session.user = sessionUserCopy(await storeFindUser(current.id) || current);
+      persistSessions();
+      auditSecurity('two_factor.enabled', { userId: current.id, username: current.username, ip: requestIp(req) });
+      return json(res, 200, { user: publicUser(session.session.user), backupCodes: plainCodes });
+    } catch (error) { return json(res, 400, { error: error.message || 'Request failed' }); }
+  }
+
+  if (pathname === '/api/auth/2fa/disable' && req.method === 'POST') {
+    const session = getSession(req);
+    if (!session) return json(res, 401, { error: 'Authentication required', code: 'AUTH_REQUIRED' });
+    try {
+      const body = await readJson(req);
+      const current = await storeFindUser(session.session.user.id) || session.session.user;
+      if (!totpEnabledFor(current)) return json(res, 409, { error: 'La double authentification n\'est pas activée.', code: 'TWO_FACTOR_NOT_ENABLED' });
+      if (!(await storeVerifyPassword(current, String(body.currentPassword || '')))) return json(res, 401, { error: 'Mot de passe actuel incorrect.', code: 'CURRENT_PASSWORD_INCORRECT' });
+      const check = await verifyTwoFactorCode(current, String(body.code || ''));
+      if (!check.ok) return json(res, 401, { error: 'Code incorrect.', code: 'TWO_FACTOR_INVALID' });
+      await storeUpdateTotp(current, { totpSecret: null, totpPendingSecret: null, totpEnabled: false, totpConfirmedAt: null, backupCodeHashes: null });
+      session.session.user = sessionUserCopy(await storeFindUser(current.id) || current);
+      persistSessions();
+      auditSecurity('two_factor.disabled', { userId: current.id, username: current.username, ip: requestIp(req) });
+      return json(res, 200, { user: publicUser(session.session.user) });
+    } catch (error) { return json(res, 400, { error: error.message || 'Request failed' }); }
+  }
+
+  if (pathname === '/api/auth/2fa/backup-codes/regenerate' && req.method === 'POST') {
+    const session = getSession(req);
+    if (!session) return json(res, 401, { error: 'Authentication required', code: 'AUTH_REQUIRED' });
+    try {
+      const body = await readJson(req);
+      const current = await storeFindUser(session.session.user.id) || session.session.user;
+      if (!totpEnabledFor(current)) return json(res, 409, { error: 'La double authentification n\'est pas activée.', code: 'TWO_FACTOR_NOT_ENABLED' });
+      if (!(await storeVerifyPassword(current, String(body.currentPassword || '')))) return json(res, 401, { error: 'Mot de passe actuel incorrect.', code: 'CURRENT_PASSWORD_INCORRECT' });
+      const plainCodes = totp.generateBackupCodes(10);
+      await storeUpdateTotp(current, { backupCodeHashes: plainCodes.map(code => totp.backupCodeHash(code)) });
+      auditSecurity('two_factor.backup_codes_regenerated', { userId: current.id, username: current.username, ip: requestIp(req) });
+      return json(res, 200, { backupCodes: plainCodes });
+    } catch (error) { return json(res, 400, { error: error.message || 'Request failed' }); }
+  }
+
   if (pathname === '/api/admin/email-templates' && req.method === 'GET') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});return json(res,200,{templates:emailTemplates.list()}); }
   if (pathname === '/api/admin/email-templates' && req.method === 'POST') { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});try{const template=emailTemplates.create(await readJson(req));auditSecurity('admin.email_template.create',{actor:actorName(administrator.session.user),templateId:template.id,ip:requestIp(req)});return json(res,201,{template});}catch(error){return json(res,400,{error:error.message});} }
   if (pathname.startsWith('/api/admin/email-templates/')) { const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});const id=pathname.split('/')[4];try{if(req.method==='GET'){const template=emailTemplates.find(id);return template?json(res,200,{template}):json(res,404,{error:'Email template not found'});}if(req.method==='PUT'){const template=emailTemplates.update(id,await readJson(req));auditSecurity('admin.email_template.update',{actor:actorName(administrator.session.user),templateId:id,ip:requestIp(req)});return json(res,200,{template});}if(req.method==='DELETE'){const deleted=emailTemplates.delete(id);auditSecurity('admin.email_template.delete',{actor:actorName(administrator.session.user),templateId:id,ip:requestIp(req)});return json(res,200,deleted);}return json(res,405,{error:'Method not allowed'});}catch(error){return json(res,400,{error:error.message});} }
@@ -535,13 +643,61 @@ async function handleApi(req, res, pathname) {
 
     loginAttempts.delete(attemptKey);
     usernameAttempts.delete(username);
+    if (totpEnabledFor(user)) {
+      pruneTwoFactorChallenges();
+      const challengeToken = crypto.randomBytes(32).toString('base64url');
+      twoFactorChallenges.set(hashChallengeToken(challengeToken), { userId: user.id, username: user.username, attempts: 0, expiresAt: Date.now() + TWO_FACTOR_CHALLENGE_TTL_MS });
+      auditSecurity('login.two_factor_challenge', { username: user.username, role: user.role, ip: requestIp(req) });
+      return json(res, 200, { twoFactorRequired: true, challengeToken, expiresIn: TWO_FACTOR_CHALLENGE_TTL_MS / 1000 });
+    }
     const token = crypto.randomBytes(32).toString('base64url');
-    sessions.set(tokenHash(token), { user, expiresAt: Date.now() + SESSION_TTL_MS });
+    sessions.set(tokenHash(token), { user: sessionUserCopy(user), expiresAt: Date.now() + SESSION_TTL_MS });
     persistSessions();
     await storeTouchLogin(user);
     setSessionCookie(req, res, token);
     console.info('[Auth API] Connexion acceptée',{role:user.role,activeSessions:sessions.size});
     auditSecurity('login.success',{username:user.username,role:user.role,ip:requestIp(req)});
+    return json(res, 200, { authenticated: true, user: publicUser(user) });
+  }
+
+  if (pathname === '/api/auth/login/verify-2fa' && req.method === 'POST') {
+    let body;
+    try { body = await readJson(req); } catch (_) { return json(res, 400, { error: 'Requête invalide.' }); }
+    pruneTwoFactorChallenges();
+    const key = hashChallengeToken(String(body.challengeToken || ''));
+    const challenge = twoFactorChallenges.get(key);
+    if (!challenge) {
+      auditSecurity('login.two_factor_expired', { ip: requestIp(req) });
+      return json(res, 401, { error: 'Session de vérification expirée. Reconnectez-vous.', code: 'TWO_FACTOR_EXPIRED' });
+    }
+    const user = await storeFindUser(challenge.userId);
+    if (!user || !totpEnabledFor(user)) {
+      twoFactorChallenges.delete(key);
+      return json(res, 401, { error: 'Session de vérification invalide.', code: 'TWO_FACTOR_EXPIRED' });
+    }
+    const check = await verifyTwoFactorCode(user, String(body.code || ''));
+    if (!check.ok) {
+      challenge.attempts += 1;
+      auditSecurity('login.two_factor_failure', { username: user.username, ip: requestIp(req), attempts: challenge.attempts });
+      if (challenge.attempts >= TWO_FACTOR_MAX_ATTEMPTS) {
+        twoFactorChallenges.delete(key);
+        auditSecurity('login.two_factor_locked', { username: user.username, ip: requestIp(req) });
+        return json(res, 429, { error: 'Trop de tentatives. Reconnectez-vous pour réessayer.', code: 'TWO_FACTOR_LOCKED' });
+      }
+      return json(res, 401, { error: 'Code incorrect.', code: 'TWO_FACTOR_INVALID', attemptsRemaining: TWO_FACTOR_MAX_ATTEMPTS - challenge.attempts });
+    }
+    if (check.via === 'backup') {
+      const remaining = (user.backupCodeHashes || []).filter(item => item !== check.hash);
+      try { await storeUpdateTotp(user, { backupCodeHashes: remaining }); } catch (error) { console.warn('[2FA] Consommation du code de secours impossible :', error.message); }
+    }
+    twoFactorChallenges.delete(key);
+    const token = crypto.randomBytes(32).toString('base64url');
+    sessions.set(tokenHash(token), { user: sessionUserCopy(user), expiresAt: Date.now() + SESSION_TTL_MS });
+    persistSessions();
+    await storeTouchLogin(user);
+    setSessionCookie(req, res, token);
+    console.info('[Auth API] Connexion acceptée après vérification 2FA', { role: user.role, via: check.via });
+    auditSecurity('login.two_factor_success', { username: user.username, role: user.role, via: check.via, ip: requestIp(req) });
     return json(res, 200, { authenticated: true, user: publicUser(user) });
   }
 

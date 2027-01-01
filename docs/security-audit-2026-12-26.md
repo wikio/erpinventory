@@ -298,7 +298,22 @@ ERP local-first mono-entreprise. Aucune donnée de production n'a été consult�
 | L3 journalisation | ✅ corrigé | journal append-only `.runtime/security-audit.log` (mode 0600) : logins réussis/échoués (IP + compte), logout, changement de mot de passe, consommation de jeton, actions admin (comptes, SMTP, config DB, stockage, jetons d'intégration, modèles de mail, resets) |
 | Garde-fou déploiement | ✅ ajouté | `NODE_ENV=production` sans `dist/` : le serveur refuse de démarrer plutôt que servir la racine du dépôt |
 
-**Différé en P2 (inchangé) :** MFA TOTP, signature HMAC des QR de vérification (M8),
+**MFA TOTP levée (correctif ultérieur, même vague) :** authentification à deux
+facteurs optionnelle par compte — TOTP RFC 6238 (secret base32 de 20 octets,
+fenêtre ±1 pas, SHA-1) + 10 codes de secours à usage unique (hachés SHA-256 au
+repos). Après un mot de passe correct, le serveur émet un jeton de challenge
+aléatoire (5 min, haché en mémoire, 5 essais max) au lieu de la session ; le
+cookie n'est créé qu'après `POST /api/auth/login/verify-2fa`. Activation depuis
+le profil (mot de passe actuel exigé, QR `otpauth://` + clé manuelle, code de
+confirmation, affichage unique des codes de secours), désactivation et
+régénération des codes également protégées par le mot de passe. Stockage :
+champs `totp_*`/`backup_code_hashes` du coffre et de la table MySQL `users`
+(migration 033 + auto-migration `ensureUsersTable`) ; les secrets ne sont
+jamais exposés par `public()` ni persistés dans le store de sessions. Chaque
+transition est journalisée (`login.two_factor_*`, `two_factor.*`). L'activation
+reste par compte et volontaire : aucun compte existant n'est contraint.
+
+**Différé en P2 (inchangé) :** signature HMAC des QR de vérification (M8),
 matrice d'autorisation serveur complète et ACL GED (H1/M4), CSP par nonces (M3),
 chiffrement du coffre local (M7), quotas GED. Aucun de ces points n'est bloquant dès
 lors que P0 est appliqué sur l'instance réelle et que le transport TLS est activé.

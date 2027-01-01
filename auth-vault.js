@@ -103,11 +103,24 @@ class AuthVault{
     try{fs.chmodSync(this.file,0o600);}catch(_){}
     this.data=value;this.fileHash=this.contentHash(serialized);this.fileMtime=this.mtime();
   }
-  public(user){if(!user)return null;const{salt,hash,...safe}=user;return safe;}
+  public(user){if(!user)return null;const{salt,hash,totpSecret,totpPendingSecret,backupCodeHashes,...safe}=user;return{...safe,twoFactorEnabled:Boolean((user.totpEnabled&&user.totpSecret)||user.twoFactorEnabled)};}
   list(){return this.data.users.map(user=>this.public(user));}find(value){return this.data.users.find(user=>user.id===value||user.username===String(value).toLowerCase()||user.email&&user.email.toLowerCase()===String(value).toLowerCase());}
   verify(username,password){this.reloadIfChanged();const user=this.find(String(username).toLowerCase());if(!user||!user.isActive||(user.isDemo&&!this.data.settings.demoAccountsEnabled)){burnDummyScrypt(password);return null;}const check=verifyPassword(password,user.salt,user.hash);if(!check.ok)return null;if(check.legacy){Object.assign(user,hashPassword(password));user.updatedAt=new Date().toISOString();try{this.persist();}catch(_){}}return user;}
   create(input){if(this.find(input.username))throw Error('Username already exists');const password=input.password||securePassword(),credentials=hashPassword(password),user={id:`usr-${crypto.randomUUID()}`,username:String(input.username).trim().toLowerCase(),name:String(input.name||input.username),email:String(input.email||''),description:String(input.description||''),role:input.role||'readonly',employeeId:input.employeeId||'',permissionOverrides:input.permissionOverrides||[],isDemo:false,isActive:input.isActive!==false,activationRequired:Boolean(input.activationRequired),...credentials,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};this.data.users.push(user);this.persist();return{user:this.public(user),temporaryPassword:password};}
   update(id,input){const user=this.find(id);if(!user)throw Error('User not found');for(const field of ['name','email','description','role','employeeId','permissionOverrides','isActive'])if(input[field]!==undefined)user[field]=input[field];if(input.username&&input.username!==user.username){if(this.find(input.username))throw Error('Username already exists');user.username=String(input.username).toLowerCase();}if(input.password)Object.assign(user,hashPassword(input.password));user.updatedAt=new Date().toISOString();this.persist();return this.public(user);}
+  updateTotp(id,fields={}){
+    const user=this.find(id);
+    if(!user)throw Error('User not found');
+    // null/undefined clears the stored field (disable/reset); other values are set.
+    for(const field of ['totpSecret','totpPendingSecret','totpEnabled','totpConfirmedAt','backupCodeHashes']){
+      if(!(field in fields))continue;
+      if(fields[field]===null||fields[field]===undefined)delete user[field];
+      else user[field]=fields[field];
+    }
+    user.updatedAt=new Date().toISOString();
+    this.persist();
+    return this.public(user);
+  }
   changePassword(id,currentPassword,newPassword){this.reloadIfChanged();const user=this.find(id);if(!user){const error=Error('User not found');error.code='USER_NOT_FOUND';throw error;}if(!this.verify(user.username,currentPassword)){const error=Error('Current password is incorrect');error.code='CURRENT_PASSWORD_INCORRECT';throw error;}const password=String(newPassword||'');if(password.length<10){const error=Error('New password must contain at least 10 characters');error.code='PASSWORD_TOO_SHORT';throw error;}if(String(currentPassword)===password){const error=Error('New password must be different from current password');error.code='PASSWORD_UNCHANGED';throw error;}Object.assign(user,hashPassword(password),{activationRequired:false,passwordChangedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});this.data.tokens.filter(token=>token.userId===user.id&&!token.usedAt).forEach(token=>{token.usedAt=new Date().toISOString();});this.persist();return this.public(user);}
   delete(id){const user=this.find(id);if(!user)throw Error('User not found');if(user.username==='admin')throw Error('The primary Administrator cannot be deleted');this.data.users=this.data.users.filter(item=>item.id!==user.id);this.persist();return{deleted:true,id:user.id};}
   touchLogin(id){const user=this.find(id);if(user){user.lastLoginAt=new Date().toISOString();this.persist();}}

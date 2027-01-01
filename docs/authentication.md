@@ -46,3 +46,35 @@ Arabic messages use the configurable Arabic font and French/Latin messages use t
 ## Current-user profile and password update
 
 Every authenticated user can open the top-bar profile menu and choose **View My Profile** or **Update Password**. The same actions are available under **Personal Space**. Password changes use `POST /api/auth/change-password`, require the current password, enforce a different value of at least 10 characters, invalidate unused activation/reset tokens, and revoke the user's other active sessions while preserving the session that performed the change. Plaintext passwords are never persisted or returned.
+
+## Two-factor authentication (2FA / TOTP)
+
+Any signed-in user can enable an optional second factor from **My Profile →
+Two-factor authentication (2FA)**:
+
+- **Setup** (`POST /api/auth/2fa/setup`, current password required) stores a
+  pending TOTP secret and returns an `otpauth://` URL plus a QR image. Scan it
+  with an authenticator app (Google Authenticator, Authy, Microsoft
+  Authenticator, …) or type the base32 secret manually.
+- **Confirmation** (`POST /api/auth/2fa/confirm`) checks a live 6-digit code,
+  promotes the pending secret to the active secret and issues **10 backup
+  codes shown exactly once** (only their SHA-256 hashes are stored). Keep them
+  somewhere safe: each works once, e.g. if the phone is lost.
+- **Sign-in**: after a correct password + CAPTCHA, accounts with 2FA enabled
+  receive a 5-minute single-use challenge token instead of a session cookie.
+  `POST /api/auth/login/verify-2fa` accepts a TOTP code (±1 step window) or a
+  backup code, 5 attempts maximum, then issues the normal session. Every step
+  is written to `.runtime/security-audit.log` (`login.two_factor_*`).
+- **Disable / regenerate** (`POST /api/auth/2fa/disable`,
+  `POST /api/auth/2fa/backup-codes/regenerate`) require the current password
+  plus (for disable) a valid code; regeneration invalidates the old codes.
+
+Storage: vault-file fields (`totpSecret`, `totpPendingSecret`, `totpEnabled`,
+`totpConfirmedAt`, `backupCodeHashes`) mirrored to the MySQL `users` columns
+`totp_secret`, `totp_pending_secret`, `totp_enabled`, `totp_confirmed_at`,
+`backup_code_hashes` (auto-migrated by `ensureUsersTable()`; see also
+`sql/migrations/033_users_totp_2fa.sql`). Secrets are never returned by the
+public user views and are stripped from the persisted session store. The TOTP
+implementation lives in `totp.js` (no dependency) and is covered by
+`tests/totp-2fa.test.ts`. Activation is per account and voluntary: no existing
+account is forced into 2FA.

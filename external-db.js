@@ -24,6 +24,11 @@ function mysqlUserRowToVaultUser(row) {
     employeeId: row.employee_id || '',
     permissionOverrides: parseJsonArray(row.permission_overrides),
     isDemo: Boolean(row.is_demo),
+    totpSecret: row.totp_secret || undefined,
+    totpPendingSecret: row.totp_pending_secret || undefined,
+    totpEnabled: row.totp_enabled === 1 || row.totp_enabled === true,
+    totpConfirmedAt: row.totp_confirmed_at ? new Date(row.totp_confirmed_at).toISOString() : undefined,
+    backupCodeHashes: parseJsonArray(row.backup_code_hashes),
     isActive: row.is_active === null || row.is_active === undefined ? true : Boolean(row.is_active),
     activationRequired: Boolean(row.activation_required),
     salt: row.password_salt || '',
@@ -959,6 +964,11 @@ class ExternalDatabaseManager {
       \`is_active\` BOOLEAN NOT NULL DEFAULT TRUE,
       \`is_demo\` BOOLEAN NOT NULL DEFAULT FALSE,
       \`activation_required\` BOOLEAN NOT NULL DEFAULT FALSE,
+      \`totp_secret\` VARCHAR(64) NULL,
+      \`totp_pending_secret\` VARCHAR(64) NULL,
+      \`totp_enabled\` BOOLEAN NOT NULL DEFAULT FALSE,
+      \`totp_confirmed_at\` TIMESTAMP NULL,
+      \`backup_code_hashes\` JSON NULL,
       \`last_login_at\` TIMESTAMP NULL,
       \`created_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -973,12 +983,17 @@ class ExternalDatabaseManager {
       '`permission_overrides` JSON NULL AFTER `employee_id`',
       '`is_demo` BOOLEAN NOT NULL DEFAULT FALSE AFTER `is_active`',
       '`activation_required` BOOLEAN NOT NULL DEFAULT FALSE AFTER `is_demo`',
+      '`totp_secret` VARCHAR(64) NULL AFTER `activation_required`',
+      '`totp_pending_secret` VARCHAR(64) NULL AFTER `totp_secret`',
+      '`totp_enabled` BOOLEAN NOT NULL DEFAULT FALSE AFTER `totp_pending_secret`',
+      '`totp_confirmed_at` TIMESTAMP NULL AFTER `totp_enabled`',
+      '`backup_code_hashes` JSON NULL AFTER `totp_confirmed_at`',
     ];
     for (const ddl of additions) {
       try { await pool.execute(`ALTER TABLE \`users\` ADD COLUMN ${ddl}`); }
       catch (error) { if (!/Duplicate column/i.test(String(error?.message || error))) throw error; }
     }
-    const requiredColumns = ['legacy_uid', 'username', 'display_name', 'password_hash', 'password_salt', 'email', 'description', 'role', 'employee_id', 'permission_overrides', 'is_demo', 'is_active', 'activation_required'];
+    const requiredColumns = ['legacy_uid', 'username', 'display_name', 'password_hash', 'password_salt', 'email', 'description', 'role', 'employee_id', 'permission_overrides', 'is_demo', 'is_active', 'activation_required', 'totp_secret', 'totp_pending_secret', 'totp_enabled', 'totp_confirmed_at', 'backup_code_hashes'];
     const [presentRows] = await pool.execute('SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', ['users']);
     const present = new Set(presentRows.map(row => row.name));
     const missing = requiredColumns.filter(column => !present.has(column));
@@ -1056,6 +1071,11 @@ class ExternalDatabaseManager {
     if (fields.isActive !== undefined) put('is_active', fields.isActive ? 1 : 0);
     if (fields.activationRequired !== undefined) put('activation_required', fields.activationRequired ? 1 : 0);
     if (fields.legacyUid !== undefined) put('legacy_uid', fields.legacyUid);
+    if (fields.totpSecret !== undefined) put('totp_secret', fields.totpSecret || null);
+    if (fields.totpPendingSecret !== undefined) put('totp_pending_secret', fields.totpPendingSecret || null);
+    if (fields.totpEnabled !== undefined) put('totp_enabled', fields.totpEnabled ? 1 : 0);
+    if (fields.totpConfirmedAt !== undefined) put('totp_confirmed_at', fields.totpConfirmedAt ? new Date(fields.totpConfirmedAt) : null);
+    if (fields.backupCodeHashes !== undefined) put('backup_code_hashes', fields.backupCodeHashes ? JSON.stringify(fields.backupCodeHashes) : null);
     if (fields.password) { const credentials = hashPassword(String(fields.password)); put('password_salt', credentials.salt); put('password_hash', credentials.hash); }
     else {
       if (fields.hash !== undefined) put('password_hash', fields.hash);

@@ -7,6 +7,7 @@ class AuthController {
     this.currentUser = null;
     this.currentRole = null;
     this.captchaId = null;
+    this.challengeToken = null;
     this.permissions = [];
     this.employee = null;
   }
@@ -196,6 +197,9 @@ class AuthController {
     const gate = document.getElementById('sari-auth-gate');
     if (gate) gate.classList.remove('hidden');
     document.body.classList.add('auth-locked');
+    this.challengeToken = null;
+    document.getElementById('login-form')?.classList.remove('hidden');
+    document.getElementById('two-factor-form')?.classList.add('hidden');
     this.setLoginError(message);
     setTimeout(() => document.getElementById('login-username')?.focus(), 50);
   }
@@ -254,6 +258,11 @@ class AuthController {
         await this.refreshCaptcha('login-rejected');
         return;
       }
+      if (data.twoFactorRequired) {
+        this.challengeToken = data.challengeToken;
+        this.showTwoFactorStep();
+        return;
+      }
       this.setAuthenticatedUser(data.user);
       this.setSessionHint();
       document.body.classList.add('auth-transitioning');
@@ -273,6 +282,78 @@ class AuthController {
         button.innerHTML = '<i data-lucide="log-in" class="w-4 h-4"></i> ' + i18n.t('loginSubmit','Se connecter');
         if (typeof lucide !== 'undefined') lucide.createIcons();
       }
+    }
+  }
+
+  setTwoFactorError(message = '') {
+    const error = document.getElementById('two-factor-error');
+    if (!error) return;
+    error.textContent = message;
+    error.classList.toggle('hidden', !message);
+  }
+
+  showTwoFactorStep() {
+    document.getElementById('login-form')?.classList.add('hidden');
+    document.getElementById('two-factor-form')?.classList.remove('hidden');
+    const input = document.getElementById('two-factor-code');
+    if (input) input.value = '';
+    this.setTwoFactorError();
+    setTimeout(() => document.getElementById('two-factor-code')?.focus(), 50);
+  }
+
+  cancelTwoFactor() {
+    this.challengeToken = null;
+    document.getElementById('two-factor-form')?.classList.add('hidden');
+    document.getElementById('login-form')?.classList.remove('hidden');
+    this.setTwoFactorError();
+    this.refreshCaptcha();
+    setTimeout(() => document.getElementById('login-username')?.focus(), 50);
+  }
+
+  async verifyTwoFactor(event) {
+    event.preventDefault();
+    const button = document.getElementById('two-factor-submit');
+    const code = document.getElementById('two-factor-code')?.value || '';
+    this.setTwoFactorError();
+    if (!this.challengeToken) {
+      this.showLogin(i18n.t('twoFactorExpired','La session de vérification a expiré. Veuillez vous reconnecter.'));
+      return;
+    }
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch('/api/auth/login/verify-2fa', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeToken: this.challengeToken, code })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        if (data.code === 'TWO_FACTOR_EXPIRED' || data.code === 'TWO_FACTOR_LOCKED') {
+          this.challengeToken = null;
+          document.getElementById('two-factor-form')?.classList.add('hidden');
+          document.getElementById('login-form')?.classList.remove('hidden');
+          this.setLoginError(data.code === 'TWO_FACTOR_LOCKED' ? i18n.t('twoFactorLocked','Trop de tentatives. Veuillez vous reconnecter.') : i18n.t('twoFactorExpired','La session de vérification a expiré. Veuillez vous reconnecter.'));
+          await this.refreshCaptcha('login-rejected');
+          return;
+        }
+        const remaining = Number.isFinite(data.attemptsRemaining) ? ` (${i18n.t('twoFactorAttemptsRemaining','tentatives restantes')} : ${data.attemptsRemaining})` : '';
+        this.setTwoFactorError(i18n.t('twoFactorInvalidCode','Code incorrect. Vérifiez le code saisi et réessayez.') + remaining);
+        document.getElementById('two-factor-code')?.select();
+        return;
+      }
+      this.challengeToken = null;
+      this.setAuthenticatedUser(data.user);
+      this.setSessionHint();
+      document.body.classList.add('auth-transitioning');
+      this.hideLogin();
+      const ready = await window.app?.continueAfterAuthentication();
+      document.body.classList.remove('auth-transitioning');
+      if (ready === false) return;
+    } catch (error) {
+      this.setTwoFactorError(i18n.t('loginServerUnreachable','Le serveur est injoignable ou en cours de redémarrage. Vérifiez qu’il est bien démarré, puis réessayez.'));
+    } finally {
+      if (button) button.disabled = false;
     }
   }
 
@@ -303,7 +384,16 @@ class AuthController {
   async openProfileView(){
     if(!this.currentUser||!window.sariDB)return;
     const profile=this.userProfile||await sariDB.getById('userProfiles',this.currentUser.id)||{},employee=this.employee||{},root=document.getElementById('sari-modal-root'),photo=profile.photo||employee.photo||'',displayName=profile.displayName||this.currentUser.name||this.currentUser.username;
-    root.innerHTML=`<div class="fixed inset-0 z-[110] sari-modal-backdrop grid place-items-center p-3"><article class="profile-consultation w-full max-w-4xl max-h-[94vh] overflow-y-auto"><header><div class="flex items-center gap-4"><div class="profile-consultation-avatar">${photo?`<img src="${SariUtils.escapeHtml(photo)}" alt="">`:'<i data-lucide="user-round"></i>'}</div><div><span class="sari-badge bg-white/15 text-white">${i18n.t('myProfile','Mon profil')}</span><h2>${SariUtils.escapeHtml(displayName)}</h2><p>@${SariUtils.escapeHtml(this.currentUser.username)} • ${SariUtils.escapeHtml(i18n.getRoleName(this.currentRole))}</p></div></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="profile-consultation-body"><section class="profile-info-grid"><div><small>${i18n.t('username','Identifiant')}</small><b>@${SariUtils.escapeHtml(this.currentUser.username)}</b></div><div><small>${i18n.t('role','Rôle')}</small><b>${SariUtils.escapeHtml(i18n.getRoleName(this.currentRole))}</b></div><div><small>${i18n.t('email','Email')}</small><b>${SariUtils.escapeHtml(profile.email||employee.email||this.currentUser.email||'—')}</b></div><div><small>${i18n.t('phone','Téléphone')}</small><b>${SariUtils.escapeHtml(profile.phone||employee.phone||'—')}</b></div><div><small>${i18n.t('address','Adresse')}</small><b>${SariUtils.escapeHtml(profile.address||employee.postalAddress||'—')}</b></div><div><small>${i18n.t('employeeReference','Référence employé')}</small><b>${SariUtils.escapeHtml(employee.referenceCode||employee.id||i18n.t('noLinkedEmployee','Aucun dossier employé lié'))}</b></div>${employee.position?`<div><small>${i18n.t('position','Poste')}</small><b>${SariUtils.escapeHtml(employee.position)}</b></div>`:''}${employee.department?`<div><small>${i18n.t('department','Département')}</small><b>${SariUtils.escapeHtml(employee.department)}</b></div>`:''}</section><footer class="flex flex-wrap justify-end gap-2 mt-5 pt-4 border-t"><button onclick="app.closeModalRoot();app.navigate('portal')" class="sari-btn px-4 bg-slate-800 text-white"><i data-lucide="contact-round"></i>${i18n.t('openPersonalSpace','Ouvrir l’espace personnel')}</button><button onclick="app.closeModalRoot();auth.openProfileEditor()" class="sari-btn px-4 bg-sari-lime text-slate-900"><i data-lucide="pencil"></i>${i18n.t('editMyProfile','Modifier mon profil')}</button><button onclick="app.closeModalRoot();auth.openPasswordUpdate()" class="sari-btn px-4 bg-sari-blue text-white"><i data-lucide="lock-keyhole"></i>${i18n.t('updatePassword','Mettre à jour le mot de passe')}</button></footer></div></article></div>`;
+    root.innerHTML=`<div class="fixed inset-0 z-[110] sari-modal-backdrop grid place-items-center p-3"><article class="profile-consultation w-full max-w-4xl max-h-[94vh] overflow-y-auto"><header><div class="flex items-center gap-4"><div class="profile-consultation-avatar">${photo?`<img src="${SariUtils.escapeHtml(photo)}" alt="">`:'<i data-lucide="user-round"></i>'}</div><div><span class="sari-badge bg-white/15 text-white">${i18n.t('myProfile','Mon profil')}</span><h2>${SariUtils.escapeHtml(displayName)}</h2><p>@${SariUtils.escapeHtml(this.currentUser.username)} • ${SariUtils.escapeHtml(i18n.getRoleName(this.currentRole))}</p></div></div><button onclick="app.closeModalRoot()"><i data-lucide="x"></i></button></header><div class="profile-consultation-body"><section class="profile-info-grid"><div><small>${i18n.t('username','Identifiant')}</small><b>@${SariUtils.escapeHtml(this.currentUser.username)}</b></div><div><small>${i18n.t('role','Rôle')}</small><b>${SariUtils.escapeHtml(i18n.getRoleName(this.currentRole))}</b></div><div><small>${i18n.t('email','Email')}</small><b>${SariUtils.escapeHtml(profile.email||employee.email||this.currentUser.email||'—')}</b></div><div><small>${i18n.t('phone','Téléphone')}</small><b>${SariUtils.escapeHtml(profile.phone||employee.phone||'—')}</b></div><div><small>${i18n.t('address','Adresse')}</small><b>${SariUtils.escapeHtml(profile.address||employee.postalAddress||'—')}</b></div><div><small>${i18n.t('employeeReference','Référence employé')}</small><b>${SariUtils.escapeHtml(employee.referenceCode||employee.id||i18n.t('noLinkedEmployee','Aucun dossier employé lié'))}</b></div>${employee.position?`<div><small>${i18n.t('position','Poste')}</small><b>${SariUtils.escapeHtml(employee.position)}</b></div>`:''}${employee.department?`<div><small>${i18n.t('department','Département')}</small><b>${SariUtils.escapeHtml(employee.department)}</b></div>`:''}</section><section class="mt-4 p-4 rounded-xl border border-slate-200 bg-slate-50">
+<div class="flex flex-wrap items-center justify-between gap-2">
+<b class="flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-sari-blue"></i>${i18n.t('twoFactorProfileTitle','Double authentification (2FA)')}</b>
+${this.currentUser.twoFactorEnabled?`<span class="sari-badge bg-emerald-100 text-emerald-800">${i18n.t('twoFactorActive','Activée')}</span>`:`<span class="sari-badge bg-slate-200 text-slate-700">${i18n.t('twoFactorInactive','Désactivée')}</span>`}
+</div>
+<div class="flex flex-wrap gap-2 mt-3">
+${this.currentUser.twoFactorEnabled?`<button onclick="app.closeModalRoot();auth.regenerateBackupCodes()" class="sari-btn px-3 bg-white border border-slate-300 text-slate-800">${i18n.t('twoFactorRegenBackupButton','Régénérer les codes de secours')}</button><button onclick="app.closeModalRoot();auth.openTwoFactorDisable()" class="sari-btn px-3 bg-red-600 text-white">${i18n.t('twoFactorDisableButton','Désactiver la 2FA')}</button>`:`<button onclick="app.closeModalRoot();auth.openTwoFactorSetup()" class="sari-btn px-3 bg-sari-blue text-white">${i18n.t('twoFactorEnableButton','Activer la 2FA')}</button>`}
+</div>
+</section>
+<footer class="flex flex-wrap justify-end gap-2 mt-5 pt-4 border-t"><button onclick="app.closeModalRoot();app.navigate('portal')" class="sari-btn px-4 bg-slate-800 text-white"><i data-lucide="contact-round"></i>${i18n.t('openPersonalSpace','Ouvrir l’espace personnel')}</button><button onclick="app.closeModalRoot();auth.openProfileEditor()" class="sari-btn px-4 bg-sari-lime text-slate-900"><i data-lucide="pencil"></i>${i18n.t('editMyProfile','Modifier mon profil')}</button><button onclick="app.closeModalRoot();auth.openPasswordUpdate()" class="sari-btn px-4 bg-sari-blue text-white"><i data-lucide="lock-keyhole"></i>${i18n.t('updatePassword','Mettre à jour le mot de passe')}</button></footer></div></article></div>`;
     window.SariIcons?.hydrate();
   }
 
@@ -339,6 +429,121 @@ class AuthController {
     const response=await fetch('/api/auth/change-password',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}),result=await response.json();
     if(!response.ok)return app.showToast(this.passwordError(result),'error');
     app.showToast(i18n.t('passwordChanged','Mot de passe mis à jour avec succès.'),'success');
+  }
+
+  twoFactorErrorToast(result = {}) {
+    if (result.code === 'CURRENT_PASSWORD_INCORRECT') return i18n.t('currentPasswordIncorrect','Le mot de passe actuel est incorrect.');
+    if (result.code === 'TWO_FACTOR_INVALID') return i18n.t('twoFactorInvalidCode','Code incorrect. Vérifiez le code saisi et réessayez.');
+    if (result.code === 'TWO_FACTOR_ALREADY_ENABLED') return i18n.t('twoFactorAlreadyEnabled','La double authentification est déjà activée.');
+    if (result.code === 'TWO_FACTOR_NOT_ENABLED') return i18n.t('twoFactorNotEnabled','La double authentification n’est pas activée.');
+    return result.error || i18n.t('loginFailed','La connexion a échoué.');
+  }
+
+  async openTwoFactorSetup() {
+    if (!this.currentUser) return;
+    const values = await DialogManager.form(i18n.t('twoFactorSetupTitle','Activer la double authentification'), [
+      {name:'currentPassword',label:i18n.t('currentPassword','Mot de passe actuel'),type:'password',required:true}
+    ], {message:i18n.t('twoFactorSetupPasswordPrompt','Confirmez votre mot de passe actuel pour continuer.'),confirmText:i18n.t('twoFactorContinue','Continuer')});
+    if (!values) return;
+    const response = await fetch('/api/auth/2fa/setup', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({currentPassword:values.currentPassword})});
+    const setup = await response.json();
+    if (!response.ok) return app.showToast(this.twoFactorErrorToast(setup), 'error');
+    const root = document.getElementById('sari-modal-root');
+    if (!root) return;
+    root.innerHTML = `<div class="fixed inset-0 z-[110] sari-modal-backdrop grid place-items-center p-3">
+<article class="w-full max-w-md max-h-[94vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 space-y-4" role="dialog" aria-modal="true">
+<h3 class="text-lg font-extrabold flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-sari-blue"></i>${i18n.t('twoFactorSetupTitle','Activer la double authentification')}</h3>
+<p class="text-sm text-slate-600">${i18n.t('twoFactorSetupScan','Scannez ce QR code avec votre application d’authentification (Google Authenticator, Authy, Microsoft Authenticator…), puis saisissez le code à 6 chiffres pour confirmer.')}</p>
+${setup.qrDataUrl?`<div class="flex justify-center"><img src="${setup.qrDataUrl}" alt="QR code" class="w-52 h-52"></div>`:''}
+<div>
+<small class="block text-xs font-bold text-slate-500 mb-1">${i18n.t('twoFactorSecretKey','Clé secrète (saisie manuelle)')}</small>
+<code class="block break-all bg-slate-100 rounded-lg px-3 py-2 text-sm select-all">${SariUtils.escapeHtml(setup.secret||'')}</code>
+</div>
+<div id="tfa-setup-error" class="hidden p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold" role="alert"></div>
+<form id="tfa-confirm-form" class="space-y-3">
+<label class="block text-xs font-bold text-slate-700">${i18n.t('twoFactorCode','Code de vérification')}
+<input id="tfa-confirm-code" type="text" autocomplete="one-time-code" required class="auth-answer mt-1 w-full text-center tracking-[0.3em]" placeholder="123456">
+</label>
+<div class="flex justify-end gap-2">
+<button type="button" onclick="app.closeModalRoot()" class="sari-btn px-4 bg-slate-200 text-slate-800">${i18n.t('cancel','Annuler')}</button>
+<button type="submit" class="sari-btn px-4 bg-sari-blue text-white">${i18n.t('twoFactorConfirmButton','Confirmer et activer')}</button>
+</div>
+</form>
+</article>
+</div>`;
+    window.SariIcons?.hydrate();
+    document.getElementById('tfa-confirm-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const code = document.getElementById('tfa-confirm-code')?.value || '';
+      const errorBox = document.getElementById('tfa-setup-error');
+      const confirmResponse = await fetch('/api/auth/2fa/confirm', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+      const result = await confirmResponse.json();
+      if (!confirmResponse.ok) {
+        if (errorBox) { errorBox.textContent = this.twoFactorErrorToast(result); errorBox.classList.remove('hidden'); }
+        return;
+      }
+      if (this.currentUser) this.currentUser.twoFactorEnabled = true;
+      app.showToast(i18n.t('twoFactorEnabledToast','Double authentification activée.'), 'success');
+      this.showTwoFactorBackupCodes(result.backupCodes || []);
+    });
+  }
+
+  async openTwoFactorDisable() {
+    if (!this.currentUser) return;
+    const values = await DialogManager.form(i18n.t('twoFactorDisableTitle','Désactiver la double authentification'), [
+      {name:'currentPassword',label:i18n.t('currentPassword','Mot de passe actuel'),type:'password',required:true},
+      {name:'code',label:i18n.t('twoFactorCodeField','Code (application ou secours)'),required:true}
+    ], {message:i18n.t('twoFactorDisableHelp','Saisissez votre mot de passe actuel et un code de vérification valide (application ou code de secours) pour désactiver la 2FA.'),confirmText:i18n.t('twoFactorDisableButton','Désactiver la 2FA')});
+    if (!values) return;
+    const response = await fetch('/api/auth/2fa/disable', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({currentPassword:values.currentPassword,code:values.code})});
+    const result = await response.json();
+    if (!response.ok) return app.showToast(this.twoFactorErrorToast(result), 'error');
+    if (this.currentUser) this.currentUser.twoFactorEnabled = false;
+    app.showToast(i18n.t('twoFactorDisabledToast','Double authentification désactivée.'), 'success');
+  }
+
+  async regenerateBackupCodes() {
+    if (!this.currentUser) return;
+    const values = await DialogManager.form(i18n.t('twoFactorRegenBackupButton','Régénérer les codes de secours'), [
+      {name:'currentPassword',label:i18n.t('currentPassword','Mot de passe actuel'),type:'password',required:true}
+    ], {message:i18n.t('twoFactorSetupPasswordPrompt','Confirmez votre mot de passe actuel pour continuer.'),confirmText:i18n.t('twoFactorRegenBackupButton','Régénérer les codes de secours')});
+    if (!values) return;
+    const response = await fetch('/api/auth/2fa/backup-codes/regenerate', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({currentPassword:values.currentPassword})});
+    const result = await response.json();
+    if (!response.ok) return app.showToast(this.twoFactorErrorToast(result), 'error');
+    app.showToast(i18n.t('twoFactorBackupRegeneratedToast','Nouveaux codes de secours générés. Les anciens codes ne fonctionnent plus.'), 'success');
+    this.showTwoFactorBackupCodes(result.backupCodes || []);
+  }
+
+  showTwoFactorBackupCodes(codes) {
+    const root = document.getElementById('sari-modal-root');
+    if (!root) return;
+    const list = (codes || []).map(code => `<code class="bg-slate-100 rounded-lg px-3 py-2 text-center font-bold tracking-widest">${SariUtils.escapeHtml(code)}</code>`).join('');
+    root.innerHTML = `<div class="fixed inset-0 z-[110] sari-modal-backdrop grid place-items-center p-3">
+<article class="w-full max-w-md max-h-[94vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 space-y-4" role="dialog" aria-modal="true">
+<h3 class="text-lg font-extrabold flex items-center gap-2"><i data-lucide="key-round" class="w-5 h-5 text-amber-500"></i>${i18n.t('twoFactorBackupTitle','Vos codes de secours')}</h3>
+<div class="p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold">${SariUtils.escapeHtml(i18n.t('twoFactorBackupWarning','Conservez ces 10 codes en lieu sûr : chacun ne peut être utilisé qu’une seule fois, par exemple si vous perdez votre téléphone. Ils ne seront plus affichés.'))}</div>
+<div class="grid grid-cols-2 gap-2">${list}</div>
+<div class="flex justify-end gap-2">
+<button type="button" id="tfa-copy-codes" class="sari-btn px-4 bg-white border border-slate-300 text-slate-800">${i18n.t('twoFactorCopyCodes','Copier les codes')}</button>
+<button type="button" onclick="app.closeModalRoot()" class="sari-btn px-4 bg-sari-blue text-white">${i18n.t('close','Fermer')}</button>
+</div>
+</article>
+</div>`;
+    window.SariIcons?.hydrate();
+    document.getElementById('tfa-copy-codes')?.addEventListener('click', async () => {
+      const text = (codes || []).join('\n');
+      try { await navigator.clipboard.writeText(text); }
+      catch (_) {
+        const area = document.createElement('textarea');
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      app.showToast(i18n.t('twoFactorCopied','Codes copiés dans le presse-papiers.'), 'success');
+    });
   }
 
   async loadPermissions() {
