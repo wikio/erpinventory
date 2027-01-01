@@ -150,9 +150,16 @@ const FiscalYearsModule = {
 
   openYear(id) { this.state.selectedYearId = id; this.state.tab = 'records'; this.render(); },
 
+  yearDisplayName(year) {
+    const name = String(year?.name || '').trim();
+    const auto = name.match(/^Exercice(?:\s+fiscal)?\s+(\d{4})$/i);
+    if (auto) return `${i18n.t('fiscalYear', 'Exercice')} ${auto[1]}`;
+    return name || `${i18n.t('fiscalYear', 'Exercice')} ${year?.code || ''}`;
+  },
+
   yearSelectorHtml(field, onchange) {
     const years = this.manager()?.years || [];
-    return `<select class="doc-input" onchange="${onchange}">${years.map(year => `<option value="${year.id}" ${this.state[field] === year.id ? 'selected' : ''}>${SariUtils.escapeHtml(year.code)} — ${SariUtils.escapeHtml(year.name || '')}</option>`).join('')}</select>`;
+    return `<select class="doc-input" onchange="${onchange}">${years.map(year => `<option value="${year.id}" ${this.state[field] === year.id ? 'selected' : ''}>${SariUtils.escapeHtml(year.code)} — ${SariUtils.escapeHtml(this.yearDisplayName(year))}</option>`).join('')}</select>`;
   },
 
   /* ---------------- Fiche annuelle ---------------- */
@@ -171,7 +178,7 @@ const FiscalYearsModule = {
       <section class="sari-tile p-5 flex flex-col md:flex-row justify-between gap-4">
         <div>
           <span class="sari-badge ${manager.statusBadgeClass(year.status)}">${SariUtils.escapeHtml(manager.statusLabel(year.status))}</span>
-          <h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(year.name || `Exercice ${year.code}`)}</h3>
+          <h3 class="text-xl font-extrabold mt-2">${SariUtils.escapeHtml(this.yearDisplayName(year))}</h3>
           <p class="text-sm text-slate-500">${i18n.formatDate(year.startDate)} → ${i18n.formatDate(year.endDate)} • ${SariUtils.escapeHtml(year.currency || 'DZD')}${year.previousFiscalYearId ? ` • ${i18n.t('previousFiscalYear', 'Exercice précédent')} : ${SariUtils.escapeHtml(this.yearById(year.previousFiscalYearId)?.code || '—')}` : ''}</p>
           ${year.closedAt ? `<p class="text-xs text-slate-400 mt-1">${i18n.t('closedAt', 'Clôturé le')} ${i18n.formatDate(year.closedAt)} ${year.closedBy ? `• ${SariUtils.escapeHtml(year.closedBy)}` : ''}</p>` : ''}
         </div>
@@ -1104,7 +1111,7 @@ const FiscalYearsModule = {
       <header class="flex justify-between border-b pb-3"><div><span class="sari-badge bg-sari-blue/10 text-sari-blue">${i18n.t('fiscalYears', 'Exercices fiscaux')}</span><h3 class="text-xl font-extrabold mt-2">${existing ? i18n.t('editFiscalYear', 'Modifier l’exercice') : i18n.t('newFiscalYear', 'Nouvel exercice')}</h3></div><button type="button" onclick="app.closeModalRoot()" class="p-2"><i data-lucide="x"></i></button></header>
       <div class="grid md:grid-cols-2 gap-3 mt-5">
         <label class="doc-label">${i18n.t('fiscalYearCode', 'Code / année')} *<input id="fy-code" value="${SariUtils.escapeHtml(yearValue)}" ${existing ? 'readonly' : ''} class="doc-input" placeholder="2026" required></label>
-        <label class="doc-label">${i18n.t('name', 'Libellé')}<input id="fy-name" value="${SariUtils.escapeHtml(existing?.name || '')}" class="doc-input" placeholder="Exercice fiscal 2026"></label>
+        <label class="doc-label">${i18n.t('name', 'Libellé')}<input id="fy-name" value="${SariUtils.escapeHtml(existing?.name || '')}" class="doc-input" placeholder="${i18n.t('fiscalYear', 'Exercice')} 2026"></label>
         <label class="doc-label">${i18n.t('startDate', 'Date de début')} *<input id="fy-start" type="date" value="${existing?.startDate || `${yearValue}-01-01`}" class="doc-input" required></label>
         <label class="doc-label">${i18n.t('endDate', 'Date de fin')} *<input id="fy-end" type="date" value="${existing?.endDate || `${yearValue}-12-31`}" class="doc-input" required></label>
         <label class="doc-label">${i18n.t('currency', 'Devise')}<select id="fy-currency" class="doc-input">${['DZD', 'EUR', 'USD'].map(code => `<option ${code === (existing?.currency || 'DZD') ? 'selected' : ''}>${code}</option>`).join('')}</select></label>

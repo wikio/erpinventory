@@ -158,7 +158,7 @@ describe('supplier fiscal/contact — detail view, translations & MySQL sync', (
     expect(partner360).toContain('partner.website');
   });
 
-  it('registers Arabic/English phrases for the new labels (UI copy catalog v20)', () => {
+  it('registers Arabic/English phrases for the new labels (UI copy catalog v21)', () => {
     const context = vm.createContext({ console }) as AnyModule;
     context.window = context;
     vm.runInContext('var UICopy = { phrases: {} };', context);
@@ -170,7 +170,7 @@ describe('supplier fiscal/contact — detail view, translations & MySQL sync', (
     }
     expect(phrases['Adresse']).toMatchObject({ ar: 'العنوان', en: 'Address' });
     expect(phrases['Site web']).toMatchObject({ ar: 'الموقع الإلكتروني', en: 'Website' });
-    expect(source('js/ui-copy.js')).toContain('uiCopyCatalogVersion===20');
+    expect(source('js/ui-copy.js')).toContain('uiCopyCatalogVersion===21');
   });
 
   it('persists the new fields to MySQL (migration 028, canonical schema, runtime auto-columns)', () => {

@@ -24,7 +24,8 @@ describe('localized account email templates', () => {
     const service = new EmailTemplateService(root());
     const localized = { fr:'Relance', ar:'تذكير', en:'Reminder' };
     const created = service.create({ type:'custom', name:localized, subject:localized, html:{fr:'<p onclick="bad()">{message}</p><script>bad()</script>',ar:'<p>{message}</p>',en:'<p>{message}</p>'} });
-    expect(created.html.fr).toBe('<p>{message}</p>');
+    expect(created.html.fr).toContain('<p>{message}</p>');
+    expect(created.html.fr).toContain("font-family:'Plus Jakarta Sans','IBM Plex Sans Arabic',Arial,sans-serif");
     expect(sanitizeHtml('<img src="javascript:bad()">')).not.toContain('javascript:');
     const updated = service.update(created.id,{...created,name:{...created.name,en:'Custom Reminder'}});
     expect(updated.name.en).toBe('Custom Reminder');

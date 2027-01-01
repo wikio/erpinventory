@@ -580,7 +580,7 @@ const InventoryModule = {
         <div class="sari-tile w-full max-w-6xl max-h-[94vh] overflow-y-auto bg-white dark:bg-slate-900 p-6 shadow-2xl relative">
           <div class="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-4 mb-4">
             <h3 class="text-lg font-bold text-slate-900 dark:text-white">
-              ${productId ? 'Modifier le Produit Médical' : 'Nouveau Produit Médical & Consommable'}
+              ${productId ? 'Modifier le Produit' : 'Nouveau Produit Médical & Consommable'}
             </h3>
             <button onclick="InventoryModule.closeModal()" class="text-slate-400 hover:text-slate-600">
               <i data-lucide="x" class="text-lg"></i>

@@ -7,6 +7,20 @@ const { resolveRuntimeFile } = require('./storage-paths');
 
 const TYPES = new Set(['password_reset', 'activation', 'custom']);
 const LANGUAGES = ['fr', 'ar', 'en'];
+const FONT_STACKS = {
+  fr: `'Plus Jakarta Sans','IBM Plex Sans Arabic',Arial,sans-serif`,
+  en: `'Plus Jakarta Sans','IBM Plex Sans Arabic',Arial,sans-serif`,
+  ar: `'IBM Plex Sans Arabic','Plus Jakarta Sans',Arial,sans-serif`
+};
+function migrateTemplateFonts(html = '', lang = 'fr') {
+  return String(html || '').replace(/font-family\s*:\s*[^;"']+/gi, (decl) =>
+    /arial|times/i.test(decl) ? `font-family:${FONT_STACKS[lang] || FONT_STACKS.fr}` : decl);
+}
+function ensureTemplateFont(html = '', lang = 'fr') {
+  const value = String(html || '');
+  if (/font-family\s*:/i.test(value)) return value;
+  return `<div style="font-family:${FONT_STACKS[lang] || FONT_STACKS.fr};color:#0f172a">${value}</div>`;
+}
 
 function localized(fr, ar, en) { return { fr, ar, en }; }
 function sanitizeHtml(html = '') {
@@ -39,9 +53,9 @@ class EmailTemplateService {
           name: localized('Réinitialisation du mot de passe', 'إعادة تعيين كلمة المرور', 'Password Reset'),
           subject: localized('Réinitialisation de votre mot de passe SARI', 'إعادة تعيين كلمة مرور SARI', 'Reset your SARI password'),
           html: localized(
-            '<div style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Réinitialisation du mot de passe</h1><p>Bonjour {name},</p><p>Utilisez le lien sécurisé ci-dessous pour définir un nouveau mot de passe.</p>{qr_password_link}<p style="color:#64748b;font-size:12px">Ce lien est personnel et expire dans 24 heures.</p></div>',
-            '<div dir="rtl" style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">إعادة تعيين كلمة المرور</h1><p>مرحباً {name}،</p><p>استخدم الرابط الآمن أدناه لتعيين كلمة مرور جديدة.</p>{qr_password_link}<p style="color:#64748b;font-size:12px">هذا الرابط شخصي وتنتهي صلاحيته خلال 24 ساعة.</p></div>',
-            '<div style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Password reset</h1><p>Hello {name},</p><p>Use the secure link below to set a new password.</p>{qr_password_link}<p style="color:#64748b;font-size:12px">This link is personal and expires in 24 hours.</p></div>'
+            '<div style="font-family:\'Plus Jakarta Sans\',\'IBM Plex Sans Arabic\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Réinitialisation du mot de passe</h1><p>Bonjour {name},</p><p>Utilisez le lien sécurisé ci-dessous pour définir un nouveau mot de passe.</p>{qr_password_link}<p style="color:#64748b;font-size:12px">Ce lien est personnel et expire dans 24 heures.</p></div>',
+            '<div dir="rtl" style="font-family:\'IBM Plex Sans Arabic\',\'Plus Jakarta Sans\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">إعادة تعيين كلمة المرور</h1><p>مرحباً {name}،</p><p>استخدم الرابط الآمن أدناه لتعيين كلمة مرور جديدة.</p>{qr_password_link}<p style="color:#64748b;font-size:12px">هذا الرابط شخصي وتنتهي صلاحيته خلال 24 ساعة.</p></div>',
+            '<div style="font-family:\'Plus Jakarta Sans\',\'IBM Plex Sans Arabic\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Password reset</h1><p>Hello {name},</p><p>Use the secure link below to set a new password.</p>{qr_password_link}<p style="color:#64748b;font-size:12px">This link is personal and expires in 24 hours.</p></div>'
           ), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
         },
         {
@@ -49,9 +63,9 @@ class EmailTemplateService {
           name: localized('Activation du compte', 'تفعيل الحساب', 'Account Activation'),
           subject: localized('Activez votre compte SARI', 'فعّل حساب SARI الخاص بك', 'Activate your SARI account'),
           html: localized(
-            '<div style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Activation du compte</h1><p>Bonjour {name},</p><p>Votre compte SARI est prêt. Activez-le avec le lien sécurisé ci-dessous.</p>{qr_activation_link}<p>Adresse associée : <strong>{email}</strong></p></div>',
-            '<div dir="rtl" style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">تفعيل الحساب</h1><p>مرحباً {name}،</p><p>حساب SARI الخاص بك جاهز. فعّله باستخدام الرابط الآمن أدناه.</p>{qr_activation_link}<p>البريد المرتبط: <strong>{email}</strong></p></div>',
-            '<div style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Account activation</h1><p>Hello {name},</p><p>Your SARI account is ready. Activate it with the secure link below.</p>{qr_activation_link}<p>Associated address: <strong>{email}</strong></p></div>'
+            '<div style="font-family:\'Plus Jakarta Sans\',\'IBM Plex Sans Arabic\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Activation du compte</h1><p>Bonjour {name},</p><p>Votre compte SARI est prêt. Activez-le avec le lien sécurisé ci-dessous.</p>{qr_activation_link}<p>Adresse associée : <strong>{email}</strong></p></div>',
+            '<div dir="rtl" style="font-family:\'IBM Plex Sans Arabic\',\'Plus Jakarta Sans\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">تفعيل الحساب</h1><p>مرحباً {name}،</p><p>حساب SARI الخاص بك جاهز. فعّله باستخدام الرابط الآمن أدناه.</p>{qr_activation_link}<p>البريد المرتبط: <strong>{email}</strong></p></div>',
+            '<div style="font-family:\'Plus Jakarta Sans\',\'IBM Plex Sans Arabic\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">Account activation</h1><p>Hello {name},</p><p>Your SARI account is ready. Activate it with the secure link below.</p>{qr_activation_link}<p>Associated address: <strong>{email}</strong></p></div>'
           ), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
         },
         {
@@ -59,9 +73,9 @@ class EmailTemplateService {
           name: localized('Message personnalisé', 'رسالة مخصصة', 'Custom Message'),
           subject: localized('Message de SARI Système', 'رسالة من نظام SARI', 'Message from SARI System'),
           html: localized(
-            '<div style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">SARI Système</h1><p>Bonjour {name},</p>{message}<p style="color:#64748b;font-size:12px">Ce message a été envoyé à {email}.</p></div>',
-            '<div dir="rtl" style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">نظام SARI</h1><p>مرحباً {name}،</p>{message}<p style="color:#64748b;font-size:12px">أُرسلت هذه الرسالة إلى {email}.</p></div>',
-            '<div style="font-family:Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">SARI System</h1><p>Hello {name},</p>{message}<p style="color:#64748b;font-size:12px">This message was sent to {email}.</p></div>'
+            '<div style="font-family:\'Plus Jakarta Sans\',\'IBM Plex Sans Arabic\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">SARI Système</h1><p>Bonjour {name},</p>{message}<p style="color:#64748b;font-size:12px">Ce message a été envoyé à {email}.</p></div>',
+            '<div dir="rtl" style="font-family:\'IBM Plex Sans Arabic\',\'Plus Jakarta Sans\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">نظام SARI</h1><p>مرحباً {name}،</p>{message}<p style="color:#64748b;font-size:12px">أُرسلت هذه الرسالة إلى {email}.</p></div>',
+            '<div style="font-family:\'Plus Jakarta Sans\',\'IBM Plex Sans Arabic\',Arial,sans-serif;color:#0f172a"><h1 style="color:#009CC5">SARI System</h1><p>Hello {name},</p>{message}<p style="color:#64748b;font-size:12px">This message was sent to {email}.</p></div>'
           ), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
         }
       ],
@@ -72,6 +86,16 @@ class EmailTemplateService {
     try {
       const stored = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       if (!Array.isArray(stored.templates) || !Array.isArray(stored.history)) throw Error('Invalid email template store');
+      let fontsChanged = false;
+      for (const template of stored.templates) {
+        if (!template.html || typeof template.html !== 'object') continue;
+        for (const lang of LANGUAGES) {
+          if (typeof template.html[lang] !== 'string') continue;
+          const migrated = migrateTemplateFonts(template.html[lang], lang);
+          if (migrated !== template.html[lang]) { template.html[lang] = migrated; fontsChanged = true; }
+        }
+      }
+      if (fontsChanged) { try { this.persist(stored); } catch (_) {} }
       return stored;
     } catch (_) {
       const value = this.defaults(); this.persist(value); return value;
@@ -94,7 +118,7 @@ class EmailTemplateService {
     for (const lang of LANGUAGES) {
       name[lang] = cleanText(name[lang], 120);
       subject[lang] = cleanText(subject[lang], 180);
-      html[lang] = sanitizeHtml(html[lang]);
+      html[lang] = ensureTemplateFont(sanitizeHtml(html[lang]), lang);
       if (!name[lang] || !subject[lang] || !html[lang]) throw Error(`Missing ${lang} email template content`);
     }
     return { ...existing, type, name, subject, html, isDefault: Boolean(input.isDefault ?? existing.isDefault), updatedAt: new Date().toISOString() };

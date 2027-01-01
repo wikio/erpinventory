@@ -93,7 +93,7 @@ describe('tenders / shipments / global search / dashboard filters / admin header
   it('product title correction: تعديل المنتج الطبي removed, تعديل المنتج used instead', () => {
     const moduleTranslations = read('js/module-translations.js');
     expect(moduleTranslations).not.toContain('تعديل المنتج الطبي');
-    expect(moduleTranslations).toContain("'Modifier le Produit Médical','تعديل المنتج','Edit Medical Product'");
-    expect(read('js/ui-copy.js')).toContain('uiCopyCatalogVersion===20');
+    expect(moduleTranslations).toContain("'Modifier le Produit','تعديل المنتج','Edit Product'");
+    expect(read('js/ui-copy.js')).toContain('uiCopyCatalogVersion===21');
   });
 });
