@@ -1193,7 +1193,7 @@ const SettingsModule = {
     return { ...defaults, ...(this.state.settings?.loginConfig || {}) };
   },
   splashConfig() {
-    const defaults = { showLogo: true, title: '', subtitle: '', animation: 'grid', transition: 'fade', durationMs: 450 };
+    const defaults = { showLogo: true, title: '', subtitle: '', animation: 'grid', transition: 'fade', durationMs: 450, titleSize: 0, textSize: 0 };
     return { ...defaults, ...(this.state.settings?.splashConfig || {}) };
   },
   loginSplashSections() {
@@ -1234,6 +1234,8 @@ const SettingsModule = {
           <option value="slide" ${sp.transition === 'slide' ? 'selected' : ''}>${i18n.t('transSlide', 'Glissement vertical')}</option><option value="flip" ${sp.transition === 'flip' ? 'selected' : ''}>${i18n.t('transFlip', 'Rotation 3D')}</option><option value="blur" ${sp.transition === 'blur' ? 'selected' : ''}>${i18n.t('transBlur', 'Flou')}</option><option value="wipe" ${sp.transition === 'wipe' ? 'selected' : ''}>${i18n.t('transWipe', 'Balayage vertical')}</option>
           <option value="none" ${sp.transition === 'none' ? 'selected' : ''}>${i18n.t('transNone', 'Aucune (instantanée)')}</option></select></label>
         <label class="doc-label">${i18n.t('splashDurationWord', 'Durée de la transition (ms)')}<input type="number" min="0" max="2000" step="50" id="splash-duration" value="${sp.durationMs ?? 450}" class="doc-input mt-1"></label>
+        <label class="doc-label">${i18n.t('splashTitleSizeWord', 'Taille du titre (px, 0 = automatique)')}<input type="number" min="0" max="240" step="2" id="splash-title-size" value="${sp.titleSize ?? 0}" class="doc-input mt-1"></label>
+        <label class="doc-label">${i18n.t('splashTextSizeWord', 'Taille du texte de chargement (px, 0 = automatique)')}<input type="number" min="0" max="96" step="1" id="splash-text-size" value="${sp.textSize ?? 0}" class="doc-input mt-1"></label>
       </div>
       <div class="flex justify-end mt-4"><button onclick="SettingsModule.saveSplashConfig()" class="sari-btn px-4 py-2 bg-sari-blue text-white text-xs"><i data-lucide="save" class="w-4 h-4"></i>${i18n.t('saveSplashConfig', 'Enregistrer la page de chargement')}</button></div>
     </section>`;
@@ -1266,7 +1268,9 @@ const SettingsModule = {
       subtitle: String(document.getElementById('splash-subtitle') ? val('splash-subtitle') : cur.subtitle || '').trim(),
       animation: animations.includes(val('splash-animation')) ? val('splash-animation') : cur.animation,
       transition: transitions.includes(val('splash-transition')) ? val('splash-transition') : cur.transition,
-      durationMs: Math.max(0, Math.min(2000, Number(val('splash-duration')) || 0))
+      durationMs: Math.max(0, Math.min(2000, Number(val('splash-duration')) || 0)),
+      titleSize: Math.max(0, Math.min(240, Number(val('splash-title-size')) || 0)),
+      textSize: Math.max(0, Math.min(96, Number(val('splash-text-size')) || 0))
     };
     window.__sariSplash = this.state.settings.splashConfig;
     await sariDB.save('settings', this.state.settings);

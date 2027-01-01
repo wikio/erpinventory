@@ -98,13 +98,20 @@
         var bootLogoSrc = cached.splashLogo || cached.loginLogo || cached.siteLogo;
         var scfg = ((cached.logoConfig || {}).splash) || {};
         if (logo) {
-          logo.style.width = Math.max(8, Number(scfg.width) || 96) + 'px';
-          logo.style.height = Math.max(8, Number(scfg.height) || 96) + 'px';
-          logo.style.padding = Math.max(0, Number(scfg.padding) || 0) + 'px';
+          logo.style.setProperty('width', Math.max(8, Number(scfg.width) || 96) + 'px', 'important');
+          logo.style.setProperty('height', Math.max(8, Number(scfg.height) || 96) + 'px', 'important');
+          logo.style.setProperty('max-width', 'none', 'important');
+          logo.style.setProperty('min-width', '0', 'important');
+          logo.style.setProperty('min-height', '0', 'important');
+          logo.style.setProperty('padding', Math.max(0, Number(scfg.padding) || 0) + 'px', 'important');
           logo.style.borderRadius = scfg.shape === 'circle' ? '50%' : scfg.shape === 'rounded' ? (Math.max(0, Number(scfg.radius) || 0) + 'px') : '0px';
-          logo.style.background = scfg.background === 'solid' ? (scfg.backgroundColor || '#ffffff') : 'transparent';
-          logo.style.objectFit = 'contain';
+          logo.style.setProperty('background', scfg.background === 'solid' ? (scfg.backgroundColor || '#ffffff') : 'transparent', 'important');
+          logo.style.setProperty('object-fit', 'contain', 'important');
         }
+        var bootTitleEl = l.querySelector('[data-sari-boot-title]');
+        if (bootTitleEl && Number(sp.titleSize) > 0) bootTitleEl.style.setProperty('font-size', Number(sp.titleSize) + 'px', 'important');
+        var bootMsgEl = l.querySelector('[data-sari-boot-message]');
+        if (bootMsgEl && Number(sp.textSize) > 0) bootMsgEl.style.setProperty('font-size', Number(sp.textSize) + 'px', 'important');
         if (logo && bootLogoSrc && sp.showLogo !== false) { logo.src = bootLogoSrc; logo.classList.remove('hidden'); }
         var anim = sp.animation || 'grid';
         l.setAttribute('data-splash-animation', anim);

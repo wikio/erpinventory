@@ -33,10 +33,12 @@ class SariApp {
   }
 
   splashConfigOf(settings = {}) {
-    const defaults={showLogo:true,title:'',subtitle:'',animation:'grid',transition:'fade',durationMs:450};
+    const defaults={showLogo:true,title:'',subtitle:'',animation:'grid',transition:'fade',durationMs:450,titleSize:0,textSize:0};
     const c=settings.splashConfig||{};
     const durationMs=Math.max(0,Math.min(2000,Number(c.durationMs ?? defaults.durationMs)||0));
-    return {...defaults,...c,durationMs};
+    const titleSize=Math.max(0,Math.min(240,Number(c.titleSize)||0));
+    const textSize=Math.max(0,Math.min(96,Number(c.textSize)||0));
+    return {...defaults,...c,durationMs,titleSize,textSize};
   }
 
   loginConfigOf(settings = {}) {
@@ -63,8 +65,10 @@ class SariApp {
     const animMarkup=sp.animation==='spinner'?anim.spinner:sp.animation==='bars'?anim.bars:sp.animation==='dots'?anim.dots:sp.animation==='orbit'?anim.orbit:(sp.animation==='grid'||sp.animation==='grid-wave')?anim.grid:'';
     const logoUrl=sp.showLogo===false?'':(cached.splashLogo||cached.loginLogo||cached.siteLogo||'');
     const sc=this.logoConfigOf(cached).splash;
-    const logoStyle=`width:${Math.max(8,Number(sc.width)||96)}px;height:${Math.max(8,Number(sc.height)||96)}px;object-fit:contain;padding:${Math.max(0,Number(sc.padding)||0)}px;border-radius:${this.logoRadiusCss(sc)};background:${sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent'}`;
-    return `<div class="sari-boot-title" data-sari-boot-title>${SariUtils.escapeHtml(titleText)}</div><div class="sari-grid-loader-wrap" role="status" aria-live="polite">${logoUrl?`<img class="sari-boot-logo" data-sari-boot-logo src="${SariUtils.escapeHtml(logoUrl)}" style="${logoStyle}" alt="Logo">`:''}${animMarkup}<p data-sari-boot-message>${SariUtils.escapeHtml(sp.subtitle||`${message}…`)}</p></div>`;
+    const logoStyle=`width:${Math.max(8,Number(sc.width)||96)}px!important;height:${Math.max(8,Number(sc.height)||96)}px!important;max-width:none!important;min-width:0!important;min-height:0!important;object-fit:contain;padding:${Math.max(0,Number(sc.padding)||0)}px;border-radius:${this.logoRadiusCss(sc)};background:${sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent'}`;
+    const titleStyle=sp.titleSize>0?` style="font-size:${sp.titleSize}px!important"`:'';
+    const textStyle=sp.textSize>0?` style="font-size:${sp.textSize}px!important"`:'';
+    return `<div class="sari-boot-title" data-sari-boot-title${titleStyle}>${SariUtils.escapeHtml(titleText)}</div><div class="sari-grid-loader-wrap" role="status" aria-live="polite">${logoUrl?`<img class="sari-boot-logo" data-sari-boot-logo src="${SariUtils.escapeHtml(logoUrl)}" style="${logoStyle}" alt="Logo">`:''}${animMarkup}<p data-sari-boot-message${textStyle}>${SariUtils.escapeHtml(sp.subtitle||`${message}…`)}</p></div>`;
   }
 
   showBootLoader(reason='unspecified') {
@@ -207,18 +211,18 @@ class SariApp {
       img.src=ctxLogo;img.classList.toggle('hidden',!ctxLogo);
       const cfg=img.id==='sari-login-logo'?lc.login:lc.header;
       const w=Math.max(8,Number(cfg.width)||28),h=Math.max(8,Number(cfg.height)||28);
-      img.style.width=`${w}px`;img.style.height=`${h}px`;img.style.objectFit='contain';img.style.maxWidth='none';
+      img.style.setProperty('width',`${w}px`,'important');img.style.setProperty('height',`${h}px`,'important');img.style.setProperty('object-fit','contain','important');img.style.setProperty('max-width','none','important');img.style.setProperty('min-width','0','important');img.style.setProperty('min-height','0','important');
       const box=img.parentElement;
       if(box){
-        box.style.width='fit-content';box.style.height='fit-content';box.style.minWidth='0';box.style.minHeight='0';
+        box.style.setProperty('width','fit-content','important');box.style.setProperty('height','fit-content','important');box.style.setProperty('min-width','0','important');box.style.setProperty('min-height','0','important');
         box.style.borderRadius=cfg.shape==='circle'?'50%':cfg.shape==='rounded'?`${Math.max(0,Number(cfg.radius)||0)}px`:'0px';
-        box.style.padding=`${Math.max(0,Number(cfg.padding)||0)}px`;
-        box.style.background=cfg.background==='solid'?(cfg.backgroundColor||'#009cc5'):'transparent';
-        box.style.backgroundColor=cfg.background==='solid'?(cfg.backgroundColor||'#009cc5'):'transparent';
+        box.style.setProperty('padding',`${Math.max(0,Number(cfg.padding)||0)}px`,'important');
+        box.style.setProperty('background',cfg.background==='solid'?(cfg.backgroundColor||'#009cc5'):'transparent','important');
+        box.style.setProperty('background-color',cfg.background==='solid'?(cfg.backgroundColor||'#009cc5'):'transparent','important');
         box.style.borderWidth=cfg.background==='solid'?'2px':'0px';
         box.style.borderColor='transparent';box.style.boxShadow='none';
         const fb=box.querySelector('[data-sari-default-logo]');
-        if(fb){fb.style.width=`${w}px`;fb.style.height=`${h}px`;fb.classList.toggle('hidden',Boolean(ctxLogo));}
+        if(fb){fb.style.setProperty('width',`${w}px`,'important');fb.style.setProperty('height',`${h}px`,'important');fb.classList.toggle('hidden',Boolean(ctxLogo));}
       }
     });
     document.querySelectorAll('[data-sari-default-logo]').forEach(fallback=>{if(!fallback.closest('[data-sari-site-logo]')&&fallback.parentElement?.querySelector('[data-sari-site-logo]')===null)fallback.classList.toggle('hidden',Boolean(logo));});
@@ -255,16 +259,16 @@ class SariApp {
       bootLoader.setAttribute('data-splash-animation',sp.animation||'grid');
       bootLoader.style.setProperty('--splash-duration',`${sp.durationMs}ms`);
       const bootTitle=bootLoader.querySelector('[data-sari-boot-title]');
-      if(bootTitle)bootTitle.textContent=sp.title||companyName;
+      if(bootTitle){bootTitle.textContent=sp.title||companyName;if(sp.titleSize>0)bootTitle.style.setProperty('font-size',`${sp.titleSize}px`,'important');else bootTitle.style.removeProperty('font-size');}
       const bootMessage=bootLoader.querySelector('[data-sari-boot-message]');
-      if(bootMessage&&sp.subtitle)bootMessage.textContent=sp.subtitle;
+      if(bootMessage){if(sp.subtitle)bootMessage.textContent=sp.subtitle;if(sp.textSize>0)bootMessage.style.setProperty('font-size',`${sp.textSize}px`,'important');else bootMessage.style.removeProperty('font-size');}
       const bootLogo=bootLoader.querySelector('[data-sari-boot-logo]');
       if(bootLogo){
         const bootSrc=splashLogoValue||loginLogoValue||logo;
         const sc=lc.splash||{};
-        bootLogo.style.width=`${Math.max(8,Number(sc.width)||96)}px`;bootLogo.style.height=`${Math.max(8,Number(sc.height)||96)}px`;
-        bootLogo.style.padding=`${Math.max(0,Number(sc.padding)||0)}px`;bootLogo.style.borderRadius=this.logoRadiusCss(sc);
-        bootLogo.style.background=sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent';bootLogo.style.backgroundColor=sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent';
+        bootLogo.style.setProperty('width',`${Math.max(8,Number(sc.width)||96)}px`,'important');bootLogo.style.setProperty('height',`${Math.max(8,Number(sc.height)||96)}px`,'important');bootLogo.style.setProperty('max-width','none','important');bootLogo.style.setProperty('min-width','0','important');bootLogo.style.setProperty('min-height','0','important');
+        bootLogo.style.setProperty('padding',`${Math.max(0,Number(sc.padding)||0)}px`,'important');bootLogo.style.borderRadius=this.logoRadiusCss(sc);
+        bootLogo.style.setProperty('background',sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent','important');bootLogo.style.setProperty('background-color',sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent','important');
         if(bootSrc&&sp.showLogo!==false){bootLogo.src=bootSrc;bootLogo.classList.remove('hidden');}else bootLogo.classList.add('hidden');
       }
       bootLoader.querySelectorAll('[data-splash-anim]').forEach(el=>el.classList.toggle('hidden',el.getAttribute('data-splash-anim')!==(sp.animation||'grid')));

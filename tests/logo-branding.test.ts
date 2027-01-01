@@ -127,7 +127,7 @@ describe('per-space logos and login logo animation wiring', () => {
     const app = read('js/app.js');
     expect(app).toContain('loginLogoValue');
     expect(app).toContain('splashLogoValue');
-    expect(app).toContain("box.style.width='fit-content'");
+    expect(app).toContain("setProperty('width','fit-content','important')");
     expect(app).toContain('logo-anim-');
     const settings = read('js/modules/settings.js');
     expect(settings).toContain("this.logoUploader('loginLogo','logo-login-preview'");

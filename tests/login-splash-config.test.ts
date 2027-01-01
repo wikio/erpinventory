@@ -52,10 +52,12 @@ describe('splash (loading page) configuration', () => {
       'splash-show-logo': { checked: false },
       'splash-animation': { value: 'spinner' },
       'splash-transition': { value: 'zoom' },
-      'splash-duration': { value: '900' }
+      'splash-duration': { value: '900' },
+      'splash-title-size': { value: '72' },
+      'splash-text-size': { value: '20' }
     });
     await mod.saveSplashConfig();
-    expect(saved[0].splashConfig).toEqual({ showLogo: false, title: 'Ma Société', subtitle: 'Bienvenue…', animation: 'spinner', transition: 'zoom', durationMs: 900 });
+    expect(saved[0].splashConfig).toEqual({ showLogo: false, title: 'Ma Société', subtitle: 'Bienvenue…', animation: 'spinner', transition: 'zoom', durationMs: 900, titleSize: 72, textSize: 20 });
   });
 
   it('wiring: inline first-paint script, loader variants, exit transitions, applyBranding', () => {
@@ -74,5 +76,22 @@ describe('splash (loading page) configuration', () => {
     expect(css).toContain('#sari-boot-loader:before{content:none!important}');
     expect(css).toContain('.sari-boot-spinner');
     expect(css).toContain('[data-splash-animation="pulse-logo"]');
+  });
+});
+describe('forced logo dimensions (CSS !important conflict removed)', () => {
+  it('topbar logo shell/img/svg no longer impose !important sizes', () => {
+    const css = read('css/styles.css');
+    expect(css).not.toContain('width:1.9rem!important');
+    expect(css).not.toContain('width:2.5rem!important');
+    expect(css).not.toContain('width:1.25rem!important');
+  });
+
+  it('applyBranding and first-paint script force configured sizes with !important', () => {
+    const app = read('js/app.js');
+    expect(app).toContain("setProperty('width',`${w}px`,'important')");
+    expect(app).toContain("setProperty('font-size',`${sp.titleSize}px`,'important')");
+    const index = read('index.html');
+    expect(index).toContain("setProperty('width', Math.max(8, Number(scfg.width) || 96) + 'px', 'important')");
+    expect(index).toContain("Number(sp.titleSize)");
   });
 });
