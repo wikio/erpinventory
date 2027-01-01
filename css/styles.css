@@ -906,3 +906,32 @@ body{font-size:max(14px,1rem)}label,.doc-label{font-size:max(14px,.8125rem)}.sar
 #sari-boot-loader[data-splash-animation="pulse-logo"] .sari-boot-logo{animation:sariBootPulseLogo 1.6s ease-in-out infinite}
 @keyframes sariBootPulseLogo{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
 @media (prefers-reduced-motion:reduce){.sari-boot-spinner,.sari-boot-bars span,#sari-boot-loader[data-splash-animation="pulse-logo"] .sari-boot-logo{animation:none}}
+
+/* Splash: more animations + transitions; login logo entrance animations. */
+#sari-boot-loader{transition:opacity var(--splash-duration,450ms) ease,transform var(--splash-duration,450ms) ease,filter var(--splash-duration,450ms) ease,clip-path var(--splash-duration,450ms) ease}
+#sari-boot-loader.sari-boot-exit-flip{opacity:0;transform:perspective(700px) rotateX(14deg) scale(.97)}
+#sari-boot-loader.sari-boot-exit-blur{opacity:0;filter:blur(10px);transform:scale(1.04)}
+#sari-boot-loader.sari-boot-exit-wipe{opacity:0;clip-path:inset(0 0 100% 0)}
+.sari-boot-dots{display:flex;gap:.55rem}
+.sari-boot-dots span{width:.85rem;height:.85rem;border-radius:50%;background:#ebb51a;animation:sariBootDots 1s ease-in-out infinite}
+.sari-boot-dots span:nth-child(2){animation-delay:.15s}.sari-boot-dots span:nth-child(3){animation-delay:.3s}
+@keyframes sariBootDots{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+.sari-boot-orbit{position:relative;width:64px;height:64px;animation:sariBootSpin 2.6s linear infinite}
+.sari-boot-orbit span{position:absolute;top:50%;left:50%;width:.7rem;height:.7rem;margin:-.35rem;border-radius:50%;background:#ebb51a}
+.sari-boot-orbit span:nth-child(1){transform:rotate(0deg) translateY(-26px)}
+.sari-boot-orbit span:nth-child(2){transform:rotate(60deg) translateY(-26px)}
+.sari-boot-orbit span:nth-child(3){transform:rotate(120deg) translateY(-26px)}
+.sari-boot-orbit span:nth-child(4){transform:rotate(180deg) translateY(-26px)}
+.sari-boot-orbit span:nth-child(5){transform:rotate(240deg) translateY(-26px)}
+.sari-boot-orbit span:nth-child(6){transform:rotate(300deg) translateY(-26px)}
+#sari-boot-loader[data-splash-animation="grid-wave"] .sari-grid-loader span{animation:sariGridWave 1.15s calc(var(--grid-index,0)*.09s) infinite ease-in-out}
+@keyframes sariGridWave{0%,100%{transform:scale(.75);opacity:.55}50%{transform:scale(1.15);opacity:1}}
+@keyframes logoFadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes logoZoomIn{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
+@keyframes logoDropIn{from{opacity:0;transform:translateY(-24px)}to{opacity:1;transform:none}}
+@keyframes logoPulseSoft{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+#login-logo-box.logo-anim-fade-up{animation:logoFadeUp .6s ease both}
+#login-logo-box.logo-anim-zoom{animation:logoZoomIn .55s ease both}
+#login-logo-box.logo-anim-drop{animation:logoDropIn .55s cubic-bezier(.34,1.56,.64,1) both}
+#login-logo-box.logo-anim-pulse{animation:logoPulseSoft 2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.sari-boot-dots span,.sari-boot-orbit,#login-logo-box.logo-anim-fade-up,#login-logo-box.logo-anim-zoom,#login-logo-box.logo-anim-drop,#login-logo-box.logo-anim-pulse{animation:none}}

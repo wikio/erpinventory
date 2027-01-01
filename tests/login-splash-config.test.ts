@@ -40,7 +40,7 @@ describe('login page alignment/visibility configuration', () => {
     });
     await mod.saveLoginConfig();
     expect(saved.length).toBe(1);
-    expect(saved[0].loginConfig).toEqual({ logoAlign: 'center', nameAlign: 'end', showCountry: false, showCompanyName: true, showCompanySubtitle: false });
+    expect(saved[0].loginConfig).toEqual({ logoAlign: 'center', nameAlign: 'end', showCountry: false, showCompanyName: true, showCompanySubtitle: false, logoAnimation: 'none' });
   });
 });
 

@@ -832,7 +832,7 @@ const SettingsModule = {
     if(tab==='barcodeLabels'){const cfg=this.state.barcodeLabelSettings||{};const toggles=[['showProductName','Nom produit'],['showSku','SKU'],['showCategory','Catégorie'],['showLot','Lot'],['showExpiry','Péremption'],['showCertification','Certification'],['showWarehouse','Dépôt'],['showPrice','Prix'],['showOrigin','Origine'],['showBarcode','Code-barres'],['showQr','QR code'],['includeHash','Clé hashée dans le QR']];const pattern=cfg.qrPattern||'http://sari-systeme.com/verification/{code}/{hash}';const preview=SariUtils.buildVerificationUrl(pattern,{code:'SARI-PRO03-00001',sku:'PRO03',barcode:'3614271000101',hash:'A1B2C3',numericId:9});return `<form onsubmit="SettingsModule.saveBarcodeSettings(event)" class="sari-tile p-6"><header class="border-b pb-4"><h3 class="font-extrabold text-lg">Configuration de l’étiquette code-barres</h3><p class="text-xs text-slate-500">Choisissez les informations visibles et le contenu de vérification QR.</p></header><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-5">${toggles.map(([field,label])=>`<label class="flex items-center justify-between p-3 border rounded-xl"><span>${label}</span><input type="checkbox" id="barcode-${field}" ${cfg[field]?'checked':''}></label>`).join('')}</div><label class="doc-label mt-4">Nom de configuration<input id="barcode-config-name" class="doc-input" value="${SariUtils.escapeHtml(cfg.name||i18n.t('standardProductLabel','Étiquette produit standard'))}"></label><div class="mt-5 p-4 border rounded-xl bg-slate-50 dark:bg-slate-800"><b>Contenu QR — modèle d’URL configurable</b><p class="text-xs text-slate-500">${i18n.t('barcodeDescription','Utilisez les variables {code} (référence), {sku}, {barcode}, {hash} (clé hashée) et {id}. La clé hashée n’est ajoutée que si l’option « Clé hashée dans le QR » est cochée.')}</p><input id="barcode-qr-pattern" class="doc-input mt-2 font-mono-tech" value="${SariUtils.escapeHtml(pattern)}" oninput="SettingsModule.previewQrPattern(this.value)"><p class="text-[10px] text-slate-400 mt-1">Aperçu : <code id="barcode-qr-preview">${SariUtils.escapeHtml(preview)}</code></p></div><button class="sari-btn px-5 py-2 mt-5 bg-sari-blue text-white">Enregistrer la configuration</button></form>`;}
 
     if (tab === 'branding') {
-      return `<div class="grid md:grid-cols-2 gap-5"><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('applicationLogo','Logo de l’application')}</h3><p class="text-xs text-slate-500">Utilisé dans l’en-tête et l’espace collaborateur.</p>${this.logoUploader('siteLogo','logo-site-preview',s.siteLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('financialDocumentsLogo','Logo des documents financiers')}</h3><p class="text-xs text-slate-500">${i18n.t('financialLogoDescription','Logo indépendant pour les factures, devis, commandes et bons de livraison. Utilisé dans l’en-tête et l’espace collaborateur.')}</p>${this.logoUploader('documentLogo','logo-document-preview',s.documentLogo)}</section></div>${this.logoConfigSections()}${this.loginSplashSections()}`;
+      return `<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-5"><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('applicationLogo','Logo de l’application')}</h3><p class="text-xs text-slate-500">Utilisé dans l’en-tête du site${i18n.t('logoHeaderFallbackNote',' (et en repli pour la connexion et le chargement).')}</p>${this.logoUploader('siteLogo','logo-site-preview',s.siteLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('financialDocumentsLogo','Logo des documents financiers')}</h3><p class="text-xs text-slate-500">${i18n.t('financialLogoDescription','Logo indépendant pour les factures, devis, commandes et bons de livraison. Utilisé dans l’en-tête et l’espace collaborateur.')}</p>${this.logoUploader('documentLogo','logo-document-preview',s.documentLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('loginLogoTitle','Logo de la page de connexion')}</h3><p class="text-xs text-slate-500">${i18n.t('loginLogoHelp','Logo propre à la page de connexion. À défaut, le logo d’en-tête est utilisé.')}</p>${this.logoUploader('loginLogo','logo-login-preview',s.loginLogo)}</section><section class="sari-tile p-6"><h3 class="font-extrabold text-lg">${i18n.t('splashLogoTitle','Logo de l’écran de chargement')}</h3><p class="text-xs text-slate-500">${i18n.t('splashLogoHelp','Logo propre à l’écran de chargement. À défaut : logo de connexion, puis logo d’en-tête.')}</p>${this.logoUploader('splashLogo','logo-splash-preview',s.splashLogo)}</section></div>${this.logoConfigSections()}${this.loginSplashSections()}`;
     }
 
     if (tab === 'financeAdmin') {
@@ -1185,8 +1185,8 @@ const SettingsModule = {
     return `<div class="logo-drop-zone mt-5" ondragover="event.preventDefault();this.classList.add('dragging')" ondragleave="this.classList.remove('dragging')" ondrop="SettingsModule.dropLogo(event,'${field}','${previewId}')"><img id="${previewId}" src="${value||'/assets/sari-logo.svg'}" class="h-28 max-w-full mx-auto object-contain" alt="Aperçu logo"><p class="text-xs font-bold mt-3">${i18n.t('dragImageHere','Glissez une image ici')}</p><p class="text-[10px] text-slate-400">PNG, JPEG, WEBP ou SVG • 2 Mo max.</p><label class="sari-btn px-4 py-2 mt-3 bg-sari-blue text-white text-xs cursor-pointer">Choisir un fichier<input type="file" accept="image/*" class="hidden" onchange="SettingsModule.selectLogo(this.files[0],'${field}','${previewId}')"></label>${value?`<button onclick="SettingsModule.removeLogo('${field}')" class="doc-action text-red-600 block mx-auto mt-2">Supprimer le logo</button>`:''}</div>`;
   },
   dropLogo(event,field,previewId){event.preventDefault();event.currentTarget.classList.remove('dragging');this.selectLogo(event.dataTransfer.files[0],field,previewId);},
-  selectLogo(file,field,previewId){if(!file||!file.type.startsWith('image/'))return app.showToast('Sélectionnez une image valide.','error');if(file.size>2*1024*1024)return app.showToast('Le logo ne doit pas dépasser 2 Mo.','error');const reader=new FileReader();reader.onload=async()=>{document.getElementById(previewId).src=reader.result;this.state.settings[field]=reader.result;await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);app.showToast('Logo enregistré.','success');};reader.readAsDataURL(file);},
-  async removeLogo(field){this.state.settings[field]='';await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);this.render();},
+  selectLogo(file,field,previewId){if(!file||!file.type.startsWith('image/'))return app.showToast('Sélectionnez une image valide.','error');if(file.size>2*1024*1024)return app.showToast('Le logo ne doit pas dépasser 2 Mo.','error');const reader=new FileReader();reader.onload=async()=>{document.getElementById(previewId).src=reader.result;this.state.settings[field]=reader.result;delete this.state.settings[`${field}Original`];await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);app.showToast('Logo enregistré.','success');};reader.readAsDataURL(file);},
+  async removeLogo(field){this.state.settings[field]='';delete this.state.settings[`${field}Original`];await sariDB.save('settings',this.state.settings);this.applyBranding(this.state.settings);this.render();},
   applyBranding(settings=this.state.settings){window.app?.applyBranding?.(settings);},
   loginConfig() {
     const defaults = { logoAlign: 'start', showCountry: true, nameAlign: 'start', showCompanyName: true, showCompanySubtitle: true };
@@ -1205,6 +1205,7 @@ const SettingsModule = {
       <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-3 mt-4">
         <label class="doc-label">${i18n.t('logoAlignWord', 'Alignement du logo')}<select id="logo-login-align" class="doc-input mt-1">${alignOpts(lg.logoAlign)}</select></label>
         <label class="doc-label">${i18n.t('nameAlignWord', 'Alignement du nom et de la description')}<select id="logo-login-name-align" class="doc-input mt-1">${alignOpts(lg.nameAlign)}</select></label>
+        <label class="doc-label">${i18n.t('loginLogoAnimationWord', 'Animation d’entrée du logo')}<select id="logo-login-animation" class="doc-input mt-1"><option value="none" ${!lg.logoAnimation || lg.logoAnimation === 'none' ? 'selected' : ''}>${i18n.t('logoAnimNone', 'Aucune')}</option><option value="fade-up" ${lg.logoAnimation === 'fade-up' ? 'selected' : ''}>${i18n.t('logoAnimFadeUp', 'Fondu montant')}</option><option value="zoom" ${lg.logoAnimation === 'zoom' ? 'selected' : ''}>${i18n.t('logoAnimZoom', 'Zoom')}</option><option value="drop" ${lg.logoAnimation === 'drop' ? 'selected' : ''}>${i18n.t('logoAnimDrop', 'Chute')}</option><option value="pulse" ${lg.logoAnimation === 'pulse' ? 'selected' : ''}>${i18n.t('logoAnimPulse', 'Pulsation')}</option></select></label>
         <div class="space-y-2 pt-5">
           ${check('logo-login-show-country', i18n.t('showCountryWord', 'Afficher le pays (badge)'), lg.showCountry !== false)}
           ${check('logo-login-show-name', i18n.t('showCompanyNameWord', 'Afficher le nom de l’entreprise'), lg.showCompanyName !== false)}
@@ -1225,12 +1226,12 @@ const SettingsModule = {
           <option value="grid" ${sp.animation === 'grid' ? 'selected' : ''}>${i18n.t('animGrid', 'Grille 3×3')}</option>
           <option value="spinner" ${sp.animation === 'spinner' ? 'selected' : ''}>${i18n.t('animSpinner', 'Anneau tournant')}</option>
           <option value="bars" ${sp.animation === 'bars' ? 'selected' : ''}>${i18n.t('animBars', 'Barres')}</option>
-          <option value="pulse-logo" ${sp.animation === 'pulse-logo' ? 'selected' : ''}>${i18n.t('animPulseLogo', 'Logo pulsant')}</option>
+          <option value="pulse-logo" ${sp.animation === 'pulse-logo' ? 'selected' : ''}>${i18n.t('animPulseLogo', 'Logo pulsant')}</option><option value="dots" ${sp.animation === 'dots' ? 'selected' : ''}>${i18n.t('animDots', 'Points rebondissants')}</option><option value="orbit" ${sp.animation === 'orbit' ? 'selected' : ''}>${i18n.t('animOrbit', 'Points en orbite')}</option><option value="grid-wave" ${sp.animation === 'grid-wave' ? 'selected' : ''}>${i18n.t('animGridWave', 'Grille ondulation')}</option>
           <option value="none" ${sp.animation === 'none' ? 'selected' : ''}>${i18n.t('animNone', 'Aucune')}</option></select></label>
         <label class="doc-label">${i18n.t('splashTransitionWord', 'Transition de sortie')}<select id="splash-transition" class="doc-input mt-1">
           <option value="fade" ${sp.transition === 'fade' ? 'selected' : ''}>${i18n.t('transFade', 'Fondu')}</option>
           <option value="zoom" ${sp.transition === 'zoom' ? 'selected' : ''}>${i18n.t('transZoom', 'Zoom')}</option>
-          <option value="slide" ${sp.transition === 'slide' ? 'selected' : ''}>${i18n.t('transSlide', 'Glissement vertical')}</option>
+          <option value="slide" ${sp.transition === 'slide' ? 'selected' : ''}>${i18n.t('transSlide', 'Glissement vertical')}</option><option value="flip" ${sp.transition === 'flip' ? 'selected' : ''}>${i18n.t('transFlip', 'Rotation 3D')}</option><option value="blur" ${sp.transition === 'blur' ? 'selected' : ''}>${i18n.t('transBlur', 'Flou')}</option><option value="wipe" ${sp.transition === 'wipe' ? 'selected' : ''}>${i18n.t('transWipe', 'Balayage vertical')}</option>
           <option value="none" ${sp.transition === 'none' ? 'selected' : ''}>${i18n.t('transNone', 'Aucune (instantanée)')}</option></select></label>
         <label class="doc-label">${i18n.t('splashDurationWord', 'Durée de la transition (ms)')}<input type="number" min="0" max="2000" step="50" id="splash-duration" value="${sp.durationMs ?? 450}" class="doc-input mt-1"></label>
       </div>
@@ -1246,7 +1247,8 @@ const SettingsModule = {
       nameAlign: ['start', 'center', 'end'].includes(val('logo-login-name-align')) ? val('logo-login-name-align') : cur.nameAlign,
       showCountry: chk('logo-login-show-country', cur.showCountry !== false),
       showCompanyName: chk('logo-login-show-name', cur.showCompanyName !== false),
-      showCompanySubtitle: chk('logo-login-show-subtitle', cur.showCompanySubtitle !== false)
+      showCompanySubtitle: chk('logo-login-show-subtitle', cur.showCompanySubtitle !== false),
+      logoAnimation: ['none', 'fade-up', 'zoom', 'drop', 'pulse'].includes(val('logo-login-animation')) ? val('logo-login-animation') : (cur.logoAnimation || 'none')
     };
     await sariDB.save('settings', this.state.settings);
     this.applyBranding(this.state.settings);
@@ -1256,8 +1258,8 @@ const SettingsModule = {
     const cur = this.splashConfig();
     const val = (id) => document.getElementById(id)?.value ?? '';
     const chk = (id, fallback) => { const el = document.getElementById(id); return el ? Boolean(el.checked) : fallback; };
-    const animations = ['grid', 'spinner', 'bars', 'pulse-logo', 'none'];
-    const transitions = ['fade', 'zoom', 'slide', 'none'];
+    const animations = ['grid', 'spinner', 'bars', 'pulse-logo', 'dots', 'orbit', 'grid-wave', 'none'];
+    const transitions = ['fade', 'zoom', 'slide', 'flip', 'blur', 'wipe', 'none'];
     this.state.settings.splashConfig = {
       showLogo: chk('splash-show-logo', cur.showLogo !== false),
       title: String(document.getElementById('splash-title') ? val('splash-title') : cur.title || '').trim(),
@@ -1310,16 +1312,25 @@ const SettingsModule = {
       <h3 class="font-extrabold text-lg">${i18n.t('logoColorReplaceTitle', 'Remplacement de couleur (ALPHA)')}</h3>
       <p class="text-xs text-slate-500 mt-1">${i18n.t('logoColorReplaceHelp', 'Remplace une couleur du logo (ex. le blanc) par du transparent ou une autre couleur, avec canal alpha réglable. Le traitement part toujours du logo original conservé, sans perte cumulative.')}</p>
       <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
-        <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="logo-repl-enabled" ${repl.enabled ? 'checked' : ''} class="w-4 h-4 accent-[#009cc5]">${i18n.t('replEnabled', 'Activer le remplacement')}</label>
+        <label class="doc-label">${i18n.t('replTargetWord', 'Logo concerné')}<select id="logo-repl-target" class="doc-input mt-1"><option value="header" ${repl.target === 'header' || !repl.target ? 'selected' : ''}>${i18n.t('replTargetHeader', 'En-tête')}</option><option value="login" ${repl.target === 'login' ? 'selected' : ''}>${i18n.t('replTargetLogin', 'Page de connexion')}</option><option value="splash" ${repl.target === 'splash' ? 'selected' : ''}>${i18n.t('replTargetSplash', 'Écran de chargement')}</option></select></label>
+        <label class="flex items-center gap-2 text-sm font-bold pt-5"><input type="checkbox" id="logo-repl-enabled" ${repl.enabled ? 'checked' : ''} class="w-4 h-4 accent-[#009cc5]">${i18n.t('replEnabled', 'Activer le remplacement')}</label>
         <label class="doc-label">${i18n.t('replSourceColor', 'Couleur à remplacer')}<input type="color" id="logo-repl-source" value="${SariUtils.escapeHtml(repl.source || '#ffffff')}" class="doc-input mt-1 h-10"></label>
         <label class="doc-label">${i18n.t('replTolerance', 'Tolérance')}<input type="number" id="logo-repl-tolerance" min="0" max="255" value="${repl.tolerance ?? 28}" class="doc-input mt-1"></label>
         <label class="doc-label">${i18n.t('replReplacementColor', 'Couleur de remplacement')}<input type="color" id="logo-repl-color" value="${SariUtils.escapeHtml(repl.replacement || '#000000')}" class="doc-input mt-1 h-10"></label>
         <label class="doc-label">${i18n.t('replAlpha', 'Alpha de remplacement (0 = transparent)')}<input type="range" min="0" max="100" id="logo-repl-alpha" value="${Math.round((Number(repl.alpha) || 0) * 100)}" class="w-full mt-2" oninput="document.getElementById('logo-repl-alpha-val').textContent=this.value+'%'"><div class="text-xs font-mono-tech" id="logo-repl-alpha-val">${Math.round((Number(repl.alpha) || 0) * 100)}%</div></label>
       </div>
+      <h4 class="font-bold text-sm mt-5">${i18n.t('recolorTitle', 'Recoloration du vecteur restant (après suppression de la couleur)')}</h4>
+      <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-3 mt-3">
+        <label class="doc-label">${i18n.t('recolorModeWord', 'Mode')}<select id="logo-recolor-mode" class="doc-input mt-1"><option value="none" ${!repl.recolorMode || repl.recolorMode === 'none' ? 'selected' : ''}>${i18n.t('recolorNone', 'Aucune (conserver les couleurs)')}</option><option value="solid" ${repl.recolorMode === 'solid' ? 'selected' : ''}>${i18n.t('recolorSolid', 'Couleur unie')}</option><option value="gradient" ${repl.recolorMode === 'gradient' ? 'selected' : ''}>${i18n.t('recolorGradient', 'Dégradé')}</option><option value="pattern" ${repl.recolorMode === 'pattern' ? 'selected' : ''}>${i18n.t('recolorPattern', 'Motif')}</option></select></label>
+        <label class="doc-label">${i18n.t('recolorSolidColor', 'Couleur unie / motif (couleur A)')}<input type="color" id="logo-recolor-solid" value="${SariUtils.escapeHtml(repl.recolorSolid || '#009cc5')}" class="doc-input mt-1 h-10"></label>
+        <label class="doc-label">${i18n.t('gradFromWord', 'Dégradé : couleur de départ / motif (couleur B)')}<input type="color" id="logo-grad-from" value="${SariUtils.escapeHtml(repl.gradFrom || '#009cc5')}" class="doc-input mt-1 h-10"></label>
+        <label class="doc-label">${i18n.t('gradToWord', 'Dégradé : couleur de fin')}<input type="color" id="logo-grad-to" value="${SariUtils.escapeHtml(repl.gradTo || '#ebb51a')}" class="doc-input mt-1 h-10"></label>
+        <label class="doc-label">${i18n.t('patternWord', 'Motif')}<select id="logo-pattern" class="doc-input mt-1"><option value="dots" ${repl.pattern === 'dots' ? 'selected' : ''}>${i18n.t('patternDots', 'Points')}</option><option value="stripesV" ${repl.pattern === 'stripesV' ? 'selected' : ''}>${i18n.t('patternStripesV', 'Rayures verticales')}</option><option value="stripesH" ${repl.pattern === 'stripesH' ? 'selected' : ''}>${i18n.t('patternStripesH', 'Rayures horizontales')}</option><option value="checker" ${repl.pattern === 'checker' ? 'selected' : ''}>${i18n.t('patternChecker', 'Damier')}</option><option value="diagonal" ${repl.pattern === 'diagonal' ? 'selected' : ''}>${i18n.t('patternDiagonal', 'Diagonales')}</option><option value="grid" ${repl.pattern === 'grid' ? 'selected' : ''}>${i18n.t('patternGrid', 'Grille')}</option></select></label>
+      </div>
       <div class="flex flex-wrap gap-2 mt-4">
         <button onclick="SettingsModule.applyLogoColorReplace()" class="sari-btn px-4 py-2 bg-sari-amber text-slate-900 text-xs"><i data-lucide="wand-sparkles" class="w-4 h-4"></i>${i18n.t('applyColorReplace', 'Appliquer au logo')}</button>
         <button onclick="const a=document.getElementById('logo-repl-color'),b=document.getElementById('logo-repl-alpha');if(b){b.value=0;b.dispatchEvent(new Event('input'));}const v=document.getElementById('logo-repl-alpha-val');if(v)v.textContent='0%';" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs">${i18n.t('replTransparentPreset', 'Préréglage : transparent')}</button>
-        ${s.siteLogoOriginal ? `<button onclick="SettingsModule.restoreLogoOriginal()" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>${i18n.t('restoreOriginalLogo', 'Restaurer le logo original')}</button>` : ''}
+        ${(s.siteLogoOriginal || s.loginLogoOriginal || s.splashLogoOriginal) ? `<button onclick="SettingsModule.restoreLogoOriginal()" class="sari-btn px-4 py-2 bg-slate-200 dark:bg-slate-700 text-xs"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>${i18n.t('restoreOriginalLogo', 'Restaurer le logo original')}</button>` : ''}
       </div>
     </section>
 
@@ -1343,11 +1354,53 @@ const SettingsModule = {
     };
     const cfg = this.logoConfig();
     const replEl = (id) => document.getElementById(id);
-    this.state.settings.logoConfig = { header: readCtx('header', cfg.header), login: readCtx('login', cfg.login, true), colorReplace: { enabled: Boolean(replEl('logo-repl-enabled')?.checked), source: replEl('logo-repl-source')?.value || cfg.colorReplace.source, tolerance: Math.max(0, Math.min(255, Number(replEl('logo-repl-tolerance')?.value) || 0)), replacement: replEl('logo-repl-color')?.value || cfg.colorReplace.replacement, alpha: Math.max(0, Math.min(100, Number(replEl('logo-repl-alpha')?.value) || 0)) / 100 }, favicon: cfg.favicon !== false };
+    this.state.settings.logoConfig = { header: readCtx('header', cfg.header), login: readCtx('login', cfg.login, true), colorReplace: { enabled: Boolean(replEl('logo-repl-enabled')?.checked), source: replEl('logo-repl-source')?.value || cfg.colorReplace.source, tolerance: Math.max(0, Math.min(255, Number(replEl('logo-repl-tolerance')?.value) || 0)), replacement: replEl('logo-repl-color')?.value || cfg.colorReplace.replacement, alpha: Math.max(0, Math.min(100, Number(replEl('logo-repl-alpha')?.value) || 0)) / 100, target: replEl('logo-repl-target')?.value || cfg.colorReplace.target || 'header', recolorMode: replEl('logo-recolor-mode')?.value || cfg.colorReplace.recolorMode || 'none', recolorSolid: replEl('logo-recolor-solid')?.value || cfg.colorReplace.recolorSolid || '#009cc5', gradFrom: replEl('logo-grad-from')?.value || cfg.colorReplace.gradFrom || '#009cc5', gradTo: replEl('logo-grad-to')?.value || cfg.colorReplace.gradTo || '#ebb51a', pattern: replEl('logo-pattern')?.value || cfg.colorReplace.pattern || 'dots' }, favicon: cfg.favicon !== false };
     await sariDB.save('settings', this.state.settings);
     this.applyBranding(this.state.settings);
     app.showToast(i18n.t('logoConfigSaved', 'Configuration du logo enregistrée.'), 'success');
     this.render();
+  },
+  patternRgb(type, x, y, main, second) {
+    const on = (cond) => (cond ? second : main);
+    switch (type) {
+      case 'stripesV': return on(x % 12 < 6);
+      case 'stripesH': return on(y % 12 < 6);
+      case 'checker': return on((Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0);
+      case 'diagonal': return on((x + y) % 14 < 7);
+      case 'grid': return on(x % 12 < 2 || y % 12 < 2);
+      case 'dots':
+      default: { const dx = (x % 10) - 5; const dy = (y % 10) - 5; return on(Math.sqrt(dx * dx + dy * dy) < 3); }
+    }
+  },
+  recolorLogoData(data, width, height, opts = {}) {
+    const mode = opts.mode || 'none';
+    if (mode === 'none') return 0;
+    const solid = this.hexToRgb(opts.solid || '#009cc5');
+    const from = this.hexToRgb(opts.gradFrom || '#009cc5');
+    const to = this.hexToRgb(opts.gradTo || '#ebb51a');
+    let count = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (!data[i + 3]) continue;
+        let rgb = solid;
+        if (mode === 'gradient') {
+          const t = (x + y) / Math.max(1, width + height);
+          rgb = { r: Math.round(from.r + (to.r - from.r) * t), g: Math.round(from.g + (to.g - from.g) * t), b: Math.round(from.b + (to.b - from.b) * t) };
+        } else if (mode === 'pattern') {
+          rgb = this.patternRgb(opts.pattern || 'dots', x, y, solid, to);
+        }
+        data[i] = rgb.r; data[i + 1] = rgb.g; data[i + 2] = rgb.b;
+        count++;
+      }
+    }
+    return count;
+  },
+  logoFieldForTarget(target) {
+    return target === 'login' ? 'loginLogo' : target === 'splash' ? 'splashLogo' : 'siteLogo';
+  },
+  logoPreviewForTarget(target) {
+    return target === 'login' ? 'logo-login-preview' : target === 'splash' ? 'logo-splash-preview' : 'logo-site-preview';
   },
   hexToRgb(hex) {
     const m = String(hex || '').trim().replace('#', '');
@@ -1370,25 +1423,33 @@ const SettingsModule = {
   },
   async applyLogoColorReplace() {
     const settings = this.state.settings || {};
-    const original = settings.siteLogoOriginal || settings.siteLogo || '';
+    const target = document.getElementById('logo-repl-target')?.value || 'header';
+    const field = this.logoFieldForTarget(target);
+    const originalKey = `${field}Original`;
+    const original = settings[originalKey] || settings[field] || '';
     if (!original) return app.showToast(i18n.t('uploadLogoFirst', 'Téléversez d’abord un logo.'), 'warning');
     if (/data:image\/svg/i.test(original)) return app.showToast(i18n.t('logoRasterOnly', 'Le remplacement de couleur nécessite un logo image (PNG/JPG/WebP), pas un SVG.'), 'warning');
+    const deletionEnabled = Boolean(document.getElementById('logo-repl-enabled')?.checked);
     const source = document.getElementById('logo-repl-source')?.value || '#ffffff';
     const tolerance = Number(document.getElementById('logo-repl-tolerance')?.value) || 0;
     const replacement = document.getElementById('logo-repl-color')?.value || '#000000';
     const alpha = Math.max(0, Math.min(100, Number(document.getElementById('logo-repl-alpha')?.value) || 0)) / 100;
+    const recolor = document.getElementById('logo-recolor-mode')?.value || 'none';
     try {
       const img = await this.loadLogoImage(original);
       const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth || img.width; canvas.height = img.naturalHeight || img.height;
       const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const count = this.processLogoColorData(imageData.data, source, tolerance, replacement, alpha);
+      let count = 0;
+      if (deletionEnabled) count += this.processLogoColorData(imageData.data, source, tolerance, replacement, alpha);
+      if (recolor !== 'none') count += this.recolorLogoData(imageData.data, canvas.width, canvas.height, { mode: recolor, solid: document.getElementById('logo-recolor-solid')?.value || '#009cc5', gradFrom: document.getElementById('logo-grad-from')?.value || '#009cc5', gradTo: document.getElementById('logo-grad-to')?.value || '#ebb51a', pattern: document.getElementById('logo-pattern')?.value || 'dots' });
       ctx.putImageData(imageData, 0, 0);
-      settings.siteLogoOriginal = original; settings.siteLogo = canvas.toDataURL('image/png');
-      settings.logoConfig = this.logoConfig(); settings.logoConfig.colorReplace = { enabled: true, source, tolerance, replacement, alpha };
+      settings[originalKey] = original; settings[field] = canvas.toDataURL('image/png');
+      settings.logoConfig = this.logoConfig();
+      settings.logoConfig.colorReplace = { enabled: deletionEnabled, source, tolerance, replacement, alpha, target, recolorMode: recolor, recolorSolid: document.getElementById('logo-recolor-solid')?.value || '#009cc5', gradFrom: document.getElementById('logo-grad-from')?.value || '#009cc5', gradTo: document.getElementById('logo-grad-to')?.value || '#ebb51a', pattern: document.getElementById('logo-pattern')?.value || 'dots' };
       await sariDB.save('settings', settings);
-      const preview = document.getElementById('logo-site-preview'); if (preview) preview.src = settings.siteLogo;
-      if (settings.faviconDataUrl) await this.generateFavicon({ silent: true }).catch(() => null);
+      const preview = document.getElementById(this.logoPreviewForTarget(target)); if (preview) preview.src = settings[field];
+      if (target === 'header' && settings.faviconDataUrl) await this.generateFavicon({ silent: true }).catch(() => null);
       this.applyBranding(settings);
       app.showToast(`${i18n.t('logoReplacedPixels', 'Pixels remplacés')} : ${count}`, count ? 'success' : 'warning');
       this.render();
@@ -1396,10 +1457,13 @@ const SettingsModule = {
   },
   async restoreLogoOriginal() {
     const settings = this.state.settings || {};
-    if (!settings.siteLogoOriginal) return;
-    settings.siteLogo = settings.siteLogoOriginal;
+    const target = document.getElementById('logo-repl-target')?.value || 'header';
+    const field = this.logoFieldForTarget(target);
+    const originalKey = `${field}Original`;
+    if (!settings[originalKey]) return;
+    settings[field] = settings[originalKey];
     await sariDB.save('settings', settings);
-    if (settings.faviconDataUrl) await this.generateFavicon({ silent: true }).catch(() => null);
+    if (target === 'header' && settings.faviconDataUrl) await this.generateFavicon({ silent: true }).catch(() => null);
     this.applyBranding(settings); app.showToast(i18n.t('logoRestored', 'Logo original restauré.'), 'success');
     this.render();
   },

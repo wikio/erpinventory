@@ -73,6 +73,8 @@
       <div class="sari-grid-loader" data-splash-anim="grid" aria-hidden="true"><span style="--grid-index:0"></span><span style="--grid-index:1"></span><span style="--grid-index:2"></span><span style="--grid-index:3"></span><span style="--grid-index:4"></span><span style="--grid-index:5"></span><span style="--grid-index:6"></span><span style="--grid-index:7"></span><span style="--grid-index:8"></span></div>
       <div class="sari-boot-spinner hidden" data-splash-anim="spinner" aria-hidden="true"></div>
       <div class="sari-boot-bars hidden" data-splash-anim="bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      <div class="sari-boot-dots hidden" data-splash-anim="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="sari-boot-orbit hidden" data-splash-anim="orbit" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
       <p data-sari-boot-message>Ouverture de votre espace SARI…</p>
     </div>
   </div>
@@ -93,7 +95,8 @@
         var m = l.querySelector('[data-sari-boot-message]');
         if (m && sp.subtitle) m.textContent = sp.subtitle;
         var logo = l.querySelector('[data-sari-boot-logo]');
-        if (logo && cached.siteLogo && sp.showLogo !== false) { logo.src = cached.siteLogo; logo.classList.remove('hidden'); }
+        var bootLogoSrc = cached.splashLogo || cached.loginLogo || cached.siteLogo;
+        if (logo && bootLogoSrc && sp.showLogo !== false) { logo.src = bootLogoSrc; logo.classList.remove('hidden'); }
         var anim = sp.animation || 'grid';
         l.setAttribute('data-splash-animation', anim);
         l.querySelectorAll('[data-splash-anim]').forEach(function (el) { el.classList.toggle('hidden', el.getAttribute('data-splash-anim') !== anim); });
