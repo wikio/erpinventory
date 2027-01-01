@@ -138,7 +138,7 @@ const SOURCE_ALIASES = Object.freeze({
   discount_value: ['discountValue', 'value'], effective_date: ['effectiveDate', 'validFrom'], expiration_date: ['expirationDate', 'validTo'],
   lines_json: ['lines'], documents_json: ['documents'], tasks_json: ['tasks'], workflow_history_json: ['workflowHistory'], objectives_json: ['objectives'],
   prerequisites_json: ['prerequisites'], custom_translations_json: ['customTranslations'],
-  sub_type_options_json: ['subTypeOptions'], participant_user_ids_json: ['participantUserIds'],
+  sub_type_options_json: ['subTypeOptions'], designation_i18n_json: ['designationI18n'], participant_user_ids_json: ['participantUserIds'],
   read_by_user_ids_json: ['readBy', 'readByUserIds'], linked_product_ids_json: ['linkedProductIds'],
   linked_sales_ids_json: ['linkedSalesDocumentIds', 'linkedSalesIds'], client_ids_json: ['clientIds'],
   endpoint_json: ['endpoints'], permissions_json: ['permissions'], overrides_json: ['overrides'],
@@ -676,6 +676,21 @@ class ExternalDatabaseManager {
     this.columns.delete(`mysql:${table}`);
   }
 
+  /** Adds the document_codes trilingual-designation column when missing (migration 032 equivalent). */
+  async ensureMySqlDocumentCodesI18nColumn(connection) {
+    const table = this.tableFor('documentCodes');
+    this.columns.delete(`mysql:${table}`);
+    const existing = (await this.mysqlColumns(connection, table)).map(column => column.name);
+    if (existing.includes('designation_i18n_json')) return;
+    try {
+      await connection.query(`ALTER TABLE \`${table}\` ADD COLUMN \`designation_i18n_json\` JSON NULL AFTER \`designation\``);
+      this.log?.('info', 'mysql.document_codes.column_added', 'Colonne designation_i18n_json ajoutée à la table document_codes (désignations FR/AR/EN)', { table });
+    } catch (error) {
+      if (!/duplicate column/i.test(String(error?.message || error))) this.log?.('warn', 'mysql.document_codes.column_failed', 'Ajout de la colonne designation_i18n_json impossible : les traductions resteront dans IndexedDB', { table, error: String(error?.message || error) });
+    }
+    this.columns.delete(`mysql:${table}`);
+  }
+
   /** Adds the customer structured contact columns (contact person, phone, website) when missing. */
   async ensureMySqlCustomerContactColumns(connection) {
     const table = this.tableFor('customers');
@@ -776,6 +791,9 @@ class ExternalDatabaseManager {
       if (storeName === 'customers') {
         await this.ensureMySqlCustomerContactColumns(connection);
         await this.ensureMySqlCustomerFiscalEmailColumns(connection);
+      }
+      if (storeName === 'documentCodes') {
+        await this.ensureMySqlDocumentCodesI18nColumn(connection);
       }
       await connection.beginTransaction();
       for (const record of records) {

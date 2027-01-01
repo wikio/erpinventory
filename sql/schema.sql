@@ -317,6 +317,7 @@ CREATE TABLE `vat_rates` (
 CREATE TABLE `document_codes` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   `code` VARCHAR(10) NOT NULL UNIQUE, `designation` VARCHAR(150) NOT NULL,
+  `designation_i18n_json` JSON NULL,
   `description` TEXT NULL, `mask` VARCHAR(150) NOT NULL, `example` VARCHAR(150) NULL,
   `mask_type` VARCHAR(32) NOT NULL DEFAULT 'Standard', `sequence_min_digits` INT NOT NULL DEFAULT 5,
   `reset_frequency` VARCHAR(16) NOT NULL DEFAULT 'yearly', `sub_type_options_json` JSON NULL,
