@@ -124,7 +124,7 @@ describe('allowed domains (CORS), definitive token deletion, API documentation',
     expect(text).toContain('ORIGIN_NOT_ALLOWED');
     expect(text).toContain('Array.isArray(body.allowedOrigins)');
     expect(text).toContain('allowedOrigins:integrationAllowedOriginsList,');
-    expect(text).toContain("pathname === '/api/verification/check' || pathname === '/api/verification'");
+    expect(text).toContain("pathname === '/api/verification/check' ||");
   });
 
   it('distinguishes revoking a token (history kept) from deleting it (record erased)', () => {

@@ -79,15 +79,13 @@ describe('document verification API (server-side, stateless, API-key secured)', 
     expect(block).toContain("auditSecurity('verification.check_falsified'");
   });
 
-  it('keeps the public endpoint backward-compatible while exposing the new fields', () => {
+  it('exposes no public query-string endpoint on this server (external apps call /check)', () => {
     const text = server();
-    const block = text.slice(text.indexOf("pathname==='/api/verification'&&req.method==='GET'"), text.indexOf("pathname==='/api/verification'&&req.method==='GET'") + 1100);
-    expect(block).toContain('await evaluateVerification(code,hash)');
-    expect(block).toContain('publicVerificationBody(evaluation,hash)');
-    expect(text).toContain('valid: evaluation.resultCode === 1');
-    expect(text).toContain('resultCode: body.code');
-    expect(text).toContain('behavior: body.behavior');
-    expect(text).toContain('source: body.source');
+    expect(text).not.toContain("pathname==='/api/verification'&&");
+    expect(text).not.toContain("/api/verification?code=");
+    expect(text).toContain('function publicVerificationBody(evaluation, hash)');
+    expect(text).toContain('publicVerificationBody(qrEvaluation, qrVerificationMatch[2])');
+    expect(source('js/scanner.js')).toContain('fetch(`/verification/${encodeURIComponent(parsed.code)}/${encodeURIComponent(parsed.hash)}`');
   });
 
   it('detects document types from the real SARI- masks (FAV, DVV, BCV, FAR, PAY, CTT, CON…)', () => {
@@ -125,9 +123,9 @@ describe('document verification API (server-side, stateless, API-key secured)', 
     expect(text).toContain('qrVerificationMatch[1]');
     expect(text).toContain('function publicVerificationBody(evaluation, hash)');
     expect(text).toContain('publicVerificationBody(qrEvaluation, qrVerificationMatch[2])');
-    expect(text).toContain("'verification-public',900");
+    expect(text).toContain("'verification-public', 900");
     expect(source('js/modules/api.js')).toContain('/verification/{code}/{hash}');
-    expect(source('js/modules/api.js')).toContain('Pourquoi deux endpoints de vérification ?');
+    expect(source('js/modules/api.js')).toContain('L\'application externe qui vérifie les codes utilise plutôt');
   });
 
   it('advertises the server-side contract in the integration endpoints listing', () => {
