@@ -144,7 +144,32 @@ describe('schema configurator: examples, existing codes, translations, i18n', ()
       expect(config.split(`${key}:`).length - 1).toBeGreaterThanOrEqual(3);
     }
     const text = module();
-    expect(text).toContain("i18n.t('bulkSchemaTitle'");
+    expect(text).toContain("i18n.t('bulkEditSchema'");
     expect(text).toContain("i18n.t('bulkColumns'");
+  });
+});
+
+describe('bulk import page fully translated (fr/ar/en)', () => {
+  it('translates the whole page: header, preview, config panel, messages', () => {
+    const config = source('js/config.js');
+    for (const key of ['bulkEditSchema', 'bulkPreviewTitle', 'bulkTestValidity', 'bulkValidateImport', 'bulkConfigTitle', 'bulkFileValid', 'bulkNoCodePrefix', 'bulkStoreProducts', 'bulkProfileProducts', 'bulkGenDocFAV']) {
+      expect(config.split(`${key}:`).length - 1).toBeGreaterThanOrEqual(3);
+    }
+    const text = module();
+    expect(text).toContain("i18n.t('bulkPreviewTitle'");
+    expect(text).toContain("i18n.t('bulkValidateImport'");
+    expect(text).toContain("i18n.t('bulkFileValid'");
+    expect(text).toContain('displayProfileName(p)');
+    expect(text).toContain('get storeLabels()');
+    expect(text).toContain("i18n.t('bulkNewSchemaHelp'");
+    expect(text).toContain("i18n.t('bulkEditSchemaHelp'");
+  });
+
+  it('distinguishes the new-schema and edit-schema buttons', () => {
+    const text = module();
+    expect(text).toContain('BulkImportModule.newProfile()');
+    expect(text).toContain('BulkImportModule.editProfile()');
+    expect(text).toContain("old.id ? t('bulkEditSchema'");
+    expect(text).toContain("t('bulkNewSchema', 'Nouveau schéma')");
   });
 });
