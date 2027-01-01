@@ -378,6 +378,13 @@ body.theme-dark .sari-table tbody tr:nth-child(even) {
 .field-info{color:var(--color-primary);font-size:.65rem;cursor:help;margin-inline:.2rem}.field-helper{display:block;color:var(--color-text-muted);font-size:.6rem;font-weight:500;margin-top:.2rem}.field-invalid{border-color:#dc2626!important;box-shadow:0 0 0 3px rgba(220,38,38,.12)!important}.field-error{display:block;color:#dc2626;font-size:.65rem;font-weight:700;margin-top:.2rem}
 
 .bulk-grid{border-collapse:collapse;min-width:100%;font-size:.72rem}.bulk-grid th,.bulk-grid td{border:1px solid var(--color-border);padding:.45rem;min-width:8rem}.bulk-grid th{background:color-mix(in srgb,var(--color-card) 88%,var(--color-primary) 12%);font-weight:800}.bulk-grid td[contenteditable]:focus{outline:2px solid var(--color-primary);background:var(--color-card)}.bulk-grid .row-error{background:rgba(239,68,68,.08)}
+.bulk-grid th.bulk-sortable{cursor:pointer;user-select:none}
+.bulk-grid tr.row-warning td{background:color-mix(in srgb,#f59e0b 14%,transparent)}
+.bulk-preview-tools{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+.bulk-config-fieldset{border:1px solid var(--color-border);border-radius:.8rem;padding:.8rem 1rem}
+.bulk-config-fieldset legend{font-weight:800;font-size:.85rem;padding:0 .35rem}
+.bulk-check{display:flex;gap:.45rem;align-items:center;font-size:.85rem;margin-top:.45rem;cursor:pointer}
+.bulk-check input{width:1rem;height:1rem;accent-color:var(--color-primary)}
 
 .translation-hover-button{position:fixed;z-index:115;width:30px;height:30px;border:0;border-radius:9px;display:grid;place-items:center;pointer-events:auto;background:var(--color-primary);color:white;box-shadow:0 6px 18px rgba(0,0,0,.3);animation:dialogPop .16s;cursor:pointer}.translation-hover-button[hidden]{display:none}.translation-hover-button svg{width:16px;height:16px}.inline-translation-mode [data-translatable]:hover,.inline-translation-mode [data-i18n]:hover,.inline-translation-mode [data-translate-source]:hover{outline:2px dashed color-mix(in srgb,var(--color-primary) 65%,transparent);outline-offset:3px;cursor:copy}.translation-mode-active{background:var(--color-primary)!important;color:#fff!important;border-color:var(--color-primary)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--color-primary) 20%,transparent)}
 
