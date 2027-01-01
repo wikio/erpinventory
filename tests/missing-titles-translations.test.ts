@@ -56,6 +56,6 @@ describe('previously missing titles translated (fr/ar/en)', () => {
     expect(i18nJs).toContain('staleUi.push');
     expect(i18nJs).toContain("`ui:${key}:${lang}`");
     expect(i18nJs).toContain('Purge des traductions DB non traduites');
-    expect(read('js/ui-copy.js')).toContain('uiCopyCatalogVersion===19');
+    expect(read('js/ui-copy.js')).toContain('uiCopyCatalogVersion===20');
   });
 });

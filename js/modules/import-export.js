@@ -638,7 +638,7 @@ const ImportExportModule = {
         <div class="sari-tile w-full max-w-6xl max-h-[94vh] overflow-y-auto bg-white dark:bg-slate-900 p-6 shadow-2xl relative">
           <div class="flex justify-between items-center border-b pb-3 mb-4">
             <h3 class="font-bold text-lg text-slate-900 dark:text-white">
-              ${shipmentId ? 'Modifier l\'Expédition Import / Export' : 'Nouvelle Expédition Maritime / Aérienne'}
+              ${i18n.t(shipmentId?'shipmentEditTitle':'shipmentNewTitle',shipmentId?'Modifier l’Expédition Import / Export':'Nouvelle Expédition Maritime / Aérienne')}
             </h3>
             <button onclick="ImportExportModule.closeModal()" class="text-slate-400 hover:text-slate-600">
               <i data-lucide="x"></i>

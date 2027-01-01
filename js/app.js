@@ -832,12 +832,12 @@ class SariApp {
 
           <div id="global-search-results" class="space-y-2 max-h-[55vh] overflow-y-auto pr-1 text-sm">
             <div class="p-6 text-center text-slate-400 text-xs">
-              Tapez au moins 2 caractères pour rechercher instantanément dans les produits, appels d'offres, expéditions et clients.
+              ${i18n.t('globalSearchHint','Tapez au moins 2 caractères pour rechercher instantanément dans les produits, appels d’offres, expéditions et clients.')}
             </div>
           </div>
 
           <div class="mt-4 pt-3 border-t text-[11px] text-slate-500 flex justify-between items-center">
-            <span><strong>Raccourcis :</strong> Alt+N (Produit) • Alt+S (POS) • Ctrl+K (Recherche)</span>
+            <span>${i18n.t('globalSearchShortcuts','Raccourcis : Alt+N (Produit) • Alt+S (POS) • Ctrl+K (Recherche)')}</span>
             <span>ERP SARI Système Algérie</span>
           </div>
         </div>
@@ -863,7 +863,7 @@ class SariApp {
     if (q.length < 2) {
       resBox.innerHTML = `
         <div class="p-6 text-center text-slate-400 text-xs">
-          Tapez au moins 2 caractères pour rechercher instantanément dans les produits, appels d'offres, expéditions et clients.
+          ${i18n.t('globalSearchHint','Tapez au moins 2 caractères pour rechercher instantanément dans les produits, appels d’offres, expéditions et clients.')}
         </div>
       `;
       return;
@@ -895,12 +895,12 @@ class SariApp {
 
     if (prodMatches.length > 0) {
       html += `
-        <div class="text-xs font-bold uppercase text-sari-blue px-1 mb-1">Produits & Consommables Médicaux</div>
+        <div class="text-xs font-bold uppercase text-sari-blue px-1 mb-1">${i18n.t('searchGroupProducts','Produits & Consommables Médicaux')}</div>
         ${prodMatches.map(p => `
           <div onclick="window.app.closeModalRoot(); window.app.navigate('inventory');" class="p-2.5 bg-slate-50 dark:bg-slate-800 rounded border hover:border-sari-blue cursor-pointer flex justify-between items-center">
             <div>
               <span class="font-mono-tech text-xs font-bold text-sari-blue">${p.sku}</span> • <strong>${p.name}</strong>
-              <div class="text-xs text-slate-500">Lot: ${p.lotNumber || '-'}</div>
+              <div class="text-xs text-slate-500">${i18n.t('searchLotLabel','Lot')}: ${p.lotNumber || '-'}</div>
             </div>
             <span class="font-mono-tech font-bold text-xs">${i18n ? i18n.formatCurrency(p.sellingPrice) : p.sellingPrice}</span>
           </div>
@@ -910,7 +910,7 @@ class SariApp {
 
     if (tenderMatches.length > 0) {
       html += `
-        <div class="text-xs font-bold uppercase text-sari-lime-dark px-1 mt-3 mb-1">Appels d'Offres & Consultations</div>
+        <div class="text-xs font-bold uppercase text-sari-lime-dark px-1 mt-3 mb-1">${i18n.t('searchGroupTenders','Appels d’Offres & Consultations')}</div>
         ${tenderMatches.map(t => `
           <div onclick="window.app.closeModalRoot(); window.app.navigate('tenders');" class="p-2.5 bg-slate-50 dark:bg-slate-800 rounded border hover:border-sari-lime-dark cursor-pointer flex justify-between items-center">
             <div>
@@ -925,12 +925,12 @@ class SariApp {
 
     if (shipMatches.length > 0) {
       html += `
-        <div class="text-xs font-bold uppercase text-sari-amber px-1 mt-3 mb-1">Expéditions & Importations</div>
+        <div class="text-xs font-bold uppercase text-sari-amber px-1 mt-3 mb-1">${i18n.t('searchGroupShipments','Expéditions & Importations')}</div>
         ${shipMatches.map(s => `
           <div onclick="window.app.closeModalRoot(); window.app.navigate('importExport');" class="p-2.5 bg-slate-50 dark:bg-slate-800 rounded border hover:border-sari-amber cursor-pointer flex justify-between items-center">
             <div>
               <span class="font-mono-tech text-xs font-bold text-sari-blue">${s.id}</span> • <strong>${s.supplierName}</strong>
-              <div class="text-xs text-slate-500">Incoterm: ${s.incoterm}</div>
+              <div class="text-xs text-slate-500">${i18n.t('incotermWord','Incoterm')}: ${s.incoterm}</div>
             </div>
             <span class="font-mono-tech font-bold text-xs">${i18n ? i18n.formatCurrency(s.totalLandedCostDZD) : ''}</span>
           </div>
@@ -940,7 +940,7 @@ class SariApp {
 
     if (custMatches.length > 0) {
       html += `
-        <div class="text-xs font-bold uppercase text-purple-600 px-1 mt-3 mb-1">Clients & Institutions Algérie</div>
+        <div class="text-xs font-bold uppercase text-purple-600 px-1 mt-3 mb-1">${i18n.t('searchGroupCustomers','Clients & Institutions Algérie')}</div>
         ${custMatches.map(c => `
           <div onclick="window.app.closeModalRoot(); window.app.navigate('customers');" class="p-2.5 bg-slate-50 dark:bg-slate-800 rounded border hover:border-purple-500 cursor-pointer flex justify-between items-center">
             <div>
@@ -956,7 +956,7 @@ class SariApp {
     if (!html) {
       html = `
         <div class="p-6 text-center text-slate-400 text-xs">
-          Aucun résultat pour "<strong>${val}</strong>".
+          ${i18n.t('searchNoResults','Aucun résultat pour')} "<strong>${val}</strong>".
         </div>
       `;
     }

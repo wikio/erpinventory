@@ -467,17 +467,17 @@ const TendersModule = {
           ${BatchSelect.toolbar('tenders','TendersModule',[{id:'export',label:'Exporter CSV',icon:'download'},{id:'delete',label:'Supprimer',icon:'trash-2',danger:true}])}<table class="w-full text-left border-collapse sari-table text-sm">
             <thead>
               <tr class="border-b-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                ${BatchSelect.header('tenders',filtered.map(t=>t.id),'TendersModule.render()')}${TableSort.th('tenders','order','Ordre','TendersModule.render()')}
-                ${TableSort.th('tenders','tenderCode','Code AO','TendersModule.render()')}
-                ${TableSort.th('tenders','lotNumber','Lot','TendersModule.render()')}
-                ${TableSort.th('tenders','referenceCode','Réf. ERP','TendersModule.render()')}
-                ${TableSort.th('tenders','title','Objet du Marché & Institution','TendersModule.render()')}
-                ${TableSort.th('tenders','category','Catégorie','TendersModule.render()')}
-                ${TableSort.th('tenders','estimatedValue','Montant Estimatif (DA)','TendersModule.render()')}
-                ${TableSort.th('tenders','submissionDeadline','Échéance Dépôt','TendersModule.render()')}
-                ${TableSort.th('tenders','status','Statut Soumission','TendersModule.render()')}
-                <th class="p-3">Cahier des Charges & Docs</th>
-                <th class="p-3 text-right tender-actions-head">Actions</th>
+                ${BatchSelect.header('tenders',filtered.map(t=>t.id),'TendersModule.render()')}${TableSort.th('tenders','order',i18n.t('tenderColOrder','Ordre'),'TendersModule.render()')}
+                ${TableSort.th('tenders','tenderCode',i18n.t('tenderColCode','Code AO'),'TendersModule.render()')}
+                ${TableSort.th('tenders','lotNumber',i18n.t('tenderColLot','Lot'),'TendersModule.render()')}
+                ${TableSort.th('tenders','referenceCode',i18n.t('tenderColRef','Réf. ERP'),'TendersModule.render()')}
+                ${TableSort.th('tenders','title',i18n.t('tenderColTitle','Objet du Marché & Institution'),'TendersModule.render()')}
+                ${TableSort.th('tenders','category',i18n.t('tenderColCategory','Catégorie'),'TendersModule.render()')}
+                ${TableSort.th('tenders','estimatedValue',i18n.t('tenderColAmount','Montant Estimatif (DA)'),'TendersModule.render()')}
+                ${TableSort.th('tenders','submissionDeadline',i18n.t('tenderColDeadline','Échéance Dépôt'),'TendersModule.render()')}
+                ${TableSort.th('tenders','status',i18n.t('tenderColStatus','Statut Soumission'),'TendersModule.render()')}
+                <th class="p-3">${i18n.t('tenderColDocs','Cahier des Charges & Docs')}</th>
+                <th class="p-3 text-right tender-actions-head">${i18n.t('actions','Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -558,7 +558,7 @@ const TendersModule = {
         <div class="sari-tile w-full max-w-6xl bg-white dark:bg-slate-900 p-6 shadow-2xl relative max-h-[94vh] overflow-y-auto">
           <div class="flex justify-between items-center border-b pb-3 mb-4">
             <h3 class="font-bold text-lg text-slate-900 dark:text-white">
-              ${tenderId ? 'Modifier l\'Appel d\'Offres / Consultation' : 'Nouvel Appel d\'Offres Médical'}
+              ${i18n.t(tenderId?'tenderEditTitle':'tenderNewTitle',tenderId?'Modifier l’Appel d’Offres / Consultation':'Nouvel Appel d’Offres Médical')}
             </h3>
             <button onclick="TendersModule.closeModal()" class="text-slate-400 hover:text-slate-600">
               <i data-lucide="x"></i>

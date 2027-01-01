@@ -184,9 +184,9 @@ describe('consultations list UI (grouped view wiring)', () => {
   });
 
   it('adds Code AO and Lot columns to the list (ERP reference kept separate)', () => {
-    expect(tenders).toContain("TableSort.th('tenders','tenderCode','Code AO','TendersModule.render()')");
-    expect(tenders).toContain("TableSort.th('tenders','lotNumber','Lot','TendersModule.render()')");
-    expect(tenders).toContain("TableSort.th('tenders','referenceCode','Réf. ERP','TendersModule.render()')");
+    expect(tenders).toContain("TableSort.th('tenders','tenderCode',i18n.t('tenderColCode','Code AO'),'TendersModule.render()')");
+    expect(tenders).toContain("TableSort.th('tenders','lotNumber',i18n.t('tenderColLot','Lot'),'TendersModule.render()')");
+    expect(tenders).toContain("TableSort.th('tenders','referenceCode',i18n.t('tenderColRef','Réf. ERP'),'TendersModule.render()')");
     expect(tenders).toContain("'tenderCode','lotNumber','lotLabel'");
   });
 
