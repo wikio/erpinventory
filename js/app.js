@@ -62,7 +62,9 @@ class SariApp {
     const anim=this.splashAnimMarkup(sp.animation);
     const animMarkup=sp.animation==='spinner'?anim.spinner:sp.animation==='bars'?anim.bars:sp.animation==='dots'?anim.dots:sp.animation==='orbit'?anim.orbit:(sp.animation==='grid'||sp.animation==='grid-wave')?anim.grid:'';
     const logoUrl=sp.showLogo===false?'':(cached.splashLogo||cached.loginLogo||cached.siteLogo||'');
-    return `<div class="sari-boot-title" data-sari-boot-title>${SariUtils.escapeHtml(titleText)}</div><div class="sari-grid-loader-wrap" role="status" aria-live="polite">${logoUrl?`<img class="sari-boot-logo" data-sari-boot-logo src="${SariUtils.escapeHtml(logoUrl)}" alt="Logo">`:''}${animMarkup}<p data-sari-boot-message>${SariUtils.escapeHtml(sp.subtitle||`${message}…`)}</p></div>`;
+    const sc=this.logoConfigOf(cached).splash;
+    const logoStyle=`width:${Math.max(8,Number(sc.width)||96)}px;height:${Math.max(8,Number(sc.height)||96)}px;object-fit:contain;padding:${Math.max(0,Number(sc.padding)||0)}px;border-radius:${this.logoRadiusCss(sc)};background:${sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent'}`;
+    return `<div class="sari-boot-title" data-sari-boot-title>${SariUtils.escapeHtml(titleText)}</div><div class="sari-grid-loader-wrap" role="status" aria-live="polite">${logoUrl?`<img class="sari-boot-logo" data-sari-boot-logo src="${SariUtils.escapeHtml(logoUrl)}" style="${logoStyle}" alt="Logo">`:''}${animMarkup}<p data-sari-boot-message>${SariUtils.escapeHtml(sp.subtitle||`${message}…`)}</p></div>`;
   }
 
   showBootLoader(reason='unspecified') {
@@ -188,10 +190,12 @@ class SariApp {
   applyCachedBranding(){this.applyBranding(this.cachedBranding());}
 
   logoConfigOf(settings = {}) {
-    const defaults={header:{width:28,height:28,shape:'rounded',radius:14,background:'transparent',backgroundColor:'#009cc5',padding:2},login:{width:64,height:64,shape:'none',radius:16,background:'transparent',backgroundColor:'#ffffff',padding:4,placement:'side'},colorReplace:{enabled:false,source:'#ffffff',tolerance:28,replacement:'#000000',alpha:0},favicon:true};
+    const defaults={header:{width:28,height:28,shape:'rounded',radius:14,background:'transparent',backgroundColor:'#009cc5',padding:2},login:{width:64,height:64,shape:'none',radius:16,background:'transparent',backgroundColor:'#ffffff',padding:4,placement:'side'},splash:{width:96,height:96,shape:'none',radius:16,background:'transparent',backgroundColor:'#ffffff',padding:0},colorReplace:{enabled:false,source:'#ffffff',tolerance:28,replacement:'#000000',alpha:0},favicon:true};
     const c=settings.logoConfig||{};
-    return {...defaults,...c,header:{...defaults.header,...(c.header||{})},login:{...defaults.login,...(c.login||{})},colorReplace:{...defaults.colorReplace,...(c.colorReplace||{})}};
+    return {...defaults,...c,header:{...defaults.header,...(c.header||{})},login:{...defaults.login,...(c.login||{})},splash:{...defaults.splash,...(c.splash||{})},colorReplace:{...defaults.colorReplace,...(c.colorReplace||{})}};
   }
+
+  logoRadiusCss(cfg = {}) { return cfg.shape==='circle'?'50%':cfg.shape==='rounded'?`${Math.max(0,Number(cfg.radius)||0)}px`:'0px'; }
 
   applyBranding(settings = {}) {
     const cached=this.cachedBranding(),has=(key)=>Object.prototype.hasOwnProperty.call(settings,key),logo=has('siteLogo')?settings.siteLogo:(cached.siteLogo||localStorage.getItem('sari_site_logo')||''),companyName=has('companyName')&&settings.companyName?settings.companyName:(cached.companyName||'SARI SYSTÈME'),companySubtitle=has('companySubtitle')&&settings.companySubtitle?settings.companySubtitle:(cached.companySubtitle||'Distribution Matériel Médical & Consommables');
@@ -255,7 +259,14 @@ class SariApp {
       const bootMessage=bootLoader.querySelector('[data-sari-boot-message]');
       if(bootMessage&&sp.subtitle)bootMessage.textContent=sp.subtitle;
       const bootLogo=bootLoader.querySelector('[data-sari-boot-logo]');
-      if(bootLogo){const bootSrc=splashLogoValue||loginLogoValue||logo;if(bootSrc&&sp.showLogo!==false){bootLogo.src=bootSrc;bootLogo.classList.remove('hidden');}else bootLogo.classList.add('hidden');}
+      if(bootLogo){
+        const bootSrc=splashLogoValue||loginLogoValue||logo;
+        const sc=lc.splash||{};
+        bootLogo.style.width=`${Math.max(8,Number(sc.width)||96)}px`;bootLogo.style.height=`${Math.max(8,Number(sc.height)||96)}px`;
+        bootLogo.style.padding=`${Math.max(0,Number(sc.padding)||0)}px`;bootLogo.style.borderRadius=this.logoRadiusCss(sc);
+        bootLogo.style.background=sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent';bootLogo.style.backgroundColor=sc.background==='solid'?(sc.backgroundColor||'#ffffff'):'transparent';
+        if(bootSrc&&sp.showLogo!==false){bootLogo.src=bootSrc;bootLogo.classList.remove('hidden');}else bootLogo.classList.add('hidden');
+      }
       bootLoader.querySelectorAll('[data-splash-anim]').forEach(el=>el.classList.toggle('hidden',el.getAttribute('data-splash-anim')!==(sp.animation||'grid')));
     }
     const faviconDataUrl=(has('faviconDataUrl')&&settings.faviconDataUrl)||cached.faviconDataUrl||'',appleTouchDataUrl=(has('appleTouchIconDataUrl')&&settings.appleTouchIconDataUrl)||cached.appleTouchIconDataUrl||'';

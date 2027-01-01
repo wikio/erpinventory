@@ -148,3 +148,27 @@ describe('per-space logos and login logo animation wiring', () => {
     expect(css).toContain('#login-logo-box.logo-anim-fade-up');
   });
 });
+
+describe('per-space logo dimensions (header / login / splash)', () => {
+  it('defaults include splash dimensions and merge stored values', () => {
+    const mod = makeSettingsHarness({ logoConfig: { splash: { width: 140 } } }) as unknown as { logoConfig: () => Record<string, Record<string, unknown>> };
+    const cfg = mod.logoConfig();
+    expect(cfg.splash.width).toBe(140);
+    expect(cfg.splash.height).toBe(96);
+    expect(cfg.header.width).toBe(28);
+    expect(cfg.login.width).toBe(64);
+  });
+
+  it('dimension fields live under each uploader and splash is saved/applied', () => {
+    const settings = read('js/modules/settings.js');
+    expect(settings).toContain("this.logoDimensionFields('header'");
+    expect(settings).toContain("this.logoDimensionFields('login'");
+    expect(settings).toContain("this.logoDimensionFields('splash'");
+    expect(settings).toContain("readCtx('splash', cfg.splash)");
+    const app = read('js/app.js');
+    expect(app).toContain('lc.splash');
+    expect(app).toContain('logoRadiusCss');
+    const index = read('index.html');
+    expect(index).toContain("(cached.logoConfig || {}).splash");
+  });
+});
