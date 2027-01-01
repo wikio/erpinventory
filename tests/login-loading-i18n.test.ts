@@ -42,6 +42,16 @@ describe('login & loading page translations', () => {
       'data-i18n-placeholder="loginCaptchaPlaceholder"', 'data-i18n="loginSubmit"',
       'data-i18n="forgotPassword"', 'data-i18n="loginSecurityNote"', 'data-i18n="loginCountryBadge"'
     ]) expect(index).toContain(snippet);
+    // Splash typography: site fonts only — no Arial/Times fallback for Arabic.
+    const css = read('css/styles.css');
+    expect(css).not.toContain('.sari-boot-title{position:absolute;top:20%;left:0;right:0;text-align:center;font-family:Arial,sans-serif');
+    expect(index).not.toContain('.sari-boot-title{position:absolute;top:20%;left:0;right:0;text-align:center;font-family:Arial,sans-serif');
+    expect(index).not.toContain('.sari-grid-loader-wrap{position:relative;z-index:1;display:grid;justify-items:center;gap:1rem;font-family:Arial,sans-serif');
+    for (const source of [index, css]) {
+      expect(source).toContain('IBM Plex Sans Arabic');
+      expect(source).toContain('html[lang="ar"] #sari-boot-loader .sari-boot-title');
+    }
+    expect(index).toContain("bootLangEarly === 'ar' ? 'rtl' : 'ltr'");
     // Splash first-paint default + failsafe follow the stored language.
     expect(index).toContain('جارٍ فتح فضائك');
     expect(index).toContain('يستغرق التحميل وقتاً أطول من المعتاد');

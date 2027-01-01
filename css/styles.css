@@ -894,7 +894,8 @@ body{font-size:max(14px,1rem)}label,.doc-label{font-size:max(14px,.8125rem)}.sar
 #sari-boot-loader.sari-boot-exit-fade{opacity:0}
 #sari-boot-loader.sari-boot-exit-zoom{opacity:0;transform:scale(1.07)}
 #sari-boot-loader.sari-boot-exit-slide{opacity:0;transform:translateY(-26px)}
-.sari-boot-title{position:absolute;top:20%;left:0;right:0;text-align:center;font-family:Arial,sans-serif;font-size:clamp(2rem,10vw,5rem);font-weight:950;letter-spacing:.12em;color:#fff;text-shadow:0 8px 30px rgba(0,0,0,.18)}
+.sari-boot-title{position:absolute;top:20%;left:0;right:0;text-align:center;font-family:var(--font-sans);font-size:clamp(2rem,10vw,5rem);font-weight:950;letter-spacing:.12em;color:#fff;text-shadow:0 8px 30px rgba(0,0,0,.18)}
+html[lang="ar"] #sari-boot-loader .sari-boot-title,html[lang="ar"] #sari-boot-loader .sari-grid-loader-wrap,html[lang="ar"] #sari-boot-loader .sari-grid-loader-wrap p{font-family:'IBM Plex Sans Arabic','Plus Jakarta Sans',sans-serif;font-weight:700;letter-spacing:0}
 .sari-boot-logo{width:96px;height:96px;object-fit:contain;max-width:none}
 #sari-boot-loader .hidden{display:none!important}
 .sari-boot-spinner{width:54px;height:54px;border-radius:50%;border:5px solid rgba(255,255,255,.25);border-top-color:#ebb51a;animation:sariBootSpin 1s linear infinite}
