@@ -13,8 +13,8 @@ class AuthController {
 
   async loadLoginBranding(){window.app?.applyCachedBranding?.();try{await window.sariDB?.init();const settings=await window.sariDB?.getById('settings','app-settings');if(settings)window.app?.applyBranding?.(settings);}catch(error){console.warn('[Auth] Login branding unavailable',error);}}
   async loadPublicAuthSettings(){try{await this.fetchWithTimeout('/api/auth/public-settings',{cache:'no-store'},5000);document.getElementById('auth-demo-accounts')?.remove();}catch(_){document.getElementById('auth-demo-accounts')?.remove();}}
-  async forgotPassword(){const values=await DialogManager.form('Demande de réinitialisation',[{name:'identifier',label:'Identifiant ou email',required:true}],{message:'La demande sera placée dans la file Administrateur. Aucun mot de passe ne sera modifié automatiquement.',confirmText:'Envoyer la demande'});if(!values)return;const response=await fetch('/api/auth/password-reset-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}),result=await response.json();this.setLoginError(response.ok?'Demande enregistrée. Un Administrateur doit maintenant la traiter.':result.error||'Demande impossible.');}
-  async handleActionToken(){const params=new URLSearchParams(location.search),token=params.get('reset')||params.get('activation');if(!token)return;const validation=await fetch('/api/auth/token/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})}).then(response=>response.json()).catch(()=>({valid:false}));if(!validation.valid){this.showLogin('Le lien d’activation/réinitialisation est invalide ou expiré.');return;}const values=await DialogManager.form(validation.purpose==='activation'?'Activer le compte':'Réinitialiser le mot de passe',[{name:'password',label:'Nouveau mot de passe',type:'password',required:true},{name:'confirmation',label:'Confirmer le mot de passe',type:'password',required:true}],{confirmText:'Enregistrer'});if(!values)return;if(values.password!==values.confirmation||values.password.length<10){this.showLogin('Les mots de passe doivent être identiques et contenir au moins 10 caractères.');return;}const response=await fetch('/api/auth/token/consume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,password:values.password})}),result=await response.json();history.replaceState({},'',location.pathname);this.showLogin(response.ok?'Mot de passe enregistré. Vous pouvez vous connecter.':result.error||'Lien invalide.');}
+  async forgotPassword(){const values=await DialogManager.form(i18n.t('passwordResetRequestTitle','Demande de réinitialisation'),[{name:'identifier',label:i18n.t('loginUsernameOrEmail','Identifiant ou email'),required:true}],{message:i18n.t('passwordResetRequestMessage','La demande sera placée dans la file Administrateur. Aucun mot de passe ne sera modifié automatiquement.'),confirmText:i18n.t('sendResetRequest','Envoyer la demande')});if(!values)return;const response=await fetch('/api/auth/password-reset-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}),result=await response.json();this.setLoginError(response.ok?i18n.t('passwordResetSaved','Demande enregistrée. Un Administrateur doit maintenant la traiter.'):result.error||i18n.t('passwordResetFailed','Demande impossible.'));}
+  async handleActionToken(){const params=new URLSearchParams(location.search),token=params.get('reset')||params.get('activation');if(!token)return;const validation=await fetch('/api/auth/token/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})}).then(response=>response.json()).catch(()=>({valid:false}));if(!validation.valid){this.showLogin(i18n.t('tokenLinkInvalid','Le lien d’activation/réinitialisation est invalide ou expiré.'));return;}const values=await DialogManager.form(i18n.t(validation.purpose==='activation'?'activateAccount':'resetPasswordTitle',validation.purpose==='activation'?'Activer le compte':'Réinitialiser le mot de passe'),[{name:'password',label:i18n.t('newPassword','Nouveau mot de passe'),type:'password',required:true},{name:'confirmation',label:i18n.t('confirmPassword','Confirmer le mot de passe'),type:'password',required:true}],{confirmText:i18n.t('saveWord','Enregistrer')});if(!values)return;if(values.password!==values.confirmation||values.password.length<10){this.showLogin(i18n.t('tokenPasswordsInvalid','Les mots de passe doivent être identiques et contenir au moins 10 caractères.'));return;}const response=await fetch('/api/auth/token/consume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,password:values.password})}),result=await response.json();history.replaceState({},'',location.pathname);this.showLogin(response.ok?i18n.t('tokenPasswordSaved','Mot de passe enregistré. Vous pouvez vous connecter.'):result.error||i18n.t('tokenLinkInvalidShort','Lien invalide.'));}
 
   // The hint is only a display optimisation: it lets the shell hide the login
   // gate instantly on refresh/reopen while the real HttpOnly session is still
@@ -98,7 +98,7 @@ class AuthController {
           // Server unreachable (e.g. restarting): keep the hint so the next
           // reload goes straight to the boot loader, and say so explicitly.
           window.app?.hideBootLoader?.('session-unreachable');
-          this.showLogin('Le serveur est injoignable ou en cours de redémarrage. Vérifiez qu\u2019il est bien démarré, puis réessayez.');
+          this.showLogin(i18n.t('loginServerUnreachable','Le serveur est injoignable ou en cours de redémarrage. Vérifiez qu’il est bien démarré, puis réessayez.'));
         } else {
           this.clearSessionHint();
           window.app?.hideBootLoader?.('anonymous-session');
@@ -117,7 +117,7 @@ class AuthController {
       console.error('[SARI Auth] Session initialization failed:', error);
       this.clearSessionHint();
       window.app?.hideBootLoader?.('session-error');
-      this.showLogin(`Initialisation de la session impossible : ${error?.message || 'erreur inconnue'}.`);
+      this.showLogin(`${i18n.t('loginInitFailed','Initialisation de la session impossible : ')}${error?.message || i18n.t('unknownErrorWord','erreur inconnue')}.`);
       await captchaPromise;
       return false;
     } finally {
@@ -155,7 +155,7 @@ class AuthController {
     } catch (error) {
       this.captchaId=null;
       console.error('[SARI Auth] Échec CAPTCHA', {source,durationMs:Math.round(performance.now()-startedAt),status:error?.status||0,message:error?.message||String(error)});
-      this.setLoginError('Impossible de charger le CAPTCHA. Réessayez.');
+      this.setLoginError(i18n.t('loginCaptchaLoadError','Impossible de charger le CAPTCHA. Réessayez.'));
       return false;
     } finally {
       if (refreshButton) refreshButton.disabled = false;
@@ -189,7 +189,7 @@ class AuthController {
     ctx.fillStyle = '#075f78';
     ctx.fillText(prompt, 0, 1);
     ctx.restore();
-    canvas.setAttribute('aria-label', `Question CAPTCHA : ${prompt}`);
+    canvas.setAttribute('aria-label', `${i18n.t('captchaQuestionLabel','Question CAPTCHA :')} ${prompt}`);
   }
 
   showLogin(message = '') {
@@ -230,13 +230,13 @@ class AuthController {
     const captchaAnswer = document.getElementById('captcha-answer')?.value || '';
     this.setLoginError();
     if (!username || !password || !captchaAnswer) {
-      this.setLoginError('Veuillez remplir tous les champs et résoudre le CAPTCHA.');
+      this.setLoginError(i18n.t('loginFillAllFields','Veuillez remplir tous les champs et résoudre le CAPTCHA.'));
       return;
     }
 
     if (button) {
       button.disabled = true;
-      button.innerHTML = '<span class="auth-spinner"></span> Connexion sécurisée…';
+      button.innerHTML = '<span class="auth-spinner"></span> ' + i18n.t('loginSubmitting','Connexion sécurisée…');
     }
     const loginStarted=performance.now();
     console.info('[SARI Auth] Connexion envoyée', {captchaReady:Boolean(this.captchaId)});
@@ -250,7 +250,7 @@ class AuthController {
       const data = await response.json();
       console.info('[SARI Auth] Réponse de connexion', {status:response.status,durationMs:Math.round(performance.now()-loginStarted),code:data.code||''});
       if (!response.ok) {
-        this.setLoginError(data.error || 'La connexion a échoué.');
+        this.setLoginError(data.error || i18n.t('loginFailed','La connexion a échoué.'));
         await this.refreshCaptcha('login-rejected');
         return;
       }
@@ -265,12 +265,12 @@ class AuthController {
       console.error('[Auth] Login finalization failed:', error);
       this.clearSessionHint();
       window.app?.hideBootLoader?.();
-      this.showLogin(`La connexion n’a pas pu être finalisée : ${error?.message || 'erreur inconnue'}.`);
+      this.showLogin(`${i18n.t('loginFinalizeFailed','La connexion n’a pas pu être finalisée : ')}${error?.message || i18n.t('unknownErrorWord','erreur inconnue')}.`);
       await this.refreshCaptcha();
     } finally {
       if (button) {
         button.disabled = false;
-        button.innerHTML = '<i data-lucide="log-in" class="w-4 h-4"></i> Se connecter';
+        button.innerHTML = '<i data-lucide="log-in" class="w-4 h-4"></i> ' + i18n.t('loginSubmit','Se connecter');
         if (typeof lucide !== 'undefined') lucide.createIcons();
       }
     }

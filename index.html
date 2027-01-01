@@ -96,6 +96,10 @@
         if (t && sp.showTitle === false) t.style.setProperty('display', 'none', 'important');
         var m = l.querySelector('[data-sari-boot-message]');
         if (m && sp.subtitle) m.textContent = sp.subtitle;
+        if (m && !sp.subtitle) {
+          var bootLang = localStorage.getItem('sari_language') || 'fr';
+          m.textContent = ({ fr: 'Ouverture de votre espace SARI…', ar: 'جارٍ فتح فضائك…', en: 'Opening your workspace…' })[bootLang] || 'Ouverture de votre espace SARI…';
+        }
         if (m && sp.showSubtitle === false) m.style.setProperty('display', 'none', 'important');
         var logo = l.querySelector('[data-sari-boot-logo]');
         var bootLogoSrc = cached.splashLogo || cached.loginLogo || cached.siteLogo;
@@ -127,7 +131,10 @@
       var l = document.getElementById('sari-boot-loader');
       if (l && !l.classList.contains('hidden') && !l.classList.contains('sari-boot-hidden') && !window.__sariBooted) {
         var t = l.querySelector('[data-sari-boot-message]');
-        if (t) t.textContent = 'Le chargement prend plus de temps que prévu… vérifiez votre connexion, puis actualisez la page (F5).';
+        if (t) {
+          var bootLangFa = localStorage.getItem('sari_language') || 'fr';
+          t.textContent = ({ fr: 'Le chargement prend plus de temps que prévu… vérifiez votre connexion, puis actualisez la page (F5).', ar: 'يستغرق التحميل وقتاً أطول من المعتاد… تحقق من اتصالك ثم حدّث الصفحة (F5).', en: 'Loading is taking longer than usual… check your connection, then refresh the page (F5).' })[bootLangFa] || 'Le chargement prend plus de temps que prévu… vérifiez votre connexion, puis actualisez la page (F5).';
+        }
       }
     }, 20000);
   </script>
@@ -144,34 +151,34 @@
               </div>
               <div id="login-brand-text"><div id="login-company-name" class="font-black tracking-tight">SARI SYSTÈME</div><div id="login-company-subtitle" class="text-[10px] text-cyan-100 uppercase tracking-widest">Distribution Matériel Médical & Consommables</div></div>
             </div>
-            <span id="login-country-badge" class="text-[10px] font-bold px-2 py-1 rounded-full bg-lime-300 text-slate-900">ALGÉRIE</span>
+            <span id="login-country-badge" class="text-[10px] font-bold px-2 py-1 rounded-full bg-lime-300 text-slate-900" data-i18n="loginCountryBadge">ALGÉRIE</span>
           </div>
-          <h1 id="login-title" class="text-2xl font-extrabold tracking-tight">Bienvenue</h1>
-          <p class="text-sm text-cyan-100 mt-1">Connectez-vous pour accéder à votre espace ERP.</p>
+          <h1 id="login-title" class="text-2xl font-extrabold tracking-tight" data-i18n="loginWelcome">Bienvenue</h1>
+          <p class="text-sm text-cyan-100 mt-1" data-i18n="loginWelcomeSubtitle">Connectez-vous pour accéder à votre espace ERP.</p>
         </div>
 
         <form onsubmit="auth.login(event)" class="px-7 py-7 space-y-4" autocomplete="on">
           <div id="login-error" class="hidden p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold" role="alert"></div>
           <div>
-            <label for="login-username" class="block text-xs font-bold text-slate-700 mb-1.5">Identifiant</label>
-            <div class="auth-input-wrap"><i data-lucide="user" class="w-4 h-4"></i><input id="login-username" name="username" type="text" autocomplete="username" required placeholder="Votre identifiant" /></div>
+            <label for="login-username" class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="username">Identifiant</label>
+            <div class="auth-input-wrap"><i data-lucide="user" class="w-4 h-4"></i><input id="login-username" name="username" type="text" autocomplete="username" required placeholder="Votre identifiant" data-i18n-placeholder="loginUsernamePlaceholder" /></div>
           </div>
           <div>
-            <label for="login-password" class="block text-xs font-bold text-slate-700 mb-1.5">Mot de passe</label>
-            <div class="auth-input-wrap"><i data-lucide="lock-keyhole" class="w-4 h-4"></i><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••••" /><button type="button" onclick="auth.togglePassword()" class="auth-icon-button" aria-label="Afficher ou masquer le mot de passe"><i id="password-toggle-icon" data-lucide="eye" class="w-4 h-4"></i></button></div>
+            <label for="login-password" class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="password">Mot de passe</label>
+            <div class="auth-input-wrap"><i data-lucide="lock-keyhole" class="w-4 h-4"></i><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••••" /><button type="button" onclick="auth.togglePassword()" class="auth-icon-button" aria-label="Afficher ou masquer le mot de passe" data-i18n-aria-label="loginPasswordVisibility"><i id="password-toggle-icon" data-lucide="eye" class="w-4 h-4"></i></button></div>
           </div>
           <fieldset>
-            <legend class="block text-xs font-bold text-slate-700 mb-1.5">Vérification CAPTCHA</legend>
+            <legend class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="loginCaptchaLegend">Vérification CAPTCHA</legend>
             <div class="flex gap-2 items-stretch">
               <canvas id="captcha-canvas" width="190" height="52" class="auth-captcha flex-1" role="img"></canvas>
-              <button id="captcha-refresh" type="button" onclick="auth.refreshCaptcha()" class="auth-refresh" title="Nouveau CAPTCHA" aria-label="Générer un nouveau CAPTCHA"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+              <button id="captcha-refresh" type="button" onclick="auth.refreshCaptcha()" class="auth-refresh" title="Nouveau CAPTCHA" data-i18n-title="loginCaptchaRefreshTitle" aria-label="Générer un nouveau CAPTCHA" data-i18n-aria-label="loginCaptchaRefreshAria"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
             </div>
-            <input id="captcha-answer" name="captcha" type="text" inputmode="numeric" autocomplete="off" required placeholder="Saisissez le résultat" class="auth-answer mt-2" />
+            <input id="captcha-answer" name="captcha" type="text" inputmode="numeric" autocomplete="off" required placeholder="Saisissez le résultat" data-i18n-placeholder="loginCaptchaPlaceholder" class="auth-answer mt-2" />
           </fieldset>
-          <button id="login-submit" type="submit" class="sari-btn w-full py-3 bg-sari-blue hover:bg-sari-blue-dark text-white text-sm shadow-lg"><i data-lucide="log-in" class="w-4 h-4"></i> Se connecter</button>
+          <button id="login-submit" type="submit" class="sari-btn w-full py-3 bg-sari-blue hover:bg-sari-blue-dark text-white text-sm shadow-lg"><i data-lucide="log-in" class="w-4 h-4"></i> <span data-i18n="loginSubmit">Se connecter</span></button>
 
-          <button type="button" onclick="auth.forgotPassword()" class="w-full text-center text-xs font-bold text-sari-blue hover:underline">Mot de passe oublié ?</button>
-          <p class="text-center text-[10px] text-slate-400 flex justify-center items-center gap-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i> Session protégée • CAPTCHA à usage unique • Accès par rôle</p>
+          <button type="button" onclick="auth.forgotPassword()" class="w-full text-center text-xs font-bold text-sari-blue hover:underline" data-i18n="forgotPassword">Mot de passe oublié ?</button>
+          <p class="text-center text-[10px] text-slate-400 flex justify-center items-center gap-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i> <span data-i18n="loginSecurityNote">Session protégée • CAPTCHA à usage unique • Accès par rôle</span></p>
         </form>
       </div>
     </div>

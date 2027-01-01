@@ -114,6 +114,14 @@ class I18nController {
         el.setAttribute('title', this.t(key));
       }
     });
+
+    // Translate aria-label attributes (icon-only buttons, e.g. login page)
+    root.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-aria-label');
+      if (key) {
+        el.setAttribute('aria-label', this.t(key));
+      }
+    });
   }
 
   currencySymbol(currencyCode = 'DZD') {

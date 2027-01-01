@@ -21,6 +21,11 @@ class SariApp {
 
   async init() {
     console.log('[SARI Système] Initializing secure application shell...');
+    // Translate the login gate and boot loader right away (bundled packs +
+    // stored language), without waiting for the post-login workspace init —
+    // otherwise the anonymous login screen always stays in French.
+    try { window.i18n?.applyLanguage?.(window.i18n.currentLang); } catch (error) { console.warn('[SARI] Pré-traduction connexion/chargement indisponible', error); }
+    window.i18n?.init?.()?.catch?.(() => undefined);
     if (window.auth) {
       const authenticated = await window.auth.init();
       if (!authenticated) {
