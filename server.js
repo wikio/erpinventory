@@ -59,6 +59,7 @@ const integrationTokens = new Map();
 const integrationData = new Map(['products','customers','suppliers','sales','purchases'].map(name => [name, []]));
 const integrationEndpointAliases = new Map(['products','customers','suppliers','sales','purchases'].map(name => [name,name]));
 let integrationBasePath = '/api/v1';
+let integrationAllowedOriginsList = [];
 const storagePaths = new StoragePathManager(__dirname);
 const AUDIT_FILE = resolveRuntimeFile(__dirname, storagePaths.runtimeRoot, 'SARI_AUDIT_LOG_FILE', 'security-audit.log');
 const externalDB = new ExternalDatabaseManager(__dirname, storagePaths.runtimeRoot);
@@ -79,6 +80,7 @@ const INTEGRATION_CONFIG_FILE = resolveRuntimeFile(__dirname, storagePaths.runti
 try {
   const savedConfig = JSON.parse(fs.readFileSync(INTEGRATION_CONFIG_FILE,'utf8'));
   if (savedConfig && typeof savedConfig.basePath === 'string' && savedConfig.basePath.startsWith('/api/')) integrationBasePath = savedConfig.basePath.replace(/\/+$/,'');
+  if (Array.isArray(savedConfig?.allowedOrigins)) integrationAllowedOriginsList = [...new Set(savedConfig.allowedOrigins.map(origin => normalizeAllowedOrigin(origin)).filter(Boolean))];
   if (Array.isArray(savedConfig?.endpoints) && savedConfig.endpoints.length) {
     integrationEndpointAliases.clear();
     for (const endpoint of savedConfig.endpoints) {
@@ -91,7 +93,10 @@ try {
     if (!integrationEndpointAliases.size) for (const cfgName of ['products','customers','suppliers','sales','purchases']) integrationEndpointAliases.set(cfgName,cfgName);
   }
 } catch (_) { /* first run: defaults */ }
-function persistIntegrationConfig(){try{fs.mkdirSync(path.dirname(INTEGRATION_CONFIG_FILE),{recursive:true});fs.writeFileSync(INTEGRATION_CONFIG_FILE,JSON.stringify({basePath:integrationBasePath,endpoints:[...integrationEndpointAliases].map(([cfgPath,cfgStore])=>({name:cfgStore,path:cfgPath,store:cfgStore}))},null,2),{mode:0o600});try{fs.chmodSync(INTEGRATION_CONFIG_FILE,0o600);}catch(_){}}catch(error){console.warn('[API] Could not persist integration endpoints:',error.message);}}
+function normalizeAllowedOrigin(value){try{const url=new URL(String(value||'').trim());return ['http:','https:'].includes(url.protocol)?url.origin:null;}catch(_){return null;}}
+function integrationOriginAllowed(req){const origin=String(req.headers.origin||'');return !origin||!integrationAllowedOriginsList.length||integrationAllowedOriginsList.includes(origin);}
+function integrationCorsOrigin(req){const origin=String(req.headers.origin||'');if(!origin||!integrationAllowedOriginsList.length)return '*';return integrationAllowedOriginsList.includes(origin)?origin:null;}
+function persistIntegrationConfig(){try{fs.mkdirSync(path.dirname(INTEGRATION_CONFIG_FILE),{recursive:true});fs.writeFileSync(INTEGRATION_CONFIG_FILE,JSON.stringify({basePath:integrationBasePath,allowedOrigins:integrationAllowedOriginsList,endpoints:[...integrationEndpointAliases].map(([cfgPath,cfgStore])=>({name:cfgStore,path:cfgPath,store:cfgStore}))},null,2),{mode:0o600});try{fs.chmodSync(INTEGRATION_CONFIG_FILE,0o600);}catch(_){}}catch(error){console.warn('[API] Could not persist integration endpoints:',error.message);}}
 // (Verification is stateless + server-side document lookup: nothing is persisted here.)
 // Sessions survive a server restart: only the user id + expiry are stored
 // (never password hashes); the full user record is rehydrated from the vault.
@@ -451,7 +456,24 @@ async function evaluateVerification(code, hash) {
   else if (state === 'inactive') resultCode = 0;
   else if (expiryDate && expiryDate < today) resultCode = 2;
   else resultCode = 1;
-  return { resultCode, ...VERIFICATION_RESULTS[resultCode], documentCode, documentType: verificationDocumentType(documentCode), record, store: found?.store || null, expiryDate, state, lookupAvailable };
+  let reason = 'valid';
+  if (!hashOk) reason = 'hash_mismatch';
+  else if (lookupAvailable && !found) reason = 'not_found';
+  else if (state === 'revoked') reason = 'revoked';
+  else if (state === 'inactive') reason = 'inactive';
+  else if (expiryDate && expiryDate < today) reason = 'expired';
+  else if (!lookupAvailable) reason = 'hash_only';
+  return { resultCode, ...VERIFICATION_RESULTS[resultCode], documentCode, documentType: verificationDocumentType(documentCode), record, store: found?.store || null, expiryDate, state, lookupAvailable, reason };
+}
+function verificationMessage(evaluation) {
+  const type = evaluation.documentType || 'Document';
+  if (evaluation.reason === 'hash_mismatch') return "Échec de vérification : le hash fourni ne correspond pas au code de ce document.";
+  if (evaluation.reason === 'not_found') return "Aucun document correspondant à ce code n'a été trouvé sur le serveur.";
+  if (evaluation.reason === 'inactive') return "Le document correspondant à ce code n'est plus actif.";
+  if (evaluation.reason === 'revoked') { const revokedAt = evaluation.record?.archivedAt || evaluation.record?.deletedAt || ''; return revokedAt ? `Document révoqué le ${String(revokedAt).slice(0, 10)} : il a été archivé ou annulé par l'émetteur.` : "Document révoqué : il a été archivé ou annulé par l'émetteur."; }
+  if (evaluation.reason === 'expired') return evaluation.expiryDate ? `Document expiré le ${evaluation.expiryDate} : sa validité est dépassée pour ce type de document.` : "Document expiré : sa validité est dépassée pour ce type de document.";
+  if (evaluation.reason === 'hash_only') return "Code et hash cohérents (contrôle limité au couple code + hash, base documentaire non interrogée).";
+  return `${type} valide : document authentique, actif et non expiré.`;
 }
 function verificationResponse(evaluation) {
   return {
@@ -459,6 +481,7 @@ function verificationResponse(evaluation) {
     status: evaluation.status,
     behavior: evaluation.behavior,
     label: evaluation.label,
+    message: verificationMessage(evaluation),
     documentCode: evaluation.documentCode,
     documentType: evaluation.documentType,
     verifiedAt: new Date().toISOString(),
@@ -478,11 +501,11 @@ async function handleApi(req, res, pathname) {
     const administrator=requireAdmin(req);if(!administrator)return json(res,403,{error:'Administrator access required'});
     try{const body=await readJson(req),result=storagePaths.update(body.paths||{},{migrate:body.migrate!==false});fileContent.setBase(storagePaths.get('content'));auditSecurity('admin.storage.update',{actor:actorName(administrator.session.user),ip:requestIp(req)});return json(res,200,result);}catch(error){return json(res,400,{error:error.message,code:'STORAGE_PATH_INVALID'});}
   }
-  if(pathname==='/api/verification'&&req.method==='GET'){const params=new URL(req.url,'http://localhost').searchParams,code=String(params.get('code')||''),hash=String(params.get('hash')||'');if(!code||!hash)return json(res,400,{valid:false,resultCode:0,status:'falsified',behavior:'Falsifié',label:'Document falsifié',reason:'Code ou hash manquant'});const evaluation=await evaluateVerification(code,hash),body=verificationResponse(evaluation);return json(res,200,{valid:evaluation.resultCode===1,code:body.documentCode,hash:String(hash).trim().toUpperCase(),documentType:body.documentType,company:'SARI Système',resultCode:body.code,status:body.status,behavior:body.behavior,label:body.label,verifiedAt:body.verifiedAt,expiresAt:body.expiresAt,revokedAt:body.revokedAt,source:body.source,documentFound:body.documentFound,documentStatus:body.documentStatus,reason:evaluation.resultCode===1?'Code et signature de vérification valides':evaluation.resultCode===0?'Hash invalide : document altéré ou QR inconnu':body.label});}
+  if(pathname==='/api/verification'&&req.method==='GET'){const params=new URL(req.url,'http://localhost').searchParams,code=String(params.get('code')||''),hash=String(params.get('hash')||'');if(!code||!hash)return json(res,400,{valid:false,resultCode:0,status:'falsified',behavior:'Falsifié',label:'Document falsifié',message:'Code ou hash manquant : fournissez le code et le hash du document.',reason:'Code ou hash manquant'});const evaluation=await evaluateVerification(code,hash),body=verificationResponse(evaluation);return json(res,200,{valid:evaluation.resultCode===1,code:body.documentCode,hash:String(hash).trim().toUpperCase(),documentType:body.documentType,company:'SARI Système',resultCode:body.code,status:body.status,behavior:body.behavior,label:body.label,message:body.message,verifiedAt:body.verifiedAt,expiresAt:body.expiresAt,revokedAt:body.revokedAt,source:body.source,documentFound:body.documentFound,documentStatus:body.documentStatus,reason:evaluation.resultCode===1?'Code et signature de vérification valides':evaluation.resultCode===0?'Hash invalide : document altéré ou QR inconnu':body.label});}
 
   // --- Verification API for external applications (API key required) ---
   // POST|GET /api/verification/check {code, hash} -> {code:0..3,status,behavior,label,...}
-  if (pathname === '/api/verification/check' && (req.method === 'GET' || req.method === 'POST')) {
+  if (pathname === '/api/verification/check' && (req.method === 'GET' || req.method === 'POST')) { if(!integrationOriginAllowed(req))return json(res,403,{error:'Origin not allowed',code:'ORIGIN_NOT_ALLOWED'});
     const token = validApiToken(req);
     if (!token) return json(res, 401, { error: 'Invalid or revoked API token', code: 'API_TOKEN_REQUIRED' });
     if (!withinPublicRateLimit(req, 'verification-check', 900, 15 * 60 * 1000)) return json(res, 429, { error: 'Too many verification requests' });
@@ -550,11 +573,12 @@ async function handleApi(req, res, pathname) {
     return json(res,201,{id,token:raw,message:'Copy this token now; it will not be displayed again.'});
   }
   if (pathname.startsWith('/api/integration/tokens/') && req.method === 'DELETE') {
-    const administrator=requireAdmin(req);if (!administrator) return json(res,403,{error:'Administrator access required'});const id=pathname.split('/').pop(),token=integrationTokens.get(id);if(!token)return json(res,404,{error:'Token not found'});token.revokedAt=new Date().toISOString();persistApiTokens();auditSecurity('admin.integration_token.revoke',{actor:actorName(administrator.session.user),tokenId:id,ip:requestIp(req)});return json(res,200,{revoked:true,id});
+    const administrator=requireAdmin(req);if (!administrator) return json(res,403,{error:'Administrator access required'});const id=pathname.split('/').pop(),token=integrationTokens.get(id);if(!token)return json(res,404,{error:'Token not found'});if(new URL(req.url,'http://localhost').searchParams.get('mode')==='delete'){integrationTokens.delete(id);persistApiTokens();auditSecurity('admin.integration_token.delete',{actor:actorName(administrator.session.user),tokenId:id,tokenName:token.name,ip:requestIp(req)});return json(res,200,{deleted:true,id});}token.revokedAt=new Date().toISOString();persistApiTokens();auditSecurity('admin.integration_token.revoke',{actor:actorName(administrator.session.user),tokenId:id,ip:requestIp(req)});return json(res,200,{revoked:true,id});
   }
-  if (pathname === '/api/integration/endpoints' && req.method === 'GET') { if(!getSession(req)&&!validApiToken(req))return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});return json(res,200,{basePath:integrationBasePath,authentication:'Bearer token',tokenScopes:{read:'GET',write:'GET, POST, PUT',full:'GET, POST, PUT, DELETE'},endpoints:[...integrationEndpointAliases].map(([path,name])=>({name,path:`${integrationBasePath}/${path}`,store:name,methods:['GET','POST','PUT','DELETE']})),verification:{check:{path:'/api/verification/check',methods:['GET','POST'],authentication:'Bearer token (API key)',arguments:{code:'Document reference code',hash:'Verification hash (clé de vérification)'},evaluation:'Server-side: hash consistency, then document lookup in synchronized stores (orders, purchaseDocuments, payslips, employmentContracts, tenders) — archived/deleted/cancelled=revoked, inactive=missing, per-type expiry date passed=expired',response:{code:'0=Falsifié,1=Validé,2=Expiré,3=Révoqué',status:'falsified|valid|expired|revoked',behavior:'Falsifié|Validé|Expiré|Révoqué',label:'Document falsifié|Document valide|Document expiré|Document révoqué'}},publicCheck:{path:'/api/verification?code={code}&hash={hash}',methods:['GET'],authentication:'none'}}}) }
-if (pathname === '/api/integration/endpoints' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});let body;try{body=await readJson(req);}catch(_){return json(res,400,{error:'Invalid JSON'});}integrationBasePath=String(body.basePath||'/api/v1');if(!integrationBasePath.startsWith('/api/'))integrationBasePath='/api/'+integrationBasePath.replace(/^\/+/, '');integrationEndpointAliases.clear();for(const endpoint of body.endpoints||[]){const cfgPath=String(endpoint.path||endpoint.name||'').replace(/[^a-z0-9_-]/gi,''),cfgStore=String(endpoint.store||endpoint.name||'').replace(/[^a-z0-9_-]/gi,'');if(!cfgPath||!cfgStore)continue;if(!integrationData.has(cfgStore))integrationData.set(cfgStore,[]);integrationEndpointAliases.set(cfgPath,cfgStore);}if(!integrationEndpointAliases.size)for(const cfgName of ['products','customers','suppliers','sales','purchases'])integrationEndpointAliases.set(cfgName,cfgName);persistIntegrationConfig();auditSecurity('admin.integration_endpoints.update',{actor:actorName(requireAdmin(req).session.user),basePath:integrationBasePath,count:integrationEndpointAliases.size,ip:requestIp(req)});return json(res,200,{configured:true,basePath:integrationBasePath,count:integrationEndpointAliases.size,endpoints:[...integrationEndpointAliases].map(([cfgPath,cfgStore])=>({name:cfgStore,path:cfgPath,store:cfgStore}))}); }
+  if (pathname === '/api/integration/endpoints' && req.method === 'GET') { if(!getSession(req)&&!validApiToken(req))return json(res,401,{error:'Authentication required',code:'AUTH_REQUIRED'});return json(res,200,{basePath:integrationBasePath,authentication:'Bearer token',tokenScopes:{read:'GET',write:'GET, POST, PUT',full:'GET, POST, PUT, DELETE'},allowedOrigins:integrationAllowedOriginsList,endpoints:[...integrationEndpointAliases].map(([path,name])=>({name,path:`${integrationBasePath}/${path}`,store:name,methods:['GET','POST','PUT','DELETE']})),verification:{check:{path:'/api/verification/check',methods:['GET','POST'],authentication:'Bearer token (API key)',arguments:{code:'Document reference code',hash:'Verification hash (clé de vérification)'},evaluation:'Server-side: hash consistency, then document lookup in synchronized stores (orders, purchaseDocuments, payslips, employmentContracts, tenders) — archived/deleted/cancelled=revoked, inactive=missing, per-type expiry date passed=expired',response:{code:'0=Falsifié,1=Validé,2=Expiré,3=Révoqué',status:'falsified|valid|expired|revoked',behavior:'Falsifié|Validé|Expiré|Révoqué',label:'Document falsifié|Document valide|Document expiré|Document révoqué',message:'Détail du statut en langage naturel (sans données confidentielles)'}},publicCheck:{path:'/api/verification?code={code}&hash={hash}',methods:['GET'],authentication:'none'}}}) }
+if (pathname === '/api/integration/endpoints' && req.method === 'POST') { if(!requireAdmin(req))return json(res,403,{error:'Administrator access required'});let body;try{body=await readJson(req);}catch(_){return json(res,400,{error:'Invalid JSON'});}integrationBasePath=String(body.basePath||'/api/v1');if(!integrationBasePath.startsWith('/api/'))integrationBasePath='/api/'+integrationBasePath.replace(/^\/+/, '');if(Array.isArray(body.allowedOrigins))integrationAllowedOriginsList=[...new Set(body.allowedOrigins.map(normalizeAllowedOrigin).filter(Boolean))];integrationEndpointAliases.clear();for(const endpoint of body.endpoints||[]){const cfgPath=String(endpoint.path||endpoint.name||'').replace(/[^a-z0-9_-]/gi,''),cfgStore=String(endpoint.store||endpoint.name||'').replace(/[^a-z0-9_-]/gi,'');if(!cfgPath||!cfgStore)continue;if(!integrationData.has(cfgStore))integrationData.set(cfgStore,[]);integrationEndpointAliases.set(cfgPath,cfgStore);}if(!integrationEndpointAliases.size)for(const cfgName of ['products','customers','suppliers','sales','purchases'])integrationEndpointAliases.set(cfgName,cfgName);persistIntegrationConfig();auditSecurity('admin.integration_endpoints.update',{actor:actorName(requireAdmin(req).session.user),basePath:integrationBasePath,count:integrationEndpointAliases.size,allowedOrigins:integrationAllowedOriginsList.length,ip:requestIp(req)});return json(res,200,{configured:true,basePath:integrationBasePath,allowedOrigins:integrationAllowedOriginsList,count:integrationEndpointAliases.size,endpoints:[...integrationEndpointAliases].map(([cfgPath,cfgStore])=>({name:cfgStore,path:cfgPath,store:cfgStore}))}); }
   if (pathname.startsWith(integrationBasePath + '/')) {
+    if(!integrationOriginAllowed(req))return json(res,403,{error:'Origin not allowed',code:'ORIGIN_NOT_ALLOWED'});
     const token=validApiToken(req);if(!token)return json(res,401,{error:'Invalid or revoked API token'});if(!withinPublicRateLimit(req,'integration-gateway',900,15*60*1000))return json(res,429,{error:'Too many requests',code:'RATE_LIMITED'});const parts=pathname.slice(integrationBasePath.length+1).split('/'),alias=parts[0],entity=integrationEndpointAliases.get(alias),id=parts[1],collection=integrationData.get(entity);if(!collection)return json(res,404,{error:'Unknown endpoint'});const tokenScope=token.scope||'full';if(tokenScope==='read'&&!['GET','HEAD'].includes(req.method))return json(res,403,{error:'Token is read-only (scope: read)',code:'API_TOKEN_READ_ONLY'});if(tokenScope==='write'&&req.method==='DELETE')return json(res,403,{error:'Token scope does not allow DELETE (scope: write)',code:'API_TOKEN_READ_ONLY'});if(!['GET','HEAD'].includes(req.method))auditSecurity('integration.gateway_write',{tokenId:token.id,tokenName:token.name,scope:tokenScope,method:req.method,alias,store:entity,recordId:id||null,ip:requestIp(req)});
     if(req.method==='GET')return json(res,200,id?(collection.find(x=>x.id===id)||null):{data:collection,count:collection.length});
     let body={};if(['POST','PUT'].includes(req.method))try{body=await readJson(req);}catch(_){return json(res,400,{error:'Invalid JSON'});}
@@ -874,8 +898,8 @@ const server = http.createServer(async (req, res) => {
   }
   pathname = normalizeUrlPath(pathname);
   if(pathname.startsWith('/media/public/'))return servePublicMedia(req,res,pathname);
-  if (pathname.startsWith(integrationBasePath + '/') || pathname === '/api/integration/endpoints') {
-    res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, DELETE, OPTIONS');
+  if (pathname.startsWith(integrationBasePath + '/') || pathname === '/api/integration/endpoints' || pathname === '/api/verification/check' || pathname === '/api/verification') {
+    const corsOrigin=integrationCorsOrigin(req);if(corsOrigin)res.setHeader('Access-Control-Allow-Origin',corsOrigin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, DELETE, OPTIONS');
     if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
   }
   const stateChanging=!['GET','HEAD','OPTIONS'].includes(req.method||'GET');

@@ -51,3 +51,43 @@ inédit crée sa collection dans la passerelle (ex. `tenders`, ou un alias
 > vraies données synchronisées depuis l'extérieur, l'application externe
 > utilise la vérification de documents (clé API, lecture seule par nature)
 > ou une intégration MySQL directe en lecture sur la base synchronisée.
+
+
+## Domaines autorisés (CORS)
+
+Dans *API & Intégrations → Configurer*, le champ **« Domaines autorisés
+(CORS) »** liste les origines (schéma + hôte [+ port], une par ligne,
+ex. `https://mon-application.com`) acceptées pour les appels navigateur
+vers la passerelle (`{basePath}/*`), le listing
+`/api/integration/endpoints` et `/api/verification/check` :
+
+- **Liste vide** (défaut) : tous les domaines acceptés
+  (`Access-Control-Allow-Origin: *`) — comportement historique.
+- **Liste configurée** : l'en-tête `Access-Control-Allow-Origin` reflète
+  uniquement l'origine autorisée appelante, et un appel navigateur depuis
+  un autre domaine reçoit **`403 ORIGIN_NOT_ALLOWED`**.
+- Les applications **serveur** (curl, backend) n'envoient généralement pas
+  d'en-tête `Origin` : elles ne sont jamais filtrées par domaine — seuls
+  des tokens API valides (avec la bonne portée) y donnent accès. La liste
+  de domaines protège donc les appels depuis les navigateurs ; ce n'est
+  pas un substitut aux tokens.
+
+La liste est normalisée (origine seule, dédupliquée), persistée dans
+`integration-endpoints.json` avec le reste de la configuration, et
+modifiable uniquement par un administrateur connecté (action auditée).
+Elle s'applique immédiatement après l'enregistrement.
+
+## Révoquer vs supprimer un token
+
+| | **Révoquer** | **Supprimer** |
+|---|---|---|
+| Effet immédiat | Le token cesse de fonctionner partout | Idem |
+| Dans la liste des tokens | Reste visible, marqué « Révoqué » avec sa date | Disparaît complètement de la liste |
+| Historique | Conservé (création, révocation) — traçabilité | Seul le journal d'audit conserve la trace de la création et de la suppression |
+| Réutilisation de l'identifiant | L'identifiant reste réservé | L'enregistrement est effacé (irréversible) |
+| Usage recommandé | Fin de vie normale d'un token exposé ou remplacé | Nettoyage des tokens de test / anciens environnements |
+
+Dans les deux cas, tout appel avec ce token reçoit immédiatement `401`.
+Ces deux actions (ainsi que la création) exigent un administrateur
+connecté et sont auditées
+(`admin.integration_token.create/.revoke/.delete`).

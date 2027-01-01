@@ -417,6 +417,13 @@ body.theme-dark .sari-table tbody tr:nth-child(even) {
 .api-auth-badge svg { width:.8rem; height:.8rem; }
 .api-endpoint-store { display:inline-flex; align-items:center; gap:.4rem; font-weight:700; font-size:.8rem; background:var(--color-card); border:1px solid var(--color-border); border-radius:.6rem; padding:.35rem .6rem; width:fit-content; }
 .api-endpoint-store svg { width:.85rem; height:.85rem; color:var(--color-primary); }
+.api-doc-list { display:flex; flex-direction:column; gap:.5rem; margin-top:.8rem; }
+.api-doc-row { display:flex; gap:.7rem; align-items:flex-start; border:1px solid var(--color-border); border-radius:.7rem; padding:.6rem .75rem; }
+.api-doc-row p { font-size:.78rem; color:var(--color-text-muted); line-height:1.5; margin-top:.25rem; }
+.api-doc-row p code { font-size:.72rem; }
+.api-doc-method { flex:none; font-size:.66rem; font-weight:900; letter-spacing:.04em; border-radius:.45rem; padding:.28rem .5rem; min-width:3.9rem; text-align:center; }
+.api-doc-path { font-size:.78rem; font-weight:700; color:var(--color-primary); word-break:break-all; }
+.method-get { background:#dbeafe; color:#1d4ed8; } .method-post { background:#dcfce7; color:#15803d; } .method-put { background:#fef9c3; color:#854d0e; } .method-delete { background:#fee2e2; color:#b91c1c; }
 @media (max-width:640px){ .api-config-columns{display:none;} .api-config-row{grid-template-columns:1fr 1fr 2.4rem;} .api-config-row .doc-label:first-child{grid-column:1/-1;} }
 .sari-dialog-card.closing { opacity: 0; transform: translateY(8px) scale(.98); transition: .15s; }
 .sari-dialog-card header { display:flex; gap:.9rem; align-items:flex-start; border-bottom:1px solid var(--color-border); padding-bottom:1.1rem; }

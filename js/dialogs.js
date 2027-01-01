@@ -1,6 +1,6 @@
 /** Promise-based themed dialogs replacing native alert/confirm/prompt. */
 const DialogManager = {
-  open({ title = 'SARI Système', message = '', fields = [], confirmText = 'Valider', cancelText = 'Annuler', danger = false, icon = 'sparkles', wide = false } = {}) {
+  open({ title = 'SARI Système', message = '', fields = [], confirmText = 'Valider', cancelText = 'Annuler', danger = false, icon = 'sparkles', wide = false, dismissable = true } = {}) {
     return new Promise(resolve => {
       let root = document.getElementById('sari-dialog-root');
       if (!root) { root = document.createElement('div'); root.id = 'sari-dialog-root'; document.body.appendChild(root); }
@@ -14,9 +14,9 @@ const DialogManager = {
       fields.filter(f=>f.type==='multiautocomplete').forEach(f=>this.initMultiAutocomplete(f.name));
       const close = value => { root.querySelector('.sari-dialog-card')?.classList.add('closing'); setTimeout(() => { root.remove(); resolve(value); }, 150); };
       root.querySelector('[data-dialog-cancel]').onclick = () => close(null);
-      root.querySelector('.sari-dialog-backdrop').addEventListener('click', event => { if (event.target.classList.contains('sari-dialog-backdrop')) close(null); });
+      root.querySelector('.sari-dialog-backdrop').addEventListener('click', event => { if (dismissable && event.target.classList.contains('sari-dialog-backdrop')) close(null); });
       root.querySelector('form').onsubmit = event => { event.preventDefault(); const values=Object.fromEntries(new FormData(event.currentTarget));fields.filter(f=>f.type==='image').forEach(f=>values[f.name]=ImageDropzone.value(`dialog-${f.name}`,f.value||'')); close(fields.length ? values : true); };
-      document.addEventListener('keydown', function esc(event) { if(event.key==='Escape'){document.removeEventListener('keydown',esc);close(null);} }, { once: true });
+      document.addEventListener('keydown', function esc(event) { if(event.key==='Escape'){document.removeEventListener('keydown',esc);if(dismissable)close(null);} }, { once: true });
       if (typeof lucide !== 'undefined') lucide.createIcons(); setTimeout(() => root.querySelector('input,textarea,select')?.focus(), 50);
     });
   },
@@ -32,7 +32,7 @@ const DialogManager = {
   multiBlur(input,name){const option=this.multiMatch(input);if(option){this.addMultiTag(name,option.dataset.code||option.value);input.value='';}},
   confirm(message, options = {}) { return this.open({ title: options.title || 'Confirmation', message, confirmText: options.confirmText || 'Confirmer', danger: options.danger !== false, icon: 'help-circle' }); },
   alert(message, options = {}) { return this.open({ title: options.title || 'Information', message, fields: [], confirmText: 'Fermer', cancelText: 'Fermer', icon: options.icon || 'info' }); },
-  form(title, fields, options = {}) { return this.open({ title, fields, message: options.message || '', confirmText: options.confirmText || 'Enregistrer', danger: options.danger || false, wide: options.wide ?? fields.length >= 4 }); }
+  form(title, fields, options = {}) { return this.open({ title, fields, message: options.message || '', confirmText: options.confirmText || 'Enregistrer', danger: options.danger || false, wide: options.wide ?? fields.length >= 4, dismissable: options.dismissable !== false }); }
 };
 window.DialogManager = DialogManager;
 

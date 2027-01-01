@@ -114,3 +114,48 @@ describe('API & Intégrations page: styled configuration window', () => {
     expect(css).toContain('.api-endpoint-store');
   });
 });
+
+describe('allowed domains (CORS), definitive token deletion, API documentation', () => {
+  it('configures an Origin allowlist enforced on the gateway and verification check', () => {
+    const text = server();
+    expect(text).toContain('let integrationAllowedOriginsList = []');
+    expect(text).toContain('function normalizeAllowedOrigin(value)');
+    expect(text).toContain('integrationAllowedOriginsList.includes(origin)');
+    expect(text).toContain('ORIGIN_NOT_ALLOWED');
+    expect(text).toContain('Array.isArray(body.allowedOrigins)');
+    expect(text).toContain('allowedOrigins:integrationAllowedOriginsList,');
+    expect(text).toContain("pathname === '/api/verification/check' || pathname === '/api/verification'");
+  });
+
+  it('distinguishes revoking a token (history kept) from deleting it (record erased)', () => {
+    const text = server();
+    expect(text).toContain("searchParams.get('mode')==='delete'");
+    expect(text).toContain('integrationTokens.delete(id)');
+    expect(text).toContain("auditSecurity('admin.integration_token.delete'");
+    expect(text).toContain("auditSecurity('admin.integration_token.revoke'");
+    const page = source('js/modules/api.js');
+    expect(page).toContain('async removeToken(id)');
+    expect(page).toContain("?mode=delete");
+    expect(page).toContain('>Supprimer</button>');
+  });
+
+  it('prevents accidental closing of the token dialog (backdrop and Escape)', () => {
+    const dialogs = source('js/dialogs.js');
+    expect(dialogs).toContain('dismissable = true');
+    expect(dialogs).toContain('options.dismissable !== false');
+    expect(dialogs).toContain('dismissable && event.target.classList.contains');
+    expect(source('js/modules/api.js')).toContain('dismissable:false');
+  });
+
+  it('documents every possible API call in the page, with parameters and outputs', () => {
+    const page = source('js/modules/api.js');
+    expect(page).toContain('Documentation des appels API');
+    expect(page).toContain('apiDocHtml()');
+    expect(page).toContain('/api/verification/check');
+    expect(page).toContain('/api/integration/endpoints');
+    expect(page).toContain('method-delete');
+    expect(page).toContain('api-config-origins');
+    expect(source('css/styles.css')).toContain('.api-doc-row');
+    expect(source('css/styles.css')).toContain('.api-doc-method');
+  });
+});

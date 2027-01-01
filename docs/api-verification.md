@@ -30,6 +30,7 @@ Réponse (`200`) :
   "status": "valid",
   "behavior": "Validé",
   "label": "Document valide",
+  "message": "Facture valide : document authentique, actif et non expiré.",
   "documentCode": "FAC-2026-001",
   "documentType": "Facture",
   "verifiedAt": "2026-12-26T10:15:00.000Z",
@@ -103,3 +104,25 @@ public) reste ouvert sans clé API. Il retourne les champs historiques
 `resultCode`, `status`, `behavior`, `label`, `source`, `documentFound`,
 `documentStatus`, `expiresAt`, `revokedAt`, avec la même évaluation
 côté serveur.
+
+
+### Champ `message` — détail du statut (sans données confidentielles)
+
+La réponse inclut toujours un champ `message` en langage naturel qui
+détaille le motif du résultat, **sans jamais exposer de donnée métier**
+(ni montant, ni client/fournisseur, ni contenu du document — uniquement
+la catégorie de statut et, le cas échéant, la date déjà présente dans
+`expiresAt`/`revokedAt`) :
+
+| Cas | `code` | Exemple de `message` |
+|---|---:|---|
+| Hash incohérent avec le code | 0 | « Échec de vérification : le hash fourni ne correspond pas au code de ce document. » |
+| Document introuvable sur le serveur | 0 | « Aucun document correspondant à ce code n'a été trouvé sur le serveur. » |
+| Document inactif | 0 | « Le document correspondant à ce code n'est plus actif. » |
+| Document expiré | 2 | « Document expiré le 2026-11-30 : sa validité est dépassée pour ce type de document. » |
+| Document révoqué | 3 | « Document révoqué le 2026-12-01 : il a été archivé ou annulé par l'émetteur. » (date seulement si elle est connue) |
+| Valide (base synchronisée interrogée) | 1 | « Facture valide : document authentique, actif et non expiré. » |
+| Valide (repli hash seul) | 1 | « Code et hash cohérents (contrôle limité au couple code + hash, base documentaire non interrogée). » |
+
+Le même champ `message` est présent dans la réponse de l'endpoint public
+`GET /api/verification`.

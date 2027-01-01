@@ -100,6 +100,24 @@ describe('document verification API (server-side, stateless, API-key secured)', 
     expect(text).toContain("prefixed.startsWith('CON')");
   });
 
+  it('returns a non-confidential detail message for each verification outcome', () => {
+    const text = server();
+    expect(text).toContain('function verificationMessage(evaluation)');
+    expect(text).toContain('message: verificationMessage(evaluation)');
+    expect(text).toContain('ne correspond pas au code de ce document');
+    expect(text).toContain("n'a été trouvé sur le serveur");
+    expect(text).toContain("n'est plus actif");
+    expect(text).toContain('a été archivé ou annulé');
+    expect(text).toContain('validité est dépassée');
+    expect(text).toContain('contrôle limité au couple code + hash');
+    expect(text).toContain('document authentique, actif et non expiré');
+    expect(text).toContain('message:body.message');
+    expect(text).toContain("reason = 'hash_mismatch'");
+    expect(text).toContain("reason = 'not_found'");
+    expect(text).toContain("reason = 'expired'");
+    expect(text).toContain("reason = 'revoked'");
+  });
+
   it('advertises the server-side contract in the integration endpoints listing', () => {
     const text = server();
     expect(text).toContain("check:{path:'/api/verification/check'");
