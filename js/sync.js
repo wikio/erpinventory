@@ -9,6 +9,31 @@ class SyncController {
     this.isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
     this.simulatedOffline = false;
     this.syncing = false;
+    this._activeSyncOperation = null;
+  }
+
+  // Cancellation token shared by a backfill + queue run: the "Arrêter"
+  // button flips `stopped` and aborts the HTTP call in flight; loops check
+  // it between records/chunks and bail out cleanly (nothing is lost: unsent
+  // queue items stay queued, a stopped backfill simply does not set its
+  // completion flag and will be relaunched later).
+  beginSyncOperation() {
+    if (this._activeSyncOperation) return this._activeSyncOperation;
+    const operation = { stopped: false, abortController: null };
+    this._activeSyncOperation = operation;
+    return operation;
+  }
+
+  endSyncOperation(operation) {
+    if (operation && this._activeSyncOperation === operation) this._activeSyncOperation = null;
+  }
+
+  requestSyncStop() {
+    const operation = this._activeSyncOperation;
+    if (!operation) return false;
+    operation.stopped = true;
+    try { operation.abortController?.abort(); } catch (_) {}
+    return true;
   }
 
   async init() {
@@ -128,6 +153,9 @@ class SyncController {
     if (this.syncing || !this.getOnlineStatus()) return;
     if (!window.sariDB) return;
 
+    const existingOperation = this._activeSyncOperation;
+    const operation = existingOperation || this.beginSyncOperation();
+    const ownsOperation = !existingOperation;
     this.syncing = true;
     const badgeCountEl = document.getElementById('sari-sync-count');
     if (badgeCountEl) badgeCountEl.classList.add('animate-spin');
@@ -141,16 +169,17 @@ class SyncController {
       }
 
       console.log(`[Sync] Processing ${queueItems.length} items from offline IndexedDB queue...`);
-      let processed=0,failed=0,paused=0;
+      let processed=0,failed=0,paused=0,stopped=false;
 
       for (const item of queueItems) {
+        if (operation.stopped) { stopped = true; break; }
         try {
           if (this.externalSyncUnavailable()) { paused++; continue; }
           const managed = window.dbAdapter?.currentDriver !== 'indexeddb' && Boolean(window.dbAdapter?.driverConfig?.serverManaged);
           const excluded = window.SariCore?.db?.isExternalSyncStore?.(item.storeName) === false;
           if (item.externalOnly) {
             if (managed && !excluded) {
-              const { endpoint, body } = window.SariCore.sync.externalMutationRequest(item), response = await fetch(endpoint, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), result = await response.json();
+              const { endpoint, body } = window.SariCore.sync.externalMutationRequest(item); operation.abortController = new AbortController(); const response = await fetch(endpoint, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: operation.abortController.signal }), result = await response.json(); operation.abortController = null;
               if (!response.ok) { const error = Error(result.error || 'External sync failed'); error.code = result.code; throw error; }
               if (Array.isArray(result.failed) && result.failed.length) { const error = Error(result.failed[0].reason || 'External sync failed'); error.code = result.failed[0].code || result.code; throw error; }
             }
@@ -158,7 +187,7 @@ class SyncController {
           } else if (item.action === 'save') {
             this.suppressBridge = true; try { await window.sariDB.save(item.storeName, item.payload); } finally { this.suppressBridge = false; }
             if (managed && !excluded) {
-              const response = await fetch('/api/db/migrate-batch', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeName: item.storeName, records: [item.payload] }) }), result = await response.json();
+              operation.abortController = new AbortController(); const response = await fetch('/api/db/migrate-batch', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeName: item.storeName, records: [item.payload] }), signal: operation.abortController.signal }), result = await response.json(); operation.abortController = null;
               if (!response.ok) { const error = Error(result.error || 'External sync failed'); error.code = result.code; throw error; }
               if (Array.isArray(result.failed) && result.failed.length) { const error = Error(result.failed[0].reason || 'External sync failed'); error.code = result.failed[0].code || result.code; throw error; }
             }
@@ -166,20 +195,21 @@ class SyncController {
             const existing = await window.sariDB.getById(item.storeName, item.payload.id);
             const numericId = item.numericId ?? existing?.numericId;
             if (numericId && managed && !excluded) {
-              const response = await fetch('/api/db/delete-record', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeName: item.storeName, numericId }) }), result = await response.json();
+              operation.abortController = new AbortController(); const response = await fetch('/api/db/delete-record', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeName: item.storeName, numericId }), signal: operation.abortController.signal }), result = await response.json(); operation.abortController = null;
               if (!response.ok) { const error = Error(result.error || 'External delete failed'); error.code = result.code; throw error; }
             }
             this.suppressBridge = true; try { await window.sariDB.delete(item.storeName, item.payload.id); } finally { this.suppressBridge = false; }
           }
           await window.sariDB.delete('syncQueue', item.id); processed++;
         } catch (err) {
+          if (operation.stopped || err?.name === 'AbortError') { stopped = true; break; }
           failed++;console.warn('[Sync] Error processing queue item:', item.id, err);
           if(err?.code==='DB_SECRET_REQUIRED'){await window.dbAdapter?.setDriver('indexeddb');paused+=Math.max(1,queueItems.length-processed-failed);break;}
         }
       }
 
-      console.log(`[Sync] Queue pass completed: ${processed} processed, ${paused} paused, ${failed} failed.`);
-      return { processed, paused, failed };
+      console.log(`[Sync] Queue pass completed: ${processed} processed, ${paused} paused, ${failed} failed${stopped ? ', stopped by user' : ''}.`);
+      return { processed, paused, failed, stopped };
       if (typeof window !== 'undefined' && window.app) {
         if(processed)window.app.showToast(i18n ? i18n.t('syncSuccessMessage') : 'Offline queue synced successfully!', 'success');
         if(paused&&!this.pauseNoticeShown){this.pauseNoticeShown=true;window.app.showToast(i18n?.t('externalSyncPaused','Synchronisation externe suspendue : configurez le mot de passe de la base de données.')||'External synchronization paused.','warning');}
@@ -187,6 +217,8 @@ class SyncController {
     } catch (e) {
       console.error('[Sync] Fatal queue processing error:', e);
     } finally {
+      operation.abortController = null;
+      if (ownsOperation) this.endSyncOperation(operation);
       this.syncing = false;
       await this.updateSyncBadge();
     }
@@ -198,6 +230,10 @@ class SyncController {
     const type=window.dbAdapter.currentDriver, flag=`sari_external_backfilled_${type}`;
     if (!force && localStorage.getItem(flag)) return {skipped:true};
     this._backfilling=true;
+    const existingOperation=this._activeSyncOperation;
+    const operation=existingOperation||this.beginSyncOperation();
+    const ownsOperation=!existingOperation;
+    let stopped=false;
     try {
       await window.sariDB.backfillNumericIdsAndReferences?.().catch(()=>{});
       const dependencyOrder=['warehouses','vatRates','documentCodes','sequenceCounters','countries','clientTypes','supplierTypes','bankTypes','productCategories','logisticsStatuses','incoterms','paymentMethods','banks','bankAccounts','suppliers','customers','products','productLots','employees','salaryHistory','shareholders','shareholderHistory','companyRegisters','documentTemplates','cnasDeclarations','casnosDeclarations','socialAccounts','companyMinutes','tradeRegisters','tradeRegisterHistory','commerceRequests','payslips','jobPostings','tenders','shipments','orders','purchaseDocuments'];
@@ -205,19 +241,31 @@ class SyncController {
       const stores=[...dependencyOrder.filter(name=>available.includes(name)),...available.filter(name=>!dependencyOrder.includes(name))];
       let migrated=0,verified=0,failed=0;
       for (const storeName of stores) {
+        if(operation.stopped){stopped=true;break;}
         let records=[]; try{records=await window.sariDB.getAll(storeName);}catch(_){continue;}
         if(!records.length)continue;
         const chunkSize=storeName==='documents'?1:25;
         for(let offset=0;offset<records.length;offset+=chunkSize){
+          if(operation.stopped){stopped=true;break;}
           const chunk=records.slice(offset,offset+chunkSize);
-          const postChunk=async()=>{const response=await fetch('/api/db/migrate-batch',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName,records:chunk})}),result=await response.json();if(!response.ok)throw new Error(result.error||'External sync failed');return result;};
-          try{const result=await postChunk();migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;}catch(error){const transient=/closed state|ECONNRESET|EPIPE|ETIMEDOUT|PROTOCOL_CONNECTION_LOST/i.test(String(error?.message||error));if(transient){await new Promise(resolve=>setTimeout(resolve,400));try{const result=await postChunk();migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;continue;}catch(retryError){console.warn('[Sync] Backfill batch failed after retry',storeName,retryError);}}failed+=chunk.length;if(!transient)console.warn('[Sync] Backfill batch failed',storeName,error);}
+          const postChunk=async()=>{operation.abortController=new AbortController();try{const response=await fetch('/api/db/migrate-batch',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeName,records:chunk}),signal:operation.abortController.signal}),result=await response.json();if(!response.ok)throw new Error(result.error||'External sync failed');return result;}finally{operation.abortController=null;}};
+          try{const result=await postChunk();migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;          }catch(error){
+            if(operation.stopped||error?.name==='AbortError'){stopped=true;break;}
+            const transient=/closed state|ECONNRESET|EPIPE|ETIMEDOUT|PROTOCOL_CONNECTION_LOST/i.test(String(error?.message||error));
+            if(transient){
+              await new Promise(resolve=>setTimeout(resolve,400));
+              if(operation.stopped){stopped=true;break;}
+              try{const result=await postChunk();migrated+=result.migrated||0;verified+=result.verified||0;failed+=(result.failed||[]).length;continue;}catch(retryError){if(operation.stopped||retryError?.name==='AbortError'){stopped=true;break;}console.warn('[Sync] Backfill batch failed after retry',storeName,retryError);}
+            }
+            failed+=chunk.length;if(!transient)console.warn('[Sync] Backfill batch failed',storeName,error);
+          }
         }
+        if(stopped)break;
       }
-      if(!failed)localStorage.setItem(flag,new Date().toISOString());
-      if(window.app?.showToast&&!this._suppressBackfillToast)window.app.showToast(window.i18n?.t(failed?'externalBackfillPartial':'externalBackfillSuccess')||(failed?'Synchronisation initiale terminée avec des échecs — relancez la migration depuis Paramètres → Base de données.':'Données locales synchronisées vers la base externe.'),failed?'warning':'success');
-      return {migrated,verified,failed};
-    } finally { this._backfilling=false; }
+      if(!failed&&!stopped)localStorage.setItem(flag,new Date().toISOString());
+      if(!stopped&&window.app?.showToast&&!this._suppressBackfillToast)window.app.showToast(window.i18n?.t(failed?'externalBackfillPartial':'externalBackfillSuccess')||(failed?'Synchronisation initiale terminée avec des échecs — relancez la migration depuis Paramètres → Base de données.':'Données locales synchronisées vers la base externe.'),failed?'warning':'success');
+      return {migrated,verified,failed,stopped};
+    } finally { this._backfilling=false; operation.abortController=null; if(ownsOperation)this.endSyncOperation(operation); }
   }
 
   async updateSyncBadge() {
