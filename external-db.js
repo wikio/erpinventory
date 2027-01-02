@@ -546,6 +546,7 @@ class ExternalDatabaseManager {
     const available = await this.mysqlColumns(connection, table);
     const names = [];
     const values = [];
+    const stringTypes = ['varchar', 'char', 'text', 'tinytext', 'mediumtext', 'longtext'];
     for (const column of available) {
       let value;
       if (column.name === 'id') value = Number(record.numericId);
@@ -554,22 +555,98 @@ class ExternalDatabaseManager {
       if (column.name.endsWith('_id')) value = await this.resolveMySqlForeignId(connection, column.name, value);
       value = databaseValue(value, column);
       if (value === undefined) continue;
+      if (value === null && column.nullable === 'NO') {
+        // Never send NULL into a NOT NULL column (diagnostics: settings.bank_rib,
+        // shipments.supplier_id, bank_accounts.bank_id, product_lots.product_id):
+        // strings keep '' (valid), other columns are omitted so the DB default
+        // applies on INSERT and the existing value is preserved on duplicate
+        // update. FK columns are nullable since migration 034; the full record
+        // (with its unresolved reference) stays in payload_json.
+        if (stringTypes.includes(String(column.dataType || '').toLowerCase())) value = '';
+        else continue;
+      }
       names.push(column.name);
       values.push(value);
     }
+    // NOT NULL columns absent from the source record and without a DB default
+    // would fail the INSERT ("Field ... doesn't have a default value"):
+    // substitute neutral values for scalar/string columns (FKs stay omitted).
+    for (const column of available) {
+      if (column.name === 'id' || column.name === 'updated_at' || names.includes(column.name)) continue;
+      if (column.nullable !== 'NO') continue;
+      if (column.defaultValue !== null && column.defaultValue !== undefined) continue;
+      if (column.name.endsWith('_id')) continue;
+      const type = String(column.dataType || '').toLowerCase();
+      if (stringTypes.includes(type)) { names.push(column.name); values.push(''); }
+      else if (['json', 'jsonb'].includes(type)) { names.push(column.name); values.push('{}'); }
+      else if (['int', 'bigint', 'decimal', 'float', 'double', 'tinyint', 'smallint', 'mediumint'].includes(type)) { names.push(column.name); values.push(0); }
+      else if (type === 'date') { names.push(column.name); values.push('1970-01-01'); }
+    }
     if (!Number.isInteger(values[names.indexOf('id')]) || values[names.indexOf('id')] < 1) throw Error('numericId is required for normalized migration');
+    const numericId = Number(record.numericId);
+    const hasLegacyColumn = available.some(column => column.name === 'legacy_uid');
+    const legacyIndex = names.indexOf('legacy_uid');
+    const legacyValue = hasLegacyColumn ? (legacyIndex >= 0 ? values[legacyIndex] : (record.id != null ? String(record.id) : '')) : '';
+    const nonIdEntries = names.map((name, index) => [name, index]).filter(([name]) => name !== 'id');
+    const updateAssignments = nonIdEntries.map(([name]) => `\`${name}\`=?`).join(', ');
+    const updateValuesFor = targetId => [...nonIdEntries.map(([, index]) => values[index]), targetId];
+    const resequenceReference = async (excludeId) => {
+      const referenceIndex = names.indexOf('reference_code');
+      if (referenceIndex >= 0 && values[referenceIndex]) await connection.execute(`UPDATE \`${table}\` SET reference_code=CONCAT('__SARI_RESEQ__',id,'_',UNIX_TIMESTAMP()) WHERE reference_code=? AND id<>?`, [values[referenceIndex], excludeId]);
+    };
+    const syncLineItems = async (writtenId) => {
+      if (table === 'orders' && Array.isArray(record.items)) await this.syncOrderItems(connection, record, writtenId);
+      if (table === 'purchase_documents' && Array.isArray(record.items)) await this.syncPurchaseItems(connection, record, writtenId);
+    };
+    // Identity reconciliation: the same logical record may already exist in
+    // MySQL under a different numeric id (local numericIds reassigned after a
+    // restore/reimport). Update that canonical row in place — FKs keep
+    // pointing at it — instead of inserting a second row that clashes on
+    // legacy_uid, or on a natural unique key (payslip employee+period).
+    let canonicalId = null;
+    if (hasLegacyColumn && legacyValue) {
+      const [rows] = await connection.execute(`SELECT id FROM \`${table}\` WHERE legacy_uid = ? LIMIT 1`, [legacyValue]);
+      if (rows.length) canonicalId = Number(rows[0].id);
+    }
+    if (canonicalId === null && table === 'payslips') {
+      const employeeIndex = names.indexOf('employee_id'), periodIndex = names.indexOf('period');
+      if (employeeIndex >= 0 && periodIndex >= 0 && values[employeeIndex] != null && values[periodIndex] != null) {
+        const [rows] = await connection.execute(`SELECT id FROM \`${table}\` WHERE employee_id = ? AND period = ? LIMIT 1`, [values[employeeIndex], values[periodIndex]]);
+        if (rows.length) canonicalId = Number(rows[0].id);
+      }
+    }
+    if (canonicalId !== null && canonicalId !== numericId) {
+      await resequenceReference(canonicalId);
+      if (updateAssignments) await connection.execute(`UPDATE \`${table}\` SET ${updateAssignments} WHERE id = ?`, updateValuesFor(canonicalId));
+      await syncLineItems(canonicalId);
+      return canonicalId;
+    }
     const quoted = names.map((name) => `\`${name}\``).join(',');
-    const updates = names.filter((name) => name !== 'id').map((name) => `\`${name}\`=VALUES(\`${name}\`)`).join(',');
-    const referenceIndex=names.indexOf('reference_code');
-    if(referenceIndex>=0&&values[referenceIndex])await connection.execute(`UPDATE \`${table}\` SET reference_code=CONCAT('__SARI_RESEQ__',id,'_',UNIX_TIMESTAMP()) WHERE reference_code=? AND id<>?`,[values[referenceIndex],Number(record.numericId)]);
+    const updates = nonIdEntries.map(([name]) => `\`${name}\`=VALUES(\`${name}\`)`).join(',');
+    await resequenceReference(numericId);
     const sql = `INSERT INTO \`${table}\` (${quoted}) VALUES (${names.map(() => '?').join(',')}) ON DUPLICATE KEY UPDATE ${updates || '`id`=VALUES(`id`)'} `;
-    await connection.execute(sql, values);
-    if (table === 'orders' && Array.isArray(record.items)) await this.syncOrderItems(connection, record);
-    if (table === 'purchase_documents' && Array.isArray(record.items)) await this.syncPurchaseItems(connection, record);
+    let writtenId = numericId;
+    try {
+      await connection.execute(sql, values);
+    } catch (error) {
+      const duplicateEntry = error?.code === 'ER_DUP_ENTRY' || /duplicate entry/i.test(String(error?.message || ''));
+      if (!duplicateEntry) throw error;
+      // Two unique keys conflict on different rows (numeric slot vs
+      // legacy_uid): update the row holding this numeric id in place.
+      if (updateAssignments) await connection.execute(`UPDATE \`${table}\` SET ${updateAssignments} WHERE id = ?`, updateValuesFor(numericId));
+    }
+    if (hasLegacyColumn && legacyValue) {
+      // A natural-key merge may have updated a pre-existing row under a
+      // different id: report the id actually written so verification passes.
+      const [rows] = await connection.execute(`SELECT id FROM \`${table}\` WHERE legacy_uid = ? LIMIT 1`, [legacyValue]);
+      if (rows.length) writtenId = Number(rows[0].id);
+    }
+    await syncLineItems(writtenId);
+    return writtenId;
   }
 
-  async syncOrderItems(connection, record) {
-    const orderId = Number(record.numericId);
+  async syncOrderItems(connection, record, writtenId) {
+    const orderId = Number(writtenId ?? record.numericId);
     await connection.execute('DELETE FROM `order_items` WHERE `order_id` = ?', [orderId]);
     for (const item of record.items) {
       const productId = item.productId ? await this.resolveMySqlForeignId(connection, 'product_id', item.productId) : null;
@@ -586,8 +663,8 @@ class ExternalDatabaseManager {
     }
   }
 
-  async syncPurchaseItems(connection, record) {
-    const documentId = Number(record.numericId);
+  async syncPurchaseItems(connection, record, writtenId) {
+    const documentId = Number(writtenId ?? record.numericId);
     await connection.execute('DELETE FROM `purchase_document_items` WHERE `purchase_document_id` = ?', [documentId]);
     for (const item of record.items) {
       const productId = item.productId ? await this.resolveMySqlForeignId(connection, 'product_id', item.productId) : null;
@@ -871,10 +948,10 @@ class ExternalDatabaseManager {
       for (const record of records) {
         await connection.query('SAVEPOINT sari_record');
         try {
-          await this.mysqlRecord(connection, table, record);
+          const writtenId = await this.mysqlRecord(connection, table, record);
           await connection.query('RELEASE SAVEPOINT sari_record');
           result.migrated++;
-          result.migratedIds.push(Number(record.numericId));
+          result.migratedIds.push(Number(writtenId ?? record.numericId));
         } catch (error) {
           await connection.query('ROLLBACK TO SAVEPOINT sari_record');
           result.failed.push({ id: record.id, numericId: record.numericId, code: error.code || 'MIGRATION_ERROR', reason: error.message, table });
@@ -982,7 +1059,7 @@ class ExternalDatabaseManager {
       else await this.migrateMongo(storeName, records, result);
       for(const failure of result.failed)this.log('error','migration.record.failure',`${storeName}/${failure.id}: ${failure.reason}`,{runId:result.runId,store:storeName,table,...failure});
       result.verified=await this.verifyMigratedIds(type,table,result.migratedIds);
-      if(result.verified!==result.migrated)result.failed.push({id:'batch-verification',code:'VERIFY_MISMATCH',reason:`${result.migrated} écriture(s), mais ${result.verified} vérifiée(s) dans la cible.`,table});
+      if(result.verified!==new Set(result.migratedIds).size)result.failed.push({id:'batch-verification',code:'VERIFY_MISMATCH',reason:`${new Set(result.migratedIds).size} ligne(s) unique(s) écrite(s), mais ${result.verified} vérifiée(s) dans la cible.`,table});
     } catch(error) {
       const normalized=connectionError(error,this.effectiveConfig());
       this.log('error','migration.batch.failure',normalized.message,{runId:result.runId,store:storeName,table,type,code:normalized.code});

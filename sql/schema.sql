@@ -149,7 +149,7 @@ CREATE TABLE `products` (
 -- 4. SHIPMENTS TABLE (Expéditions Import / Export / الشحنات والجمارك)
 CREATE TABLE `shipments` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  `supplier_id` BIGINT UNSIGNED NOT NULL,
+  `supplier_id` BIGINT UNSIGNED NULL,
   `supplier_name` VARCHAR(150) NOT NULL,
   `type` VARCHAR(32) NOT NULL DEFAULT 'import' COMMENT 'import, export',
   `status` VARCHAR(64) NOT NULL DEFAULT 'inTransit' COMMENT 'orderPlaced, inTransit, customsClearance, received',
@@ -307,7 +307,7 @@ CREATE TABLE `app_settings` (
   `rc` VARCHAR(100) NOT NULL DEFAULT '16/00-0987654B19',
   `ai` VARCHAR(100) NOT NULL DEFAULT '1602409876',
   `nis` VARCHAR(100) NOT NULL DEFAULT '001616012345678',
-  `bank_rib` VARCHAR(200) NOT NULL DEFAULT 'BNA Agence 001 - RIB 00100161609876543209',
+  `bank_rib` VARCHAR(200) NULL DEFAULT 'BNA Agence 001 - RIB 00100161609876543209',
   `custom_translations_json` JSON NULL COMMENT 'Custom trilingual dictionary overrides (FR/AR/EN)',
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Global Company Details, Tax Settings and Native Themes';
@@ -366,7 +366,7 @@ ALTER TABLE `products` ADD COLUMN `vat_rate_id` BIGINT UNSIGNED NULL,
 -- PURCHASE / BANKING / FISCAL EXTENSIONS (IndexedDB v5 equivalents)
 CREATE TABLE `payment_methods` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `code` VARCHAR(40) UNIQUE NOT NULL, `label_json` JSON NOT NULL, `is_active` BOOLEAN DEFAULT TRUE);
 CREATE TABLE `banks` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `reference_code` VARCHAR(150) UNIQUE, `name` VARCHAR(180) NOT NULL, `swift` VARCHAR(32), `country` VARCHAR(3), `is_active` BOOLEAN DEFAULT TRUE);
-CREATE TABLE `bank_accounts` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `reference_code` VARCHAR(150) UNIQUE, `bank_id` BIGINT UNSIGNED NOT NULL, `name` VARCHAR(180) NOT NULL, `iban` VARCHAR(100), `currency` VARCHAR(10) DEFAULT 'DZD', `is_default` BOOLEAN DEFAULT FALSE, `is_active` BOOLEAN DEFAULT TRUE, FOREIGN KEY (`bank_id`) REFERENCES `banks` (`id`));
+CREATE TABLE `bank_accounts` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `reference_code` VARCHAR(150) UNIQUE, `bank_id` BIGINT UNSIGNED NULL, `name` VARCHAR(180) NOT NULL, `iban` VARCHAR(100), `currency` VARCHAR(10) DEFAULT 'DZD', `is_default` BOOLEAN DEFAULT FALSE, `is_active` BOOLEAN DEFAULT TRUE, FOREIGN KEY (`bank_id`) REFERENCES `banks` (`id`));
 CREATE TABLE `purchase_documents` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `reference_code` VARCHAR(150) UNIQUE NOT NULL, `document_type` VARCHAR(32) NOT NULL, `supplier_id` BIGINT UNSIGNED, `supplier_name` VARCHAR(180), `status` VARCHAR(32), `currency` VARCHAR(10), `items_json` JSON, `subtotal` DECIMAL(18,2), `tax_amount` DECIMAL(18,2), `total` DECIMAL(18,2), `linked_tender_id` BIGINT UNSIGNED, `linked_sales_ids_json` JSON, `verification_hash` VARCHAR(128), `verification_url` VARCHAR(500), `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE `document_links` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `source_type` VARCHAR(50), `source_id` BIGINT UNSIGNED, `target_type` VARCHAR(50), `target_id` BIGINT UNSIGNED, `relation` VARCHAR(50), `status_flag` VARCHAR(100), INDEX `idx_document_link_source` (`source_id`), INDEX `idx_document_link_target` (`target_id`));
 CREATE TABLE `tax_records` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `reference_code` VARCHAR(150) UNIQUE, `type` VARCHAR(20), `period` VARCHAR(20), `status` VARCHAR(32), `taxable_revenue` DECIMAL(18,2), `vat_collected` DECIMAL(18,2), `vat_deductible` DECIMAL(18,2), `amount_due` DECIMAL(18,2));
@@ -381,7 +381,7 @@ CREATE TABLE `bank_types` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY 
 CREATE TABLE `product_categories` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `code` VARCHAR(2), `name_json` JSON NOT NULL, `is_active` BOOLEAN DEFAULT TRUE);
 CREATE TABLE `logistics_statuses` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `sort_order` INT, `name_json` JSON NOT NULL, `color` VARCHAR(16), `is_active` BOOLEAN DEFAULT TRUE);
 CREATE TABLE `incoterms` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `code` VARCHAR(16) UNIQUE, `name_json` JSON NOT NULL, `is_active` BOOLEAN DEFAULT TRUE);
-CREATE TABLE `product_lots` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `reference_code` VARCHAR(150) NULL UNIQUE, `product_id` BIGINT UNSIGNED NOT NULL, `warehouse_id` BIGINT UNSIGNED, `lot_number` VARCHAR(100), `quantity` INT DEFAULT 0, `manufacturing_date` DATE, `expiration_date` DATE, `status` VARCHAR(32), FOREIGN KEY (`product_id`) REFERENCES `products` (`id`));
+CREATE TABLE `product_lots` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `reference_code` VARCHAR(150) NULL UNIQUE, `product_id` BIGINT UNSIGNED NULL, `warehouse_id` BIGINT UNSIGNED, `lot_number` VARCHAR(100), `quantity` INT DEFAULT 0, `manufacturing_date` DATE, `expiration_date` DATE, `status` VARCHAR(32), FOREIGN KEY (`product_id`) REFERENCES `products` (`id`));
 CREATE TABLE `stock_movements` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `product_id` BIGINT UNSIGNED, `lot_id` BIGINT UNSIGNED, `warehouse_id` BIGINT UNSIGNED, `type` VARCHAR(20), `quantity` INT, `delta` INT, `reason` VARCHAR(255), `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE `inventory_counts` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `warehouse_id` BIGINT UNSIGNED, `count_date` DATE, `status` VARCHAR(32), `lines_json` JSON);
 CREATE TABLE `api_tokens` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `name` VARCHAR(150), `token_hash` VARCHAR(128) NOT NULL, `prefix` VARCHAR(20), `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP, `revoked_at` TIMESTAMP NULL);

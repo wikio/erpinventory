@@ -296,3 +296,128 @@ describe('listRecords pagination and legacy fallback', () => {
     expect(records).toEqual([{ firstName: 'Sara', id: 'emp-9' }]);
   });
 });
+
+describe('sync-diagnostics fixes: NOT NULL columns and identity reconciliation', () => {
+  const col = (name: string, dataType: string, nullable = 'YES', defaultValue: any = null) => ({ name, dataType, nullable, defaultValue });
+
+  function fakeConnection(columns: any[], onExecute?: (sql: string, params: any[]) => any) {
+    const calls: { sql: string; params: any[] }[] = [];
+    return {
+      calls,
+      beginTransaction: async () => {},
+      commit: async () => {},
+      release: () => {},
+      query: async () => [[]],
+      execute: async (sql: string, params: any[] = []) => {
+        calls.push({ sql, params });
+        if (sql.includes('information_schema.COLUMNS')) return [columns];
+        if (onExecute) return onExecute(sql, params);
+        return [[]];
+      }
+    };
+  }
+
+  function migrationManager(connection: any, validIds: number[] = [1, 7, 5]) {
+    const root = mkdtempSync(join(tmpdir(), 'sari-mig-'));
+    temporaryRoots.push(root);
+    const manager: any = new ExternalDatabaseManager(root);
+    manager.publicConfig = () => ({ active: true, type: 'mysql' });
+    manager.effectiveConfig = () => ({ type: 'mysql', host: 'h', port: 3306, database: 'db', user: 'u', password: 'p' });
+    manager.getMySqlPool = () => ({
+      getConnection: async () => connection,
+      execute: async (_sql: string, params: any[] = []) => [[{ count: params.filter((id: any) => validIds.includes(Number(id))).length }]]
+    });
+    return manager;
+  }
+
+  const insertParamsByColumn = (connection: any) => {
+    const insert = connection.calls.find((c: any) => c.sql.startsWith('INSERT'));
+    expect(insert).toBeTruthy();
+    const cols = insert.sql.match(/\(([^)]+)\) VALUES/)![1].split(',').map((c: string) => c.trim().replace(/`/g, ''));
+    return Object.fromEntries(cols.map((c: string, i: number) => [c, insert.params[i]]));
+  };
+
+  it('never sends NULL into the NOT NULL bank_rib column (empty string stays empty)', async () => {
+    const columns = [
+      col('id', 'bigint', 'NO'), col('legacy_uid', 'varchar'), col('language', 'varchar', 'NO', 'fr'),
+      col('bank_rib', 'varchar', 'NO', 'BNA défaut'), col('payload_json', 'json', 'NO')
+    ];
+    const connection: any = fakeConnection(columns);
+    const manager = migrationManager(connection);
+    const result = await manager.migrateBatch('settings', [{ id: 'app-settings', numericId: 1, language: 'fr', bankRib: '' }]);
+    expect(result.migrated).toBe(1);
+    expect(result.failed).toEqual([]);
+    expect(insertParamsByColumn(connection).bank_rib).toBe('');
+  });
+
+  it('omits an unresolved NOT NULL FK (shipments.supplier_id) instead of sending NULL', async () => {
+    const columns = [
+      col('id', 'bigint', 'NO'), col('legacy_uid', 'varchar'),
+      col('supplier_id', 'bigint', 'NO'), col('supplier_name', 'varchar', 'NO'), col('payload_json', 'json', 'NO')
+    ];
+    const connection: any = fakeConnection(columns);
+    const manager = migrationManager(connection);
+    const result = await manager.migrateBatch('shipments', [{ id: 'SHIP-2026-003', numericId: 7, supplierId: 'sup-ghost', supplierName: 'Fournisseur X' }]);
+    expect(result.migrated).toBe(1);
+    const params = insertParamsByColumn(connection);
+    expect(params.supplier_id).toBeUndefined();
+    expect(Object.values(params)).not.toContain(null);
+    expect(params.supplier_name).toBe('Fournisseur X');
+  });
+
+  it('updates the canonical row when legacy_uid already exists under a different numeric id', async () => {
+    const columns = [col('id', 'bigint', 'NO'), col('legacy_uid', 'varchar'), col('name', 'varchar', 'NO'), col('payload_json', 'json', 'NO')];
+    const connection: any = fakeConnection(columns, sql =>
+      sql.includes('WHERE legacy_uid') ? [[{ id: 3 }]] : [[]]);
+    const manager = migrationManager(connection, [3]);
+    const result = await manager.migrateBatch('documentTemplates', [{ id: 'doc-tpl-sari-total', numericId: 9, name: 'Template X' }]);
+    expect(result.failed).toEqual([]);
+    expect(result.verified).toBe(1); // le vérificateur ne compte que l'id canonique 3
+    expect(connection.calls.some((c: any) => c.sql.startsWith('INSERT'))).toBe(false);
+    const update = connection.calls.find((c: any) => c.sql.startsWith('UPDATE'));
+    expect(update.sql).toContain('WHERE id = ?');
+    expect(update.params[update.params.length - 1]).toBe(3);
+    expect(update.params).toContain('Template X');
+  });
+
+  it('falls back to an in-place update when INSERT hits a duplicate entry', async () => {
+    const columns = [col('id', 'bigint', 'NO'), col('legacy_uid', 'varchar'), col('name', 'varchar', 'NO')];
+    const connection: any = fakeConnection(columns, sql => {
+      if (sql.startsWith('INSERT')) throw Object.assign(new Error("Duplicate entry '5' for key 'PRIMARY'"), { code: 'ER_DUP_ENTRY' });
+      return [[]];
+    });
+    const manager = migrationManager(connection);
+    const result = await manager.migrateBatch('documentTemplates', [{ id: 'tpl-1', numericId: 5, name: 'T1' }]);
+    expect(result.migrated).toBe(1);
+    expect(result.failed).toEqual([]);
+    expect(result.verified).toBe(1);
+  });
+
+  it('reconciles payslips by employee+period natural key', async () => {
+    const columns = [
+      col('id', 'bigint', 'NO'), col('legacy_uid', 'varchar'),
+      col('employee_id', 'bigint', 'NO'), col('period', 'varchar', 'NO'), col('payload_json', 'json', 'NO')
+    ];
+    const connection: any = fakeConnection(columns, sql => {
+      if (sql.includes('WHERE legacy_uid')) return [[]];
+      if (sql.includes('WHERE employee_id')) return [[{ id: 4 }]];
+      return [[]];
+    });
+    const manager = migrationManager(connection, [4]);
+    const result = await manager.migrateBatch('payslips', [{ id: 'payslip-new', numericId: 11, employeeId: 3, period: '2026-09' }]);
+    expect(result.failed).toEqual([]);
+    expect(result.verified).toBe(1);
+    expect(connection.calls.some((c: any) => c.sql.startsWith('INSERT'))).toBe(false);
+  });
+
+  it('ships migration 034 relaxing the four NOT NULL columns seen in diagnostics', () => {
+    const migration = readFileSync(join(process.cwd(), 'sql/migrations/034_relax_sync_not_null_columns.sql'), 'utf8');
+    expect(migration).toContain('ALTER TABLE `app_settings` MODIFY `bank_rib` VARCHAR(200) NULL');
+    expect(migration).toContain('ALTER TABLE `shipments` MODIFY `supplier_id` BIGINT UNSIGNED NULL');
+    expect(migration).toContain('ALTER TABLE `bank_accounts` MODIFY `bank_id` BIGINT UNSIGNED NULL');
+    expect(migration).toContain('ALTER TABLE `product_lots` MODIFY `product_id` BIGINT UNSIGNED NULL');
+    const schema = readFileSync(join(process.cwd(), 'sql/schema.sql'), 'utf8');
+    expect(schema).toContain('`bank_rib` VARCHAR(200) NULL');
+    expect(schema).toContain('`supplier_id` BIGINT UNSIGNED NULL');
+  });
+});
