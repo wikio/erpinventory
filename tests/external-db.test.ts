@@ -232,3 +232,30 @@ describe('deleteRecord by legacy id (demo purge propagation)', () => {
     await expect(manager.deleteRecord('employees')).rejects.toThrow(/numericId|recordId/);
   });
 });
+
+describe('listRecords (remote read used by MySQL restore)', () => {
+  it('returns parsed payload records from the external database', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sari-pull-'));
+    temporaryRoots.push(root);
+    const manager: any = new ExternalDatabaseManager(root);
+    manager.publicConfig = () => ({ active: true, type: 'mysql' });
+    const queries: string[] = [];
+    const connection = {
+      execute: async () => [[{ name: 'payload_json' }]],
+      query: async (sql: string) => {
+        queries.push(sql);
+        return [[
+          { payload: JSON.stringify({ id: 'emp-1', firstName: 'Amel', updatedAt: '2026-01-01T00:00:00.000Z' }) },
+          { payload: JSON.stringify({ id: 'emp-2', firstName: 'Nadir', updatedAt: '2026-01-02T00:00:00.000Z' }) },
+          { payload: 'not-json' }
+        ]];
+      },
+      release() {}
+    };
+    manager.getMySqlPool = () => ({ getConnection: async () => connection });
+    const records = await manager.listRecords('employees');
+    expect(records).toHaveLength(2);
+    expect(records.map((r: any) => r.id)).toEqual(['emp-1', 'emp-2']);
+    expect(queries.some(sql => sql.includes('payload_json'))).toBe(true);
+  });
+});
