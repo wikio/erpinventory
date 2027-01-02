@@ -760,21 +760,49 @@ class ExternalDatabaseManager {
             pick(lotCols, 'status', 'l.status AS status'), pick(lotCols, 'warehouse_id', 'l.warehouse_id AS warehouseNumericId'),
             ...(hasProductJoin ? [pick(productCols, 'legacy_uid', 'p.legacy_uid AS productLegacyId'), pick(productCols, 'name', 'p.name AS productName'), pick(productCols, 'sku', 'p.sku AS productSku')] : ['NULL AS productLegacyId', 'NULL AS productName', 'NULL AS productSku'])
           ];
-          const [rows] = await connection.query(`SELECT ${selectParts.join(', ')} FROM \`product_lots\` l${hasProductJoin ? ' LEFT JOIN \`products\` p ON p.id = l.product_id' : ''} ORDER BY l.id DESC LIMIT 500`);
+          const lotRows = [];
+          for (let offset = 0; ; offset += 500) {
+            const [rows] = await connection.query(`SELECT ${selectParts.join(', ')} FROM \`product_lots\` l${hasProductJoin ? ' LEFT JOIN \`products\` p ON p.id = l.product_id' : ''} ORDER BY l.id DESC LIMIT 500 OFFSET ${offset}`);
+            lotRows.push(...rows);
+            if (rows.length < 500) break;
+          }
           const toDate = value => !value ? '' : value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
-          return rows.map(row => ({ id: row.legacyId || `remote-lot-${row.numericId}`, numericId: Number(row.numericId), lotNumber: row.lotNumber || '', referenceCode: row.referenceCode || '', quantity: Number(row.quantity || 0), manufacturingDate: toDate(row.manufacturingDate), expirationDate: toDate(row.expirationDate), status: row.status || 'active', warehouseId: row.warehouseNumericId != null ? Number(row.warehouseNumericId) : '', productId: row.productLegacyId || '', _productName: row.productName || '', _productSku: row.productSku || '', _remote: true }));
+          return lotRows.map(row => ({ id: row.legacyId || `remote-lot-${row.numericId}`, numericId: Number(row.numericId), lotNumber: row.lotNumber || '', referenceCode: row.referenceCode || '', quantity: Number(row.quantity || 0), manufacturingDate: toDate(row.manufacturingDate), expirationDate: toDate(row.expirationDate), status: row.status || 'active', warehouseId: row.warehouseNumericId != null ? Number(row.warehouseNumericId) : '', productId: row.productLegacyId || '', _productName: row.productName || '', _productSku: row.productSku || '', _remote: true }));
         }
         const columns = await this.mysqlColumns(connection, table);
         if (!columns.some(column => column.name === 'payload_json')) throw Error(`Lecture distante non disponible pour « ${storeName} » (table MySQL sans payload_json).`);
-        const [rows] = await connection.query(`SELECT CAST(payload_json AS CHAR) AS payload FROM \`${table}\` LIMIT 500`);
-        return rows.map(row => { try { return JSON.parse(row.payload); } catch { return null; } }).filter(Boolean);
+        const hasLegacyUid = columns.some(column => column.name === 'legacy_uid');
+        const records = [];
+        for (let offset = 0; ; offset += 500) {
+          const [rows] = await connection.query(`SELECT ${hasLegacyUid ? 'legacy_uid, ' : ''}CAST(payload_json AS CHAR) AS payload FROM \`${table}\` ORDER BY id LIMIT 500 OFFSET ${offset}`);
+          for (const row of rows) {
+            try {
+              const record = JSON.parse(row.payload);
+              if (record && !record.id && row.legacy_uid) record.id = String(row.legacy_uid);
+              if (record) records.push(record);
+            } catch { /* ignore malformed payload */ }
+          }
+          if (rows.length < 500) break;
+        }
+        return records;
       } finally { connection.release(); }
     }
     if (type === 'postgresql') {
       const client = await this.getPgPool(true).connect();
       try {
-        const result = await client.query(`SELECT payload_json AS payload FROM "${table}" LIMIT 500`);
-        return result.rows.map(row => typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload).filter(Boolean);
+        const records = [];
+        for (let offset = 0; ; offset += 500) {
+          const result = await client.query(`SELECT legacy_uid, payload_json AS payload FROM "${table}" ORDER BY id LIMIT 500 OFFSET ${offset}`);
+          for (const row of result.rows) {
+            try {
+              const record = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+              if (record && !record.id && row.legacy_uid) record.id = String(row.legacy_uid);
+              if (record) records.push(record);
+            } catch { /* ignore malformed payload */ }
+          }
+          if (result.rows.length < 500) break;
+        }
+        return records;
       } finally { client.release(); }
     }
     throw Error('Lecture distante non disponible pour ce type de base.');

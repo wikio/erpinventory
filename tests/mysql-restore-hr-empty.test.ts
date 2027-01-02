@@ -18,14 +18,19 @@ describe('MySQL restore into the interface (pull-records)', () => {
   it('restores with a newer-local-wins merge and bridge suppression', () => {
     const settings = source('js/modules/settings.js');
     expect(settings).toContain('async restoreFromExternalDB(button)');
-    expect(settings).toContain("data.active");
-    expect(settings).toContain('/api/db/pull-records?stores=');
+    expect(settings).toContain('sariDB.pullExternalRecords()');
+    const db = source('js/db.js');
+    expect(db).toContain('/api/db/pull-records?stores=');
+    expect(db).toContain('data.active');
     // local newer version wins over the remote copy
-    expect(settings).toContain("String(local.updatedAt||'')>String(remote.updatedAt||'')");
-    expect(settings).toContain('skipped++');
+    expect(db).toContain("String(local.updatedAt || '') > String(remote.updatedAt || '')");
+    expect(db).toContain('skipped++');
     // writes during restore do not bounce back to the server
-    expect(settings).toContain('suppressBridge=true');
-    expect(settings).toContain('suppressBridge=previousSuppress');
+    expect(db).toContain('suppressBridge = true');
+    expect(db).toContain('suppressBridge = previousSuppress');
+    // alignment also runs automatically at startup so the cache never drifts
+    expect(db).toContain('_externalAlignStarted');
+    expect(db).toContain('this.pullExternalRecords()');
     // the button sits next to "sync everything"
     expect(settings).toContain("i18n.t('dbRestoreButton','Restaurer depuis MySQL')");
     expect(settings).toContain('SettingsModule.restoreFromExternalDB(this)');

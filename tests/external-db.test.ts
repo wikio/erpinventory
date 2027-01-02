@@ -259,3 +259,40 @@ describe('listRecords (remote read used by MySQL restore)', () => {
     expect(queries.some(sql => sql.includes('payload_json'))).toBe(true);
   });
 });
+
+describe('listRecords pagination and legacy fallback', () => {
+  function stubConnection(columns: any[], handler: (sql: string) => any[]) {
+    return {
+      execute: async () => [columns],
+      query: async (sql: string) => [handler(sql)],
+      release() {}
+    };
+  }
+
+  it('pages through all rows instead of stopping at 500', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sari-page-'));
+    temporaryRoots.push(root);
+    const manager: any = new ExternalDatabaseManager(root);
+    manager.publicConfig = () => ({ active: true, type: 'mysql' });
+    const makeRows = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ payload: JSON.stringify({ id: `emp-${from + i}` }) }));
+    const connection = stubConnection([{ name: 'payload_json' }], sql => sql.includes('OFFSET 500') ? makeRows(500, 1) : makeRows(0, 500));
+    manager.getMySqlPool = () => ({ getConnection: async () => connection });
+    const records = await manager.listRecords('employees');
+    expect(records).toHaveLength(501);
+    expect(records[500].id).toBe('emp-500');
+  });
+
+  it('falls back to legacy_uid when the payload has no id', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sari-legacy-'));
+    temporaryRoots.push(root);
+    const manager: any = new ExternalDatabaseManager(root);
+    manager.publicConfig = () => ({ active: true, type: 'mysql' });
+    const connection = stubConnection(
+      [{ name: 'payload_json' }, { name: 'legacy_uid' }],
+      () => [{ legacy_uid: 'emp-9', payload: JSON.stringify({ firstName: 'Sara' }) }]
+    );
+    manager.getMySqlPool = () => ({ getConnection: async () => connection });
+    const records = await manager.listRecords('employees');
+    expect(records).toEqual([{ firstName: 'Sara', id: 'emp-9' }]);
+  });
+});

@@ -195,6 +195,7 @@ class SariDB {
         await this.ensureEnhancement222Data();
         await this.ensureEnhancement300Data();
         await this.cleanupDemoData();
+        if(!this._externalAlignStarted){this._externalAlignStarted=true;setTimeout(()=>{this.pullExternalRecords().then(summary=>{if(summary&&(summary.added||summary.updated))console.info('[SariDB] Alignement base externe → cache local :',summary);}).catch(()=>{});},2000);}
         await this.backfillNumericIdsAndReferences();
         resolve(this.db);
       };
@@ -688,6 +689,37 @@ class SariDB {
     }
     console.log('[SariDB] Successfully imported backup data');
     return true;
+  }
+
+  async pullExternalRecords(){
+    // Aligns the local cache with the external (MySQL) database: downloads
+    // every synchronizable store and merges it — remote records are added,
+    // updated when newer, and never overwrite a newer local version.
+    // Returns {added, updated, skipped, errors} or null when inactive.
+    const stores = Array.from(this.db?.objectStoreNames || []).filter(name => !['recordSequences', 'syncQueue'].includes(name) && globalThis.SariCore?.db?.isExternalSyncStore(name) !== false);
+    if (!stores.length) return null;
+    const response = await fetch(`/api/db/pull-records?stores=${encodeURIComponent(stores.join(','))}`, { credentials: 'same-origin' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.active) return null;
+    let added = 0, updated = 0, skipped = 0;
+    const errors = [];
+    const previousSuppress = globalThis.syncController?.suppressBridge;
+    if (globalThis.syncController) globalThis.syncController.suppressBridge = true;
+    try {
+      for (const [store, payload] of Object.entries(data.stores || {})) {
+        if (payload.error) { errors.push(`${store} : ${payload.error}`); continue; }
+        for (const remote of payload.records || []) {
+          if (!remote || !remote.id) continue;
+          const local = await this.getById(store, remote.id).catch(() => null);
+          if (local && String(local.updatedAt || '') > String(remote.updatedAt || '')) { skipped++; continue; }
+          await this.save(store, { ...remote });
+          if (local) updated++; else added++;
+        }
+      }
+    } finally {
+      if (globalThis.syncController) globalThis.syncController.suppressBridge = previousSuppress;
+    }
+    return { added, updated, skipped, errors };
   }
 
   async cleanupDemoData(){
